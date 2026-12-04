@@ -72,6 +72,12 @@ está ligado, junto com `noUnusedLocals` e `noUnusedParameters`.
   O que falta pra Play Store: `loja/ficha-da-loja.md`.
 - Som: `audio/Som.ts` (as receitas, em Web Audio) e `audio/mixagem.ts` (as
   contas, puras e com teste). Os números em `SOM` e `VIBRACAO` no config.
+- Dicas da primeira partida: `core/dicas.ts` (qual e quando, pura e com
+  teste); o `Game` lê o lance e desenha. Controle de videogame:
+  `core/controleDeJogo.ts` (puro) e `Input.atualizarControle`. Troca de
+  teclas: `core/teclas.ts` (puro) e a tradução no `Input`; a tela em
+  `Screens.montarTeclas`. Rastro do lance: `core/rastro.ts` e
+  `world/RastroDoLance.ts`.
 
 ## A regra que sustenta o projeto inteiro
 
@@ -2143,7 +2149,58 @@ que assumem.
 (`Screens.carregar`): save de antes de uma opção existir, ou mexido à mão, volta
 ao padrão naquele campo. Antes só a resolução era conferida.
 
+## Controle, teclas trocadas, dicas: todos entram pelo nome PADRÃO da tecla
+
+O jogo lê ações por um nome só — `KeyE` é tocar, `Space` é pular — em todo
+lugar (`Human`, `Game`, botões de toque). Três coisas novas chegam a esse nome
+sem que nenhum leitor mude:
+
+- **Troca de teclas** (`core/teclas.ts`): o `Input` TRADUZ a tecla física pro
+  nome padrão da ação logo na entrada. A tecla padrão de uma ação que foi pra
+  outra vira `null` e não faz mais nada (senão trocar seria duplicar), e dar a
+  uma ação a tecla de outra TROCA as duas. O keyup solta o nome que o keydown
+  apertou (`fisicas`), mesmo que o mapa tenha mudado no meio. E a reconciliação
+  dos modificadores agora só solta o que veio de um Shift FÍSICO — antes ela
+  apagava `ShiftLeft` de qualquer origem, e soltaria a câmera lenta do gatilho
+  do controle ao primeiro evento de teclado.
+- **Controle de videogame** (`core/controleDeJogo.ts`): a Gamepad API não tem
+  evento, só estado; `atualizarControle` compara com o quadro anterior e aperta
+  a tecla do botão. Nos menus o controle FABRICA teclas pra `Navegacao`, com
+  uma exceção que custa caro: **Enter fabricado não aperta botão** — o
+  navegador só ativa botão com tecla de verdade —, então o A clica direto no
+  botão com foco. Tecla fabricada sobe no mesmo instante em que desce, senão
+  fica "segurada" no `Input` pra sempre.
+- **Dicas** (`core/dicas.ts`): uma de cada vez, cada uma uma vez só (salvas em
+  `volei3d.dicas`), na ordem da urgência. O texto pergunta ao `Game` o nome da
+  tecla — uma dica que diz `C` depois de o mergulho ir pro `J` ensina errado. O
+  mesmo vale pra legenda: todo `[data-acao]` da página é reescrito na troca.
+
+Para conferir o controle no navegador de teste, troque `navigator.getGamepads`
+por uma função que devolve um objeto seu (`addInitScript`) e mude `buttons[i].
+pressed` entre quadros — a borda só existe entre duas leituras.
+
+**A tela AJUSTES rola por dentro.** Com as teclas ela passou da altura da tela,
+e a linha `minmax(0, 1fr)` da grade transbordava por baixo do rodapé (o VOLTAR
+aparecia no meio das teclas). O painel ganhou `overflow-y: auto`.
+
+**O rastro é o que sobrou da ideia de "replay".** Uma repetição de verdade
+pediria gravar a pose animada de cada atleta quadro a quadro e reproduzir sem
+o `Animador`; o rastro grava só a bola desde o último toque (anel fixo,
+sem alocar no laço) e desenha o lance decisivo no intervalo, na cor de quem
+bateu. Ele nasce na cena antes do `aquecerShaders`, com uma instância embaixo
+da areia — instância é outro programa de shader, e sem isso o primeiro ponto
+travaria o quadro.
+
+**A mira do toque fica 48 px acima do dedo** (`miraAcimaDoDedo`): o dedo
+cobria o anel justo no ataque da linha de fundo. O arraste da câmera usa a
+diferença entre dois pontos, e o deslocamento cancela.
+
 ## O que NÃO foi verificado
+
+**O controle de videogame de verdade.** Conferido com um controle simulado
+(mapeamento "standard"): analógico anda, RT carrega, START pausa com o
+CONTINUAR já selecionado, direcional anda no menu, A clica. Controles que o
+navegador não reconhece como "standard" podem ter outra ordem de botões.
 
 **O som, ouvido.** Conferido que cada evento chama a receita certa na hora
 certa (toque, quique, apito, bip 3-2-1 só no próprio saque, fanfarra no fim) e

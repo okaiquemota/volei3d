@@ -316,7 +316,10 @@ export class Human extends Athlete {
     return !!this.input && this.input.isDown('KeyF');
   }
 
-  /** Carga atual, de 0 a 1. O HUD e o marcador de mira leem daqui. */
+  /** O lance visto por quem joga. As dicas da primeira partida leem daqui. */
+  get bolaDoMeuLado(): boolean { return this.bolaNoMeuLado(); }
+  get meusToques(): number { return this.rally.toquesDoLado(this.side); }
+
   /**
    * Onde a barra esta', de 0 a 1 da VARREDURA inteira — nao da zona.
    *

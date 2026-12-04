@@ -55,6 +55,19 @@ ou 15 pontos — o circuito é sempre 15), **SOM** (desligado, baixo, médio, al
 toque na bola (mais forte quanto mais forte ela sai, abafado quando queima),
 quique, rede, apito, torcida no estádio e o bip dos últimos segundos do saque.
 
+**Controle de videogame** (Xbox, PlayStation e genéricos que o navegador
+reconhece): analógico esquerdo corre, direito mira (e gira a câmera na areia),
+RT toca e carrega, A pula, B levanta, X mergulha, Y força, LT câmera lenta,
+LB/RB trocam a câmera, START pausa. Os menus andam pelo direcional e A/B.
+
+**Teclas:** dá pra trocar qualquer tecla de ação em AJUSTES → TECLAS. As
+legendas e as dicas passam a mostrar a tecla escolhida.
+
+**Primeira partida:** dicas curtas aparecem na hora em que a coisa acontece
+(a barra de toque surgiu, a bola queimou, o terceiro toque chegou), uma vez
+cada. Desligáveis em AJUSTES → DICAS. Depois de cada ponto, o **rastro** do
+lance decisivo fica desenhado na quadra até o próximo saque.
+
 **No celular** (deitado): o polegar esquerdo em qualquer ponto da metade
 esquerda vira um joystick — perto do centro anda, longe corre. **Tocar na quadra
 é o mouse**: o ponto tocado é a mira, segurar carrega o ataque, soltar bate.

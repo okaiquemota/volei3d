@@ -45,6 +45,8 @@ export class HUD {
   private bolaAway = elemento('saque-away');
   private linhaDeSaque = elemento('serve-line');
   private aviso = elemento('announcement');
+  private dicaDeAprendiz = elemento('dica-aprendiz');
+  private tempoDaDica = 0;
   private metaDaPartida = elemento('placar-meta');
   private avisoMotivo = elemento('aviso-motivo');
   private avisoTexto = elemento('aviso-texto');
@@ -281,7 +283,19 @@ export class HUD {
     this.tempoDoAviso = MATCH.announcement;
   }
 
+  /** Uma dica da primeira partida (ver `core/dicas.ts`). Some sozinha. */
+  dica(texto: string, segundos: number): void {
+    this.dicaDeAprendiz.textContent = texto;
+    this.dicaDeAprendiz.classList.add('visivel');
+    this.tempoDaDica = segundos;
+  }
+
   update(dt: number): void {
+    if (this.tempoDaDica > 0) {
+      this.tempoDaDica -= dt;
+      if (this.tempoDaDica <= 0) this.dicaDeAprendiz.classList.remove('visivel');
+    }
+
     if (this.tempoDoToque > 0) {
       this.tempoDoToque -= dt;
       if (this.tempoDoToque <= 0) this.avisoDoToque.classList.remove('visivel');

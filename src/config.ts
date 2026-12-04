@@ -1167,6 +1167,12 @@ export const CONTROLE_DE_TOQUE = {
    * outro), entao um toque leva direto de ombro pra tatica e vice-versa.
    */
   rodaDoBotaoDeCamera: 600,
+  /**
+   * Quanto a mira fica acima do dedo, em pixels CSS. Um pouco mais que meio
+   * polegar (~45 px de largura): o anel aparece logo acima da unha, perto o
+   * bastante pra continuar sendo "onde eu toquei".
+   */
+  miraAcimaDoDedo: 48,
 } as const;
 
 /**
@@ -1237,4 +1243,42 @@ export const VIBRACAO = {
   toque: 12,
   ataque: 28,
   pontoContra: 45,
+} as const;
+
+/**
+ * O controle de videogame (Gamepad API, mapeamento "standard": Xbox,
+ * PlayStation e os genericos que o navegador reconhece).
+ */
+export const CONTROLE_DE_JOGO = {
+  /**
+   * Fracao do curso do analogico que nao conta. Analogico usado descansa fora
+   * do zero (0,05 a 0,15 e' comum); sem isto o atleta anda sozinho.
+   */
+  zonaMorta: 0.18,
+  /** Velocidade da mira no analogico direito, em pixels de tela por segundo, no curso todo. */
+  velocidadeDaMira: 900,
+  /** O analogico direito vale quantos pixels de mouse por segundo pra girar a camera na areia. */
+  giroPorSegundo: 700,
+  /** Menu: segurar uma direcao repete depois de `atrasoDaRepeticao`, a cada `intervaloDaRepeticao`. */
+  atrasoDaRepeticao: 0.38,
+  intervaloDaRepeticao: 0.12,
+  /** O analogico vira direcao de menu a partir daqui (mais firme que a zona morta: menu nao perdoa deriva). */
+  limiarDoMenu: 0.55,
+} as const;
+
+/**
+ * O rastro do lance decisivo: depois do ponto, o caminho da bola desde o ultimo
+ * toque, desenhado na quadra ate' o proximo saque.
+ */
+export const RASTRO = {
+  /** Amostras guardadas (uma por quadro). 4 s a 60 qps cobre qualquer bola de um toque so'. */
+  capacidade: 240,
+  /** Quantas bolinhas desenham o caminho. Mais que isso vira tubo, menos vira pontilhado solto. */
+  pontos: 36,
+  /**
+   * Raio de cada bolinha, em metros. A bola tem 0,105: o rastro fica abaixo
+   * dela, pra nao parecer outra bola. Com 0,05 ele sumia no fundo da quadra a
+   * 15 m de camera (medido na imagem); 0,08 ainda le' la' sem competir aqui.
+   */
+  raio: 0.08,
 } as const;

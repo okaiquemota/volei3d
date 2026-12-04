@@ -1746,3 +1746,60 @@ body.toque .prompt-grande {
   line-height: 1.15;
   font-size: 1.05em;
 }
+
+/*
+ * A dica da primeira partida. Mora logo abaixo do aviso do ponto, no terco de
+ * cima: e' onde o olho ja' esta' (a bola cruzando a rede), e fica longe do
+ * rodape, onde mora a dica de saque e, no celular, os botoes.
+ *
+ * Ciano, e nao a cor do time: nao e' informacao da partida, e' o jogo falando
+ * com quem esta' aprendendo.
+ */
+#dica-aprendiz {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, 0.4em);
+  max-width: min(82vw, 760px);
+  padding: 0.55em 1.1em;
+  font: 700 italic 1.05em/1.2 var(--titulo);
+  letter-spacing: 0.05em;
+  text-align: center;
+  color: var(--tinta);
+  background: var(--painel);
+  border-left: 0.25em solid var(--ciano);
+  opacity: 0;
+  transition: opacity 0.25s, transform 0.25s var(--entrada);
+  pointer-events: none;
+}
+#dica-aprendiz.visivel { opacity: 1; transform: translate(-50%, 0); }
+
+/* Com o controle de videogame: o RT no lugar do CLIQUE. A faixa de teclas do
+   rodape some — ela fala de teclado, e quem esta' no sofa nao tem um. */
+body:not(.controle) .so-controle { display: none; }
+body.controle .so-mouse { display: none; }
+body.controle #manual { display: none; }
+
+/* ------- AJUSTES: as teclas ------- */
+.teclas-ajuste { margin-top: 1.6rem; display: grid; gap: 0.7rem; }
+.teclas-titulo { margin: 0; font: 800 italic 1.1rem/1 var(--titulo); letter-spacing: 0.3em; color: var(--tinta-2); }
+#teclas-lista { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
+.opcao-tecla { font: inherit; color: inherit; text-align: left; border: 0; border-left: 0.3rem solid transparent; padding: 0.7rem 1.1rem; }
+.opcao-tecla .opcao-nome { font-size: 1.05rem; }
+.opcao-tecla kbd { min-width: 3.2em; text-align: center; }
+.opcao-tecla.capturando { background: var(--ciano); color: var(--escuro); }
+#btn-teclas-padrao { justify-self: start; }
+
+/*
+ * Com a lista de TECLAS, os AJUSTES passaram da altura da tela. A linha do
+ * meio da grade e' `minmax(0, 1fr)` — ela encolhe, e o que sobra TRANSBORDA
+ * por baixo do rodape (o VOLTAR aparecia no meio das teclas). Rolando por
+ * dentro, o rodape fica no pe' e o foco do teclado puxa a linha pra vista.
+ */
+#ajustes .painel {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* folga pro contorno do foco nao ser cortado pela borda da rolagem */
+  padding: 0.2rem 0.4rem 1rem 0;
+}
