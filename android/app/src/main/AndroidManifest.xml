@@ -39,4 +39,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- O toque na bola vibra o celular (ajuste VIBRACAO). Sem esta linha o
+         navigator.vibrate do WebView falha calado. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>

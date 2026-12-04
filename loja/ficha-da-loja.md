@@ -40,6 +40,8 @@ tem uma zona perto do fim — solte ali e a cortada sai forte e reta.
 MERGULHO para salvar a bola que os pés não alcançam, e CÂMERA LENTA para ler a
 jogada no momento decisivo.
 
+PARTIDA RÁPIDA: amistoso até 7, 11 ou 15 pontos, do jeito que der tempo.
+
 MEU JOGADOR: monte o seu atleta com cabeça, tronco, pernas, pés e cores.
 
 Três cenários: a praia com várias quadras, o ginásio e o estádio com torcida.

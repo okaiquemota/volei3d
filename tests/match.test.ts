@@ -188,3 +188,33 @@ test('so o lado que saca inicia o rally', () => {
   m.match.registrarToque('home');
   assert.equal(m.match.rallyVivo, true);
 });
+
+test('o amistoso curto acaba no alvo dele, e o teto acompanha', () => {
+  const m = montar();
+  m.match.pontosParaVencer = 7;
+  m.match.comecar();
+
+  const pontoPara = (lado: Side): void => {
+    m.match.registrarToque(m.match.quemSaca);
+    m.bola.aoTocarOChao!('chao', new THREE.Vector3(0, 0, lado === 'home' ? 4 : -4));
+    m.match.update(MATCH.pointBreak + 0.1);
+  };
+
+  for (let i = 0; i < 6; i++) pontoPara('home');
+  assert.equal(m.match.vencedor, null, '6 a 0 num set de 7 ainda nao acabou');
+  pontoPara('home');
+  assert.equal(m.match.vencedor, 'home', '7 a 0 acaba');
+
+  // Empatado sempre, quem encerra e' o teto: alvo + a mesma folga do set de 15.
+  const n = montar();
+  n.match.pontosParaVencer = 7;
+  n.match.comecar();
+  const pontoN = (lado: Side): void => {
+    n.match.registrarToque(n.match.quemSaca);
+    n.bola.aoTocarOChao!('chao', new THREE.Vector3(0, 0, lado === 'home' ? 4 : -4));
+    n.match.update(MATCH.pointBreak + 0.1);
+  };
+  for (let i = 0; i < 60 && !n.match.vencedor; i++) pontoN(i % 2 === 0 ? 'home' : 'away');
+  const p = n.match.placar;
+  assert.equal(Math.max(p.home, p.away), 7 + (MATCH.hardCap - MATCH.pointsToWin));
+});

@@ -57,6 +57,16 @@ export class Match implements EstadoDoRally {
 
   vencedor: Side | null = null;
 
+  /**
+   * Ate' quantos pontos vai ESTA partida. O amistoso deixa escolher (7, 11 ou
+   * 15); o circuito e as quadras de bots ficam no `MATCH.pointsToWin`.
+   *
+   * O teto acompanha: `MATCH.hardCap` e' escrito pro set de 15, e o que vale
+   * dele e' a FOLGA (10 pontos alem do alvo). Num set de 7 com teto fixo em 25,
+   * o 2-de-vantagem poderia esticar um amistoso curto ate' virar um longo.
+   */
+  pontosParaVencer: number = MATCH.pointsToWin;
+
   constructor(
     private court: Court,
     private ball: Ball,
@@ -248,8 +258,9 @@ export class Match implements EstadoDoRally {
     const dele = lado === 'home' ? this.awayScore : this.homeScore;
 
     // O teto existe pra uma partida no 24 a 24 nao virar eterna.
-    if (MATCH.hardCap > 0 && meus >= MATCH.hardCap) return true;
-    if (meus < MATCH.pointsToWin) return false;
+    const teto = MATCH.hardCap > 0 ? this.pontosParaVencer + (MATCH.hardCap - MATCH.pointsToWin) : 0;
+    if (teto > 0 && meus >= teto) return true;
+    if (meus < this.pontosParaVencer) return false;
     if (!MATCH.winByTwo) return true;
     return meus - dele >= 2;
   }

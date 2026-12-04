@@ -1728,3 +1728,21 @@ body.tela-aberta #toque-controles { display: none; }
  */
 body.toque span.prompt { display: none; }
 body.toque .prompt kbd { display: none; }
+
+/*
+ * A dica grande (saque, entrar na quadra) no TOQUE desce pro rodape e estreita.
+ *
+ * No lugar do computador (7,2em acima do pe' da tela, uma linha so') ela caia
+ * embaixo do MERGULHO num celular pequeno — medido num 667x375. No rodape, o
+ * meio da tela e' o unico trecho sem botao: o joystick so' aparece onde o
+ * polegar encosta, e o PULAR fica no canto. Larga no maximo 40% da tela, ela
+ * cabe entre os dois, quebrando em duas linhas se precisar.
+ */
+body.toque .prompt-grande {
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  max-width: min(40vw, 440px);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+  font-size: 1.05em;
+}

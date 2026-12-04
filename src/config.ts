@@ -1190,3 +1190,51 @@ export const CELULAR = {
    */
   mapaDeSombra: 1024,
 } as const;
+
+/**
+ * O SOM. Tudo sintetizado na hora pelo Web Audio — nenhum arquivo de audio,
+ * pela mesma regra de "nenhum asset externo" do resto do jogo.
+ *
+ * Os numeros sao de MIXAGEM, e o criterio e' um so': o toque na bola e' o som
+ * que o jogador precisa ouvir, e tudo o mais fica abaixo dele. O quique na
+ * areia informa (a bola caiu), o apito fecha o ponto, a torcida e' ambiente.
+ */
+export const SOM = {
+  /** Volume geral de cada nivel do ajuste SOM. */
+  niveis: { desligado: 0, baixo: 0.35, medio: 0.65, alto: 1 },
+  /**
+   * A faixa de velocidade que o toque traduz em forca de som, em m/s.
+   *
+   * 4 e' um passe manso; 24 e' a cortada de carga cheia (ver "Ataque" no
+   * CLAUDE.md). Abaixo do piso o toque ainda soa, baixo: bola tocada sempre
+   * se ouve.
+   */
+  toqueMinimo: 4,
+  toqueMaximo: 24,
+  /**
+   * Velocidade vertical de chegada na areia, em m/s. Abaixo do piso e' bola
+   * rolando ou quicando no fim: soar ali seria um tamborilar sem informacao.
+   */
+  quiqueMinimo: 1.5,
+  quiqueMaximo: 14,
+  /**
+   * Intervalo minimo entre dois sons do MESMO tipo, em segundos.
+   *
+   * A bola dentro da malha da rede encosta por varios passos seguidos (a
+   * malha e' mola, ver Physics), e cada passo avisaria. Sem o limite, uma
+   * bola na rede vira metralhadora.
+   */
+  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04 } as Record<string, number>,
+  /** Ultimos segundos do relogio de saque em que um bip avisa. */
+  bipDoSaque: 3,
+} as const;
+
+/**
+ * Vibracao no celular, em milissegundos. Curta de proposito: e' o "senti a
+ * bola", e nao um aviso. Vibracao longa a cada toque cansa em dois rallies.
+ */
+export const VIBRACAO = {
+  toque: 12,
+  ataque: 28,
+  pontoContra: 45,
+} as const;
