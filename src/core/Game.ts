@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, PASSEIO, TOQUE, VIBRACAO, type AiSkill } from '../config';
+import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, PASSEIO, RASTRO, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
@@ -12,6 +12,14 @@ import {
   bipDoSaque, intensidadeDoQuique, intensidadeDoToque, vibracaoDoToque, volumeDoNivel,
 } from '../audio/mixagem';
 import type { OuvinteDaBola, Tocador } from '../ball/Ball';
+import { NOME_NO_CONTROLE } from './controleDeJogo';
+import { GravadorDoLance } from './rastro';
+import { RastroDoLance } from '../world/RastroDoLance';
+import { nomeDaTecla, teclaDa } from './teclas';
+import { DURACAO, escolherDica, textoDaDica, type Dispositivo, type IdDaDica } from './dicas';
+
+/** Onde ficam as dicas ja' vistas. Separado do save do jogo: e' do jogador, nao da partida. */
+const CHAVE_DAS_DICAS = 'volei3d.dicas';
 import { Screens, type Cenario, type PlacarDaPausa } from '../ui/Screens';
 import { Human } from '../players/Human';
 import { Banhista } from '../players/Banhista';
@@ -281,6 +289,24 @@ export class Game {
 
   /** O som. Mudo ate' o primeiro gesto do jogador (regra do navegador). */
   private readonly som = new Som();
+  /** As dicas da primeira partida que o jogador ja' viu. Ver `core/dicas.ts`. */
+  private readonly dicasVistas = new Set<IdDaDica>();
+  private desdeAUltimaDica = Infinity;
+  /** Segundos em que "acabou de queimar" ainda vale pra dica explicar. */
+  private queimouHa = 0;
+  /** Pontos perdidos na partida atual: os poderes so' sao ensinados depois de fazer falta. */
+  private pontosPerdidos = 0;
+  private dicasLigadas = true;
+  /** O `body.controle` esta' posto? Guardado pra nao mexer em classe todo quadro. */
+  private classeDeControle = false;
+
+  /**
+   * O caminho da bola desde o ultimo toque, na quadra em foco. Depois do ponto
+   * ele vira o RASTRO desenhado — o lance que decidiu, ate' o proximo saque.
+   */
+  private readonly gravadorDoLance = new GravadorDoLance(RASTRO.capacidade);
+  private readonly rastro = new RastroDoLance();
+
   /** O relogio de saque do quadro anterior, pra o bip tocar uma vez por segundo. */
   private relogioAnterior: number | null = null;
 
@@ -296,6 +322,8 @@ export class Game {
       const hitter = (por as { hitter?: { ultimaQualidade: number } } | null)?.hitter;
       const limpo = !hitter || hitter.ultimaQualidade >= TOQUE.qualidadeMinima;
       this.som.toque(intensidadeDoToque(velocidade), limpo);
+      // Toque novo, lance novo: o rastro mostra so' o que veio depois dele.
+      this.gravadorDoLance.zerar();
     },
     quicou: (v: number) => this.som.quique(intensidadeDoQuique(v)),
     redeTocada: () => this.som.rede(),
@@ -437,8 +465,11 @@ export class Game {
     this.entrarNaQuadra(minha, 'home');
 
     this.ligarTelas();
+    this.carregarDicas();
     this.aplicarAjustes();
+    this.scene.add(this.rastro.objeto);
     this.aquecerShaders();
+    this.rastro.esconder();
 
     // Perder o foco pausa. Um jogo de navegador que continua rodando numa aba
     // escondida devolve o jogador a um ponto que ele nao viu acontecer.
@@ -570,6 +601,8 @@ export class Game {
     this.screens.aoSair = () => this.sairProMenu();
     this.screens.aoIrProMenu = () => this.menuDepoisDoFim();
     this.screens.aoMudarAjustes = () => this.aplicarAjustes();
+    this.input.definirMapa(this.screens.teclas);
+    this.screens.aoMudarTeclas = (mapa) => this.input.definirMapa(mapa);
 
     /**
      * O som da interface mora aqui, e nao em cada tela: e' uma regra so' pra
@@ -790,6 +823,10 @@ export class Game {
     }
     this.aplicarCenario();
     this.som.definirVolume(volumeDoNivel(this.screens.ajustes.som));
+    const dicas = this.screens.ajustes.dicas === 'sim';
+    // Religar as dicas e' pedir pra ve-las de novo: a lista das vistas zera.
+    if (dicas && !this.dicasLigadas) this.esquecerDicas();
+    this.dicasLigadas = dicas;
     const resolucao = this.screens.ajustes.resolucao;
     const fixa = resolucao === 'auto' ? null : resolucao;
     // Ligar o AUTO parte da escala que estava valendo, e nao do zero.
@@ -823,6 +860,7 @@ export class Game {
      * circuito e' sempre de 15 (a rampa de dificuldade foi medida assim, e um
      * torneio de sets de 7 viraria sorteio), e as quadras de bots tambem.
      */
+    this.pontosPerdidos = 0;
     if (minha) {
       minha.match.pontosParaVencer = this.modo === 'amistoso' ? this.screens.ajustes.pontos : MATCH.pointsToWin;
       this.hud.alvoDaPartida(minha.match.pontosParaVencer);
@@ -1207,6 +1245,13 @@ export class Game {
     // estado muda em cinco lugares e manter cinco copias e' manter quatro
     // erradas.
     this.input.menuAberto = this.state !== 'playing';
+    // O controle de videogame nao tem evento: e' lido aqui, depois de saber de
+    // quem e' o quadro (menu ou jogo) e antes de qualquer leitura de tecla.
+    this.input.atualizarControle(Math.min(cru, 0.1));
+    if (this.input.usandoControle !== this.classeDeControle) {
+      this.classeDeControle = this.input.usandoControle;
+      document.body.classList.toggle('controle', this.classeDeControle);
+    }
 
     if (this.input.wasPressed('F3')) this.perf.toggle();
     if (this.input.wasPressed('KeyH')) this.hud.alternarManual();
@@ -1309,6 +1354,13 @@ export class Game {
     // no cenario de quadra unica a lista tem um item so'.
     for (const arena of this.arenasVivas) arena.update(dtJogo);
 
+    // O caminho da bola em foco, enquanto o rally vale.
+    const foco = this.arenaEmFoco;
+    if (foco.match.rallyVivo) {
+      const b = foco.ball.mesh.position;
+      this.gravadorDoLance.gravar(b.x, b.y, b.z);
+    }
+
     // O banhista so' anda quando existe: dentro da quadra quem se mexe e' o
     // atleta, e o corpo na areia esta' guardado.
     if (!this.player) {
@@ -1334,6 +1386,7 @@ export class Game {
     );
     this.hud.janelaDeToque(this.player?.janelaDeToque ?? -1);
     this.avisarQualidadeDoToque();
+    this.atualizarDicas(dt);
     const relogio = this.minhaArena?.match.segundosParaSacar ?? null;
     this.hud.relogioDoSaque(relogio);
     // So' quem esta' SACANDO ouve o relogio dele correr: o do adversario nao e'
@@ -1346,6 +1399,66 @@ export class Game {
     this.hud.tempo(this.player ? this.tempo.fracao : -1, this.tempo.ativo);
 
     this.rig.update(dtJogo);
+  }
+
+  /**
+   * As dicas da primeira partida, uma vez por quadro. Ver `core/dicas.ts`: la'
+   * mora a decisao (qual, quando, uma de cada vez); aqui so' a leitura do lance
+   * e o desenho.
+   */
+  private atualizarDicas(dt: number): void {
+    this.desdeAUltimaDica += dt;
+    if (this.queimouHa > 0) this.queimouHa -= dt;
+
+    const p = this.player;
+    const arena = this.minhaArena;
+    if (!p || !arena || !this.dicasLigadas) return;
+
+    const id = escolherDica({
+      rallyVivo: arena.match.rallyVivo,
+      sacando: p.sacando,
+      bolaNoMeuLado: p.bolaDoMeuLado,
+      meusToques: p.meusToques,
+      barraDeToque: p.janelaDeToque >= 0,
+      carregando: p.carregandoAtaque,
+      acabouDeQueimar: this.queimouHa > 0,
+      pontosPerdidos: this.pontosPerdidos,
+    }, this.dicasVistas, this.desdeAUltimaDica);
+    if (!id) return;
+
+    this.hud.dica(textoDaDica(id, this.dispositivo, (acao) => this.nomeDaAcao(acao)), DURACAO);
+    this.dicasVistas.add(id);
+    this.desdeAUltimaDica = 0;
+    if (id === 'queimou') this.queimouHa = 0;
+    try { localStorage.setItem(CHAVE_DAS_DICAS, JSON.stringify([...this.dicasVistas])); } catch { /* sem save */ }
+  }
+
+  private carregarDicas(): void {
+    try {
+      const cru = JSON.parse(localStorage.getItem(CHAVE_DAS_DICAS) ?? '[]') as unknown;
+      if (Array.isArray(cru)) for (const id of cru) this.dicasVistas.add(id as IdDaDica);
+    } catch { /* sem save, ou save quebrado: as dicas comecam do zero */ }
+  }
+
+  private esquecerDicas(): void {
+    this.dicasVistas.clear();
+    try { localStorage.removeItem(CHAVE_DAS_DICAS); } catch { /* sem save */ }
+  }
+
+  /** Com o que se esta' jogando agora: decide de que botao as dicas falam. */
+  private get dispositivo(): Dispositivo {
+    if (this.input.usandoControle) return 'controle';
+    return this.input.usandoToque ? 'toque' : 'teclado';
+  }
+
+  /** O nome do que aperta uma acao, no dispositivo atual. */
+  private nomeDaAcao(acao: string): string {
+    if (this.dispositivo === 'controle') return NOME_NO_CONTROLE[acao] ?? acao.toUpperCase();
+    if (this.dispositivo === 'toque') {
+      return ({ tocar: 'TOQUE', mergulho: 'MERGULHO', lento: 'LENTO', entrar: 'ENTRAR' } as Record<string, string>)[acao] ?? acao.toUpperCase();
+    }
+    const id = acao === 'entrar' ? 'tocar' : acao;
+    return nomeDaTecla(teclaDa(this.screens.teclas, id)) || acao.toUpperCase();
   }
 
   /**
@@ -1386,6 +1499,7 @@ export class Game {
       || hitter.ultimaAcao === 'cortada';
 
     this.vibrar(vibracaoDoToque(hitter.ultimaAcao ?? ''));
+    if (hitter.ultimaQualidade < TOQUE.qualidadeMinima) this.queimouHa = 1.5;
 
     if (cobraACarga) this.hud.avisoDaCarga(this.player!.ultimaLeituraDaCarga.naZona, this.player!.ultimaLeituraDaCarga.passou);
     else this.hud.qualidadeDoToque(hitter.ultimaQualidade);
@@ -1497,6 +1611,7 @@ export class Game {
      * giraria tambem quando a mao so' atravessa a tela pra chegar noutro canto.
      */
     const gira = this.input.ponteiroTravado
+      || this.input.controleGirando
       || this.input.isMouseDown(0)
       || this.input.isMouseDown(1)
       || this.input.isMouseDown(2);
@@ -1549,7 +1664,7 @@ export class Game {
 
     const nome = PRAIA[this.arenas.indexOf(perto.arena)]?.nome ?? perto.arena.id;
     const cor = perto.lado === 'home' ? 'AZUL' : 'VERMELHO';
-    this.hud.dicaDaPraia(`ENTRAR NA QUADRA ${nome} · LADO ${cor}`, 'E');
+    this.hud.dicaDaPraia(`ENTRAR NA QUADRA ${nome} · LADO ${cor}`, this.nomeDaAcao('entrar'));
   }
 
   /** Entra na quadra mais perto, se houver uma ao alcance. */
@@ -1652,9 +1767,14 @@ export class Game {
     arena.match.eventos.pontoFeito = (lado, motivo) => {
       this.hud.ponto(lado, motivo, nomeDe(lado));
       this.som.apito();
+      const quem = arena.ball.ultimoTocador?.side;
+      this.rastro.mostrar(this.gravadorDoLance, quem === 'home' ? COLORS.home : quem === 'away' ? COLORS.away : 0xffffff);
       // A torcida existe so' no estadio, e torce pra casa: ponto seu a anima mais.
       if (this.noEstadio) this.som.torcida(arena.humano && arena.humano.side === lado ? 1 : 0.4);
-      if (arena.humano && arena.humano.side !== lado) this.vibrar(VIBRACAO.pontoContra);
+      if (arena.humano && arena.humano.side !== lado) {
+        this.vibrar(VIBRACAO.pontoContra);
+        this.pontosPerdidos++;
+      }
     };
     arena.ball.ouvinte = this.ouvinteDaBola;
     arena.match.eventos.partidaAcabou = (vencedor) => {
@@ -1662,12 +1782,19 @@ export class Game {
     };
     arena.match.eventos.estadoMudou = (estado) => {
       if (estado !== 'esperandoSaque') this.hud.esconderDicaDeSaque();
+      // O rastro vive no intervalo; o proximo lance o apaga.
+      if (estado === 'esperandoSaque' || estado === 'rally') {
+        this.rastro.esconder();
+        this.gravadorDoLance.zerar();
+      }
     };
   }
 
   /** Desliga o HUD de uma arena, pra ela jogar em silencio. */
   private desligarEventosDaArena(arena: Arena): void {
     arena.ball.ouvinte = null;
+    this.rastro.esconder();
+    this.gravadorDoLance.zerar();
     arena.match.eventos.placarMudou = undefined;
     arena.match.eventos.saqueMudou = undefined;
     arena.match.eventos.pontoFeito = undefined;

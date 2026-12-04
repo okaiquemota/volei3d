@@ -1,6 +1,12 @@
 import { STORAGE_KEY } from '../config';
 import type { NivelDeSom } from '../audio/mixagem';
 import {
+  ACOES_DE_TECLA, definir, nomeDaTecla, reservada, teclaDa, validarMapa, type MapaDeTeclas,
+} from '../core/teclas';
+
+/** Onde fica a troca de teclas. Separada dos ajustes: sao do teclado, nao da partida. */
+const CHAVE_DAS_TECLAS = 'volei3d.teclas';
+import {
   DEFINICAO, ETAPAS, NOMES_DAS_RODADAS, adversarioAtual,
   type Carreira, type Desfecho, type Etapa, type Torneio,
 } from '../match/Circuito';
@@ -34,10 +40,12 @@ export interface Ajustes {
   pontos: number;
   /** Vibrar no toque. So' faz algo no celular. */
   vibracao: 'sim' | 'nao';
+  /** As dicas da primeira partida. Religar faz elas voltarem do comeco. */
+  dicas: 'sim' | 'nao';
 }
 
 const PADRAO: Ajustes = {
-  dificuldade: 'normal', cenario: 'areia', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim',
+  dificuldade: 'normal', cenario: 'areia', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim', dicas: 'sim',
 };
 
 const NOME_DO_SOM: Record<NivelDeSom, string> = { desligado: 'DESLIGADO', baixo: 'BAIXO', medio: 'MEDIO', alto: 'ALTO' };
@@ -125,6 +133,13 @@ const OPCOES: readonly Opcao[] = [
     valores: ['sim', 'nao'],
     rotulo: (v) => (v === 'sim' ? 'LIGADA' : 'DESLIGADA'),
     ajuda: () => 'No celular, uma vibracao curta a cada toque seu na bola, mais forte no ataque. No computador nao faz nada.',
+  },
+  {
+    chave: 'dicas',
+    nome: 'DICAS',
+    valores: ['sim', 'nao'],
+    rotulo: (v) => (v === 'sim' ? 'LIGADAS' : 'DESLIGADAS'),
+    ajuda: () => 'Dicas curtas na hora em que a coisa acontece — a barra apareceu, a bola queimou — uma vez cada. Desligar e ligar de novo faz elas voltarem do comeco.',
   },
 ];
 
@@ -214,6 +229,13 @@ export class Screens {
   aoIrProMenu: (() => void) | null = null;
   aoMudarAjustes: ((ajustes: Ajustes) => void) | null = null;
 
+  /** As teclas trocadas pelo jogador (so' as que fogem do padrao). */
+  teclas: MapaDeTeclas = {};
+  aoMudarTeclas: ((mapa: MapaDeTeclas) => void) | null = null;
+  /** A linha de tecla esperando a tecla nova, e como desistir dela. */
+  private capturando: (() => void) | null = null;
+  private readonly desenharTeclas: Array<() => void> = [];
+
   /** Abriu a tela do circuito, pelo menu. */
   aoAbrirCircuito: (() => void) | null = null;
   /** Escolheu uma etapa: comeca um torneio, ou continua o que esta' andando. */
@@ -244,6 +266,8 @@ export class Screens {
     this.carregar();
     this.montarOpcoes();
     this.montarControles();
+    this.carregarTeclas();
+    this.montarTeclas();
 
     const ligar = (id: string, fazer: () => void): void => {
       elemento(id).addEventListener('click', fazer);
@@ -397,6 +421,105 @@ export class Screens {
     this.ajudaDasOpcoes.textContent = 'Escolha uma opcao pra ver o que ela muda.';
   }
 
+  // ----------------------------------------------------------- teclas
+
+  private carregarTeclas(): void {
+    try {
+      this.teclas = validarMapa(JSON.parse(localStorage.getItem(CHAVE_DAS_TECLAS) ?? '{}'));
+    } catch {
+      this.teclas = {};
+    }
+  }
+
+  private mudarTeclas(mapa: MapaDeTeclas): void {
+    this.teclas = mapa;
+    try { localStorage.setItem(CHAVE_DAS_TECLAS, JSON.stringify(mapa)); } catch { /* sem save */ }
+    for (const d of this.desenharTeclas) d();
+    this.atualizarLegendas();
+    this.aoMudarTeclas?.(mapa);
+  }
+
+  /**
+   * Toda tecla escrita na tela (`data-acao`) passa a dizer a tecla do jogador:
+   * a faixa do rodape, o COMO JOGAR, a barra da camera lenta. Uma legenda que
+   * continua dizendo C depois de o mergulho ir pro J ensina errado.
+   */
+  atualizarLegendas(): void {
+    for (const k of document.querySelectorAll<HTMLElement>('[data-acao]')) {
+      k.textContent = nomeDaTecla(teclaDa(this.teclas, k.dataset.acao!));
+    }
+  }
+
+  /**
+   * As linhas de TECLAS. Clicar (ou Enter) arma a linha; a proxima tecla vira a
+   * tecla daquela acao. Esc desiste.
+   *
+   * A captura escuta a JANELA em captura e para a propagacao: sem isso a tecla
+   * escolhida tambem chegaria a' `Navegacao` (uma seta andaria o foco, o Esc
+   * fecharia a tela) e ao `Input`.
+   */
+  private montarTeclas(): void {
+    const lista = elemento('teclas-lista');
+    lista.replaceChildren(...ACOES_DE_TECLA.map((a, i) => {
+      const linha = el('button', 'opcao opcao-tecla');
+      linha.type = 'button';
+      linha.style.setProperty('--i', String(OPCOES.length + i));
+      const valor = el('kbd', 'larga');
+      linha.append(el('span', 'opcao-nome', a.nome), valor);
+      const desenhar = (): void => { valor.textContent = nomeDaTecla(teclaDa(this.teclas, a.id)); };
+      this.desenharTeclas.push(desenhar);
+      desenhar();
+
+      linha.addEventListener('click', () => {
+        this.capturando?.();
+        linha.classList.add('capturando');
+        valor.textContent = '...';
+        this.ajudaDasOpcoes.textContent = `Aperte a tecla nova pra ${a.nome}. Esc desiste.`;
+
+        const aoTeclar = (e: KeyboardEvent): void => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (e.repeat) return;
+          if (e.code === 'Escape') { parar(); return; }
+          if (reservada(e.code)) {
+            this.ajudaDasOpcoes.textContent = `${nomeDaTecla(e.code)} e' do jogo ou do navegador. Escolha outra — Esc desiste.`;
+            return;
+          }
+          const antes = this.teclas;
+          const novo = definir(antes, a.id, e.code);
+          const trocada = ACOES_DE_TECLA.find((b) => b.id !== a.id && teclaDa(novo, b.id) !== teclaDa(antes, b.id));
+          parar();
+          this.mudarTeclas(novo);
+          this.ajudaDasOpcoes.textContent = trocada
+            ? `${a.nome} agora e' ${nomeDaTecla(e.code)}. ${trocada.nome} ficou com ${nomeDaTecla(teclaDa(novo, trocada.id))}.`
+            : `${a.nome} agora e' ${nomeDaTecla(e.code)}.`;
+        };
+        const aoClicarFora = (e: PointerEvent): void => { if (e.target !== linha) parar(); };
+        const parar = (): void => {
+          window.removeEventListener('keydown', aoTeclar, true);
+          window.removeEventListener('pointerdown', aoClicarFora, true);
+          linha.classList.remove('capturando');
+          this.capturando = null;
+          desenhar();
+        };
+        this.capturando = parar;
+        window.addEventListener('keydown', aoTeclar, true);
+        window.addEventListener('pointerdown', aoClicarFora, true);
+      });
+      linha.addEventListener('focus', () => {
+        if (!this.capturando) this.ajudaDasOpcoes.textContent = `${a.nome}: clique ou Enter pra trocar a tecla.`;
+      });
+      return linha;
+    }));
+
+    elemento('btn-teclas-padrao').addEventListener('click', () => {
+      this.capturando?.();
+      this.mudarTeclas({});
+      this.ajudaDasOpcoes.textContent = 'Teclas de volta ao padrao.';
+    });
+    this.atualizarLegendas();
+  }
+
   /**
    * COMO JOGAR mostra as mesmas teclas da faixa do HUD — copiadas dela, e nao
    * escritas de novo: duas listas de teclas a mao sao uma lista certa e outra
@@ -405,7 +528,7 @@ export class Screens {
   private montarControles(): void {
     const alvo = elemento('controles');
     // As duas legendas entram; o CSS mostra a do dispositivo (`body.toque`).
-    for (const [origem, classe] of [['manual', 'so-teclado'], ['manual-toque', 'so-toque']] as const) {
+    for (const [origem, classe] of [['manual', 'so-teclado'], ['manual-controle', 'so-teclado'], ['manual-toque', 'so-toque']] as const) {
       for (const grupo of elemento(origem).querySelectorAll('.grupo-teclas')) {
         const copia = grupo.cloneNode(true) as HTMLElement;
         copia.classList.add(classe);

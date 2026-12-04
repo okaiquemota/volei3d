@@ -1,4 +1,13 @@
-import { CONTROLE_DE_TOQUE } from '../config';
+import { CONTROLE_DE_JOGO, CONTROLE_DE_TOQUE } from '../config';
+import {
+  BOTAO_CAMERA_LONGE, BOTAO_CAMERA_PERTO, BOTOES_DO_JOGO, DIRECIONAL, Repetidor, bordas, direcaoDoAnalogico,
+} from './controleDeJogo';
+import { lerJoystick, type Eixo } from './joystick';
+import { traduzir, type MapaDeTeclas } from './teclas';
+
+const _eixoEsquerdo: Eixo = { x: 0, z: 0 };
+const _eixoDireito: Eixo = { x: 0, z: 0 };
+const DIRECOES = [12, 13, 14, 15] as const;
 
 /**
  * Teclado e mouse. O jogo so' le' estado daqui; nada de listener espalhado.
@@ -38,6 +47,19 @@ function focoEmControle(): boolean {
 export class Input {
   private keys = new Set<string>();
   private pressedThisFrame = new Set<string>();
+
+  /** A troca de teclas do jogador. Ver `teclas.ts`: a tecla fisica vira o nome padrao da acao. */
+  private mapa: MapaDeTeclas = {};
+  /**
+   * Tecla fisica segurada -> o nome com que ela entrou em `keys`.
+   *
+   * O keyup tem que soltar O MESMO nome que o keydown apertou, mesmo que o
+   * mapa tenha mudado no meio (trocar tecla com uma segurada). E a reconciliacao
+   * dos modificadores (ver `sincronizarModificadores`) precisa saber quais
+   * nomes vieram de um Shift DE VERDADE — e nao de um botao de toque ou do
+   * gatilho do controle, que tambem apertam `ShiftLeft`.
+   */
+  private readonly fisicas = new Map<string, string>();
 
   private buttons = new Set<number>();
   private buttonsPressed = new Set<number>();
@@ -101,6 +123,19 @@ export class Input {
    * deixar ele mexer na mira faria a mira pular entre os dois.
    */
   private dedoDoCanvas: number | null = null;
+
+  /**
+   * O ultimo a mexer foi um controle de videogame? Decide a legenda e o nome
+   * dos botoes nas dicas. Volta a falso no primeiro evento de teclado ou mouse
+   * de verdade (`isTrusted`: as teclas que o proprio controle fabrica pros
+   * menus nao contam).
+   */
+  usandoControle = false;
+  /** O analogico direito esta' girando a camera (na areia, sem botao nenhum). */
+  controleGirando = false;
+  private botoesAntes: boolean[] = [];
+  private readonly teclasDoControle = new Set<string>();
+  private readonly repetidor = new Repetidor();
 
   /** Chamado quando a janela perde o foco — o jogo aproveita pra pausar. */
   onBlur: (() => void) | null = null;
@@ -184,18 +219,32 @@ export class Input {
     // O dedo aparece onde encosta: pular do toque anterior ate' aqui nao e'
     // arrasto, e contaria como um giro de camera de meia tela.
     this.pointerX = e.clientX;
-    this.pointerY = e.clientY;
+    this.pointerY = this.yDaMira(e.clientY);
     this.pointerMoved = true;
     this.buttons.add(0);
     this.buttonsPressed.add(0);
   };
 
+  /**
+   * A mira do dedo fica ACIMA dele.
+   *
+   * O ponto mirado e' o que o dedo cobre — e o anel de mira some justo embaixo
+   * da unha, no ataque mais arriscado (o da linha de fundo, no alto da tela).
+   * Subir a mira uma distancia fixa deixa o anel visivel logo acima do dedo,
+   * que e' o que todo jogo de toque com mira faz. O arraste da camera na areia
+   * nao muda: ele usa a DIFERENCA entre dois pontos, e o deslocamento cancela.
+   */
+  private yDaMira(y: number): number {
+    return Math.max(0, y - CONTROLE_DE_TOQUE.miraAcimaDoDedo);
+  }
+
   private onDedoMove = (e: PointerEvent): void => {
     if (e.pointerId !== this.dedoDoCanvas) return;
+    const y = this.yDaMira(e.clientY);
     this.arrasteX += (e.clientX - this.pointerX) * CONTROLE_DE_TOQUE.ganhoDoArraste;
-    this.arrasteY += (e.clientY - this.pointerY) * CONTROLE_DE_TOQUE.ganhoDoArraste;
+    this.arrasteY += (y - this.pointerY) * CONTROLE_DE_TOQUE.ganhoDoArraste;
     this.pointerX = e.clientX;
-    this.pointerY = e.clientY;
+    this.pointerY = y;
   };
 
   private onDedoUp = (e: PointerEvent): void => {
@@ -203,6 +252,95 @@ export class Input {
     this.dedoDoCanvas = null;
     this.buttons.delete(0);
   };
+
+  /**
+   * O controle de videogame, uma vez por quadro (o `Game` chama antes de tudo).
+   *
+   * A Gamepad API nao tem evento de botao: so' o estado do momento. Por isso a
+   * leitura aqui compara com o quadro anterior (`bordas`) e traduz cada borda
+   * na mesma tecla que o teclado apertaria — e o resto do jogo nao sabe a
+   * diferenca. Ver `controleDeJogo.ts`.
+   */
+  atualizarControle(dt: number): void {
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    let gp: Gamepad | null = null;
+    for (const p of pads) if (p && p.connected) { gp = p; break; }
+    if (!gp) {
+      // Desconectou no meio: nada pode ficar apertado pra sempre.
+      if (this.teclasDoControle.size > 0) this.soltarTeclasDoControle();
+      this.botoesAntes = [];
+      this.controleGirando = false;
+      return;
+    }
+
+    const agora = gp.buttons.map((b) => b.pressed);
+    const { apertados, soltos } = bordas(this.botoesAntes, agora);
+    this.botoesAntes = agora;
+    const [lx = 0, ly = 0, rx = 0, ry = 0] = gp.axes;
+    const z = CONTROLE_DE_JOGO.zonaMorta;
+
+    if (!this.usandoControle) {
+      const mexeu = apertados.length > 0 || Math.hypot(lx, ly) > 0.5 || Math.hypot(rx, ry) > 0.5;
+      if (!mexeu) return;
+      this.usandoControle = true;
+    }
+    // Quem usa controle navega os menus como quem usa teclado: a selecao ja'
+    // nasce no item principal quando uma tela abre (ver `Navegacao.aoAbrir`).
+    if (apertados.length > 0) window.dispatchEvent(new Event('controle'));
+
+    if (this.menuAberto) {
+      // Tela aberta: o que estava apertado no jogo solta, e o controle navega.
+      if (this.teclasDoControle.size > 0) this.soltarTeclasDoControle();
+      this.eixoX = 0;
+      this.eixoZ = 0;
+      this.controleGirando = false;
+      const segurado = DIRECOES.find((i) => agora[i]);
+      const direcao = segurado !== undefined ? DIRECIONAL[segurado]! : direcaoDoAnalogico(lx, ly);
+      const disparar = this.repetidor.passo(direcao, dt);
+      if (disparar) teclaSintetica(disparar);
+      for (const i of apertados) {
+        if (i === 0) confirmarNoMenu();
+        else if (i === 1 || i === 9) teclaSintetica('Escape');
+      }
+      return;
+    }
+    this.repetidor.passo(null, dt);
+
+    for (const i of apertados) {
+      const code = BOTOES_DO_JOGO[i];
+      if (code) { this.apertar(code); this.teclasDoControle.add(code); }
+      if (i === BOTAO_CAMERA_PERTO) this.roda -= CONTROLE_DE_TOQUE.rodaDoBotaoDeCamera;
+      if (i === BOTAO_CAMERA_LONGE) this.roda += CONTROLE_DE_TOQUE.rodaDoBotaoDeCamera;
+    }
+    for (const i of soltos) {
+      const code = BOTOES_DO_JOGO[i];
+      if (code) { this.soltar(code); this.teclasDoControle.delete(code); }
+    }
+
+    // Analogico esquerdo: o mesmo eixo do joystick de toque. Y da Gamepad API
+    // cresce pra BAIXO, igual ao da tela — e `lerJoystick` ja' sabe disso.
+    lerJoystick(lx, ly, 1, z, _eixoEsquerdo);
+    this.eixoX = _eixoEsquerdo.x;
+    this.eixoZ = _eixoEsquerdo.z;
+
+    // Analogico direito: anda com a mira (na quadra) e gira a camera (na areia).
+    lerJoystick(rx, ry, 1, z, _eixoDireito);
+    this.controleGirando = _eixoDireito.x !== 0 || _eixoDireito.z !== 0;
+    if (this.controleGirando) {
+      const v = CONTROLE_DE_JOGO.velocidadeDaMira * dt;
+      this.pointerX = Math.min(window.innerWidth, Math.max(0, this.pointerX + _eixoDireito.x * v));
+      this.pointerY = Math.min(window.innerHeight, Math.max(0, this.pointerY - _eixoDireito.z * v));
+      this.pointerMoved = true;
+      const g = CONTROLE_DE_JOGO.giroPorSegundo * dt;
+      this.arrasteX += _eixoDireito.x * g;
+      this.arrasteY -= _eixoDireito.z * g;
+    }
+  }
+
+  private soltarTeclasDoControle(): void {
+    for (const code of this.teclasDoControle) this.soltar(code);
+    this.teclasDoControle.clear();
+  }
 
   /**
    * Tecla virtual: o botao de toque "aperta" uma tecla do teclado.
@@ -233,12 +371,23 @@ export class Input {
    * consertar o estado, sem precisar adivinhar qual atalho comeu o keyup.
    */
   private sincronizarModificadores(e: KeyboardEvent): void {
-    if (!e.shiftKey) { this.keys.delete('ShiftLeft'); this.keys.delete('ShiftRight'); }
-    if (!e.ctrlKey) { this.keys.delete('ControlLeft'); this.keys.delete('ControlRight'); }
-    if (!e.altKey) { this.keys.delete('AltLeft'); this.keys.delete('AltRight'); }
+    for (const [fisica, nome] of this.fisicas) {
+      const solto = (fisica.startsWith('Shift') && !e.shiftKey)
+        || (fisica.startsWith('Control') && !e.ctrlKey)
+        || (fisica.startsWith('Alt') && !e.altKey);
+      if (solto) { this.keys.delete(nome); this.fisicas.delete(fisica); }
+    }
+  }
+
+  /** Troca o mapa de teclas. O que estava segurado solta: mudou de dono. */
+  definirMapa(mapa: MapaDeTeclas): void {
+    this.mapa = mapa;
+    for (const nome of this.fisicas.values()) this.keys.delete(nome);
+    this.fisicas.clear();
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.isTrusted) this.usandoControle = false;
     // Antes de qualquer saida antecipada: um atalho do navegador que faz o
     // codigo abaixo desistir nao pode deixar um modificador preso pra tras.
     this.sincronizarModificadores(e);
@@ -269,16 +418,28 @@ export class Input {
      * enquanto o jogo engolia o TAB em qualquer estado. Fechado, ele volta a
      * ser "voltar pra minha quadra".
      */
-    if (e.code === 'Space' || e.code.startsWith('Arrow')
+    /**
+     * A tecla que o jogo ve: o nome PADRAO da acao a que o jogador a deu.
+     * Null e' uma tecla padrao cuja acao foi pra outra — ela nao faz mais nada.
+     */
+    const nome = traduzir(e.code, this.mapa);
+    if (nome === null) return;
+
+    // Tecla que virou acao tambem e' do jogo em quadra: uma `/` dada ao pulo
+    // nao pode abrir a busca rapida do Firefox no meio do rally.
+    if (nome === 'Space' || e.code.startsWith('Arrow') || (nome !== e.code && !this.menuAberto)
         || (e.code === 'Tab' && !this.menuAberto)) e.preventDefault();
 
-    this.keys.add(e.code);
-    this.pressedThisFrame.add(e.code);
+    this.fisicas.set(e.code, nome);
+    this.keys.add(nome);
+    this.pressedThisFrame.add(nome);
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.sincronizarModificadores(e);
-    this.keys.delete(e.code);
+    const nome = this.fisicas.get(e.code) ?? traduzir(e.code, this.mapa);
+    this.fisicas.delete(e.code);
+    if (nome) this.keys.delete(nome);
   };
 
   /**
@@ -305,6 +466,7 @@ export class Input {
   }
 
   private onMouseMove = (e: MouseEvent): void => {
+    if (e.isTrusted && (e.movementX !== 0 || e.movementY !== 0)) this.usandoControle = false;
     this.sincronizarBotoes(e);
 
     /**
@@ -387,6 +549,7 @@ export class Input {
 
   private clearAll(): void {
     this.keys.clear();
+    this.fisicas.clear();
     this.buttons.clear();
     this.pressedThisFrame.clear();
     this.buttonsPressed.clear();
@@ -463,4 +626,31 @@ export class Input {
     window.removeEventListener('pointerup', this.onDedoUp);
     window.removeEventListener('pointercancel', this.onDedoUp);
   }
+}
+
+/**
+ * Uma tecla fabricada pra navegacao dos menus (`Navegacao` escuta o teclado).
+ * Desce e sobe no mesmo instante: tecla fabricada que so' desce ficaria
+ * "segurada" pra sempre no `Input`.
+ */
+function teclaSintetica(code: string): void {
+  const opcoes = { code, key: code.startsWith('Arrow') ? code : code === 'Escape' ? 'Escape' : code, bubbles: true };
+  window.dispatchEvent(new KeyboardEvent('keydown', opcoes));
+  window.dispatchEvent(new KeyboardEvent('keyup', opcoes));
+}
+
+/**
+ * O A do controle nos menus.
+ *
+ * Num botao com foco, CLICA nele: o Enter fabricado nao aperta botao nenhum —
+ * o navegador so' ativa botao com tecla de verdade. Sem foco, um Enter
+ * fabricado deixa a `Navegacao` escolher o principal da tela, como o teclado.
+ */
+function confirmarNoMenu(): void {
+  const a = document.activeElement;
+  if (a instanceof HTMLButtonElement && !a.disabled && a.offsetParent !== null) {
+    a.click();
+    return;
+  }
+  teclaSintetica('Enter');
 }

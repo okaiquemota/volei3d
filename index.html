@@ -62,7 +62,7 @@
       <!-- O poder de camera lenta mora com o placar: e' recurso do set, e nao
            leitura deste contato como as duas barras de baixo. -->
       <div id="tempo" class="hidden">
-        <kbd class="larga">SHIFT</kbd>
+        <kbd class="larga" data-acao="lento">SHIFT</kbd>
         <div id="tempo-trilho"><div id="tempo-fill"></div></div>
       </div>
 
@@ -92,9 +92,14 @@
       <span id="aviso-texto" class="aviso-texto"></span>
     </div>
 
+    <!-- A dica da primeira partida: o que a pessoa precisa saber NESTE lance.
+         Uma de cada vez, e cada uma uma vez so' (ver core/dicas.ts). -->
+    <div id="dica-aprendiz" role="status"></div>
+
     <!-- baixo: o que fazer agora. Saque, ou o que ha' em volta na areia. -->
     <div id="action-hint" class="prompt-grande hidden">
-      <kbd class="larga so-teclado">CLIQUE</kbd>
+      <kbd class="larga so-teclado so-mouse">CLIQUE</kbd>
+      <kbd class="larga so-controle">RT</kbd>
       <span class="so-teclado">SEGURE E SOLTE PRA SACAR</span>
       <span class="so-toque">SEGURE ONDE QUER SACAR E SOLTE</span>
       <b id="saque-contagem" class="contagem">8</b>
@@ -164,19 +169,40 @@
       </div>
     </aside>
 
+    <!-- A legenda do CONTROLE de videogame, pro COMO JOGAR copiar. Os nomes
+         seguem o Xbox; no PlayStation, A/B/X/Y sao X/O/quadrado/triangulo. -->
+    <aside id="manual-controle" class="hidden">
+      <div class="grupo-teclas">
+        <h2>CONTROLE</h2>
+        <ul class="teclas">
+          <li><span class="k"><kbd class="larga">ANALOGICO ESQ.</kbd></span><span class="o">correr</span></li>
+          <li><span class="k"><kbd class="larga">ANALOGICO DIR.</kbd></span><span class="o">mirar · girar a camera</span></li>
+          <li><span class="k"><kbd class="larga">RT</kbd></span><span class="o">tocar · segurar pra atacar · entrar</span></li>
+          <li><span class="k"><kbd>A</kbd></span><span class="o">pular</span></li>
+          <li><span class="k"><kbd>B</kbd></span><span class="o">levantar</span></li>
+          <li><span class="k"><kbd>X</kbd></span><span class="o">mergulhar</span></li>
+          <li><span class="k"><kbd>Y</kbd></span><span class="o">forcar o ataque</span></li>
+          <li><span class="k"><kbd class="larga">LT</kbd></span><span class="o">camera lenta</span></li>
+          <li><span class="k"><kbd>LB</kbd><kbd>RB</kbd></span><span class="o">ombro ou tatica</span></li>
+          <li><span class="k"><kbd class="larga">SELECT</kbd></span><span class="o">sair da quadra</span></li>
+          <li><span class="k"><kbd class="larga">START</kbd></span><span class="o">pausa</span></li>
+        </ul>
+      </div>
+    </aside>
+
     <aside id="manual">
       <div class="grupo-teclas">
         <h2>EM QUADRA</h2>
         <ul class="teclas">
-          <li><span class="k"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="o">correr</span></li>
-          <li><span class="k"><kbd class="larga">ESPACO</kbd></span><span class="o">pular</span></li>
+          <li><span class="k"><kbd data-acao="frente">W</kbd><kbd data-acao="esquerda">A</kbd><kbd data-acao="tras">S</kbd><kbd data-acao="direita">D</kbd></span><span class="o">correr</span></li>
+          <li><span class="k"><kbd class="larga" data-acao="pular">ESPACO</kbd></span><span class="o">pular</span></li>
           <li><span class="k"><kbd class="larga">MOUSE</kbd></span><span class="o">mirar</span></li>
-          <li><span class="k"><kbd class="larga">CLIQUE</kbd><i>/</i><kbd>E</kbd></span><span class="o">passar</span></li>
+          <li><span class="k"><kbd class="larga">CLIQUE</kbd><i>/</i><kbd data-acao="tocar">E</kbd></span><span class="o">passar</span></li>
           <li><span class="k"><kbd class="larga">SEGURAR</kbd></span><span class="o">carregar e atacar</span></li>
-          <li><span class="k"><kbd class="larga">DIREITO</kbd><i>/</i><kbd>R</kbd></span><span class="o">levantar</span></li>
-          <li><span class="k"><kbd>C</kbd></span><span class="o">mergulhar</span></li>
-          <li><span class="k"><kbd>F</kbd></span><span class="o">forcar o ataque</span></li>
-          <li><span class="k"><kbd class="larga">SHIFT</kbd></span><span class="o">camera lenta</span></li>
+          <li><span class="k"><kbd class="larga">DIREITO</kbd><i>/</i><kbd data-acao="levantar">R</kbd></span><span class="o">levantar</span></li>
+          <li><span class="k"><kbd data-acao="mergulho">C</kbd></span><span class="o">mergulhar</span></li>
+          <li><span class="k"><kbd data-acao="forcar">F</kbd></span><span class="o">forcar o ataque</span></li>
+          <li><span class="k"><kbd class="larga" data-acao="lento">SHIFT</kbd></span><span class="o">camera lenta</span></li>
           <li><span class="k"><kbd class="larga">RODA</kbd></span><span class="o">ombro ou tatica</span></li>
         </ul>
       </div>
@@ -185,7 +211,7 @@
       <div class="grupo-teclas">
         <h2>FORA DA QUADRA</h2>
         <ul class="teclas">
-          <li><span class="k"><kbd>Q</kbd><i>/</i><kbd>E</kbd></span><span class="o">sair ou entrar</span></li>
+          <li><span class="k"><kbd data-acao="sair">Q</kbd><i>/</i><kbd data-acao="tocar">E</kbd></span><span class="o">sair ou entrar</span></li>
           <li><span class="k"><kbd class="larga">MOUSE</kbd></span><span class="o">girar a camera</span></li>
           <li class="so-praia"><span class="k"><kbd>[</kbd><kbd>]</kbd></span><span class="o">assistir outra</span></li>
           <li class="so-praia"><span class="k"><kbd class="larga">TAB</kbd></span><span class="o">voltar pra voce</span></li>
@@ -286,6 +312,13 @@
              o seletor de setas e' o mesmo pras tres. -->
         <div id="opcoes" class="opcoes"></div>
         <p id="opcoes-ajuda" class="opcoes-ajuda"></p>
+        <!-- As teclas do computador. So' com teclado: no celular nao ha' o que
+             trocar. As linhas nascem em Screens, da lista ACOES_DE_TECLA. -->
+        <div id="teclas" class="teclas-ajuste so-teclado">
+          <h3 class="teclas-titulo">TECLAS</h3>
+          <div id="teclas-lista" class="opcoes"></div>
+          <button id="btn-teclas-padrao" class="prompt" type="button">VOLTAR AS TECLAS AO PADRAO</button>
+        </div>
       </div>
       <footer class="rodape">
         <div class="prompts">
@@ -330,7 +363,7 @@
           <h3>OS TRES TOQUES</h3>
           <p>Dois toques armam em casa, o terceiro cruza. Bola baixa e' manchete,
             na cabeca levantamento, no ar cortada. Com a bola em cima e sem tempo
-            de segurar, <kbd class="so-teclado">F</kbd><b class="so-toque">FORCAR</b> manda por cima da rede assim mesmo: sai
+            de segurar, <kbd class="so-teclado" data-acao="forcar">F</kbd><b class="so-toque">FORCAR</b> manda por cima da rede assim mesmo: sai
             fraco, mas sai.</p>
         </article>
         <article class="guia-cartao" style="--i:1">
@@ -350,7 +383,7 @@
         <article class="guia-cartao" style="--i:3">
           <span class="guia-num">04</span>
           <h3>O <em>MERGULHO</em></h3>
-          <p>Com <kbd class="so-teclado">C</kbd><b class="so-toque">MERGULHO</b> voce joga o corpo na direcao que estiver andando e
+          <p>Com <kbd class="so-teclado" data-acao="mergulho">C</kbd><b class="so-toque">MERGULHO</b> voce joga o corpo na direcao que estiver andando e
             alcanca mais de um metro alem do normal — inclusive rasteiro. No voo o
             controle nao manda, e depois voce fica caido quase um segundo: e' o
             preco. O toque sai sozinho, e sai sempre manchete.</p>
@@ -358,7 +391,7 @@
         <article class="guia-cartao" style="--i:4">
           <span class="guia-num">05</span>
           <h3>A <em>CAMERA LENTA</em></h3>
-          <p>Segure <kbd class="larga so-teclado">SHIFT</kbd><b class="so-toque">LENTO</b> e o mundo anda a 35% — a barra
+          <p>Segure <kbd class="larga so-teclado" data-acao="lento">SHIFT</kbd><b class="so-toque">LENTO</b> e o mundo anda a 35% — a barra
             de FORCA junto. A carga dura 2,5 s e demora 9 pra voltar: e' pra
             <b>um</b> toque. Rende mais no mergulho, que passa de um segundo
             vivido e da' pra escolher o lado.</p>

@@ -39,6 +39,8 @@ export class Navegacao {
 
   constructor(private readonly telas: HTMLElement, private readonly telaAberta: () => HTMLElement | null) {
     window.addEventListener('keydown', this.aoTeclar);
+    // O controle de videogame conta como teclado: botao apertado, selecao viva.
+    window.addEventListener('controle', () => { this.deTeclado = true; });
     window.addEventListener('pointerdown', () => { this.deTeclado = false; }, true);
     window.addEventListener('pointermove', () => { this.deTeclado = false; }, true);
 
