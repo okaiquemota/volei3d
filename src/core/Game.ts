@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, PASSEIO, type AiSkill } from '../config';
+import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, PASSEIO, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
@@ -7,6 +7,11 @@ import { ResolucaoAutomatica } from './ResolucaoAutomatica';
 import { PerfMeter } from '../ui/PerfMeter';
 import { HUD } from '../ui/HUD';
 import { ControleDeToque } from '../ui/ControleDeToque';
+import { Som } from '../audio/Som';
+import {
+  bipDoSaque, intensidadeDoQuique, intensidadeDoToque, vibracaoDoToque, volumeDoNivel,
+} from '../audio/mixagem';
+import type { OuvinteDaBola, Tocador } from '../ball/Ball';
 import { Screens, type Cenario, type PlacarDaPausa } from '../ui/Screens';
 import { Human } from '../players/Human';
 import { Banhista } from '../players/Banhista';
@@ -273,6 +278,28 @@ export class Game {
   private toque: ControleDeToque;
   /** Ha' uma quadra perto o bastante pra entrar? Escrito pelo passeio, lido pelo toque. */
   private quadraAoAlcance = false;
+
+  /** O som. Mudo ate' o primeiro gesto do jogador (regra do navegador). */
+  private readonly som = new Som();
+  /** O relogio de saque do quadro anterior, pra o bip tocar uma vez por segundo. */
+  private relogioAnterior: number | null = null;
+
+  /**
+   * O que a bola da quadra EM FOCO conta pro som. Um objeto so', ligado e
+   * desligado no foco (`ligarEventosDaArena`): as outras quadras da praia jogam
+   * em silencio, senao seis bolas batendo ao mesmo tempo viram chuva de granizo.
+   */
+  private readonly ouvinteDaBola: OuvinteDaBola = {
+    tocada: (velocidade: number, por: Tocador | null) => {
+      // A qualidade do toque ja' esta' no Hitter de quem bateu: ele mede antes
+      // de mandar a bola. Queimou, o som sai abafado.
+      const hitter = (por as { hitter?: { ultimaQualidade: number } } | null)?.hitter;
+      const limpo = !hitter || hitter.ultimaQualidade >= TOQUE.qualidadeMinima;
+      this.som.toque(intensidadeDoToque(velocidade), limpo);
+    },
+    quicou: (v: number) => this.som.quique(intensidadeDoQuique(v)),
+    redeTocada: () => this.som.rede(),
+  };
   /** Publico so' pra depuracao pelo __VOLEI, como o rpk.fps faz. */
   readonly screens = new Screens();
 
@@ -543,6 +570,27 @@ export class Game {
     this.screens.aoSair = () => this.sairProMenu();
     this.screens.aoIrProMenu = () => this.menuDepoisDoFim();
     this.screens.aoMudarAjustes = () => this.aplicarAjustes();
+
+    /**
+     * O som da interface mora aqui, e nao em cada tela: e' uma regra so' pra
+     * todo botao de menu. Clique (ou Enter) confirma; o foco andando pelo
+     * TECLADO faz um tique — `:focus-visible` e' o que separa o foco de teclado
+     * do foco que o clique de mouse tambem da'. Sem isso cada clique soaria
+     * duas vezes.
+     *
+     * Os botoes do controle de toque ficam de fora: cada um ja' vira uma acao
+     * de jogo, e um bip de menu em cima do PULAR seria ruido no meio do rally.
+     */
+    document.addEventListener('click', (e) => {
+      const botao = (e.target as Element | null)?.closest?.('button');
+      if (botao && !botao.classList.contains('toque-btn')) this.som.ui('confirmar');
+    }, { capture: true });
+    document.addEventListener('focusin', (e) => {
+      const alvo = e.target as Element | null;
+      if (alvo instanceof HTMLButtonElement && !alvo.classList.contains('toque-btn') && alvo.matches(':focus-visible')) {
+        this.som.ui('mover');
+      }
+    });
     this.screens.progresso = () => ({ carreira: this.progresso.carreira, torneio: this.progresso.torneio });
     this.screens.meuVisual = () => this.meuVisual;
 
@@ -741,6 +789,7 @@ export class Game {
       }
     }
     this.aplicarCenario();
+    this.som.definirVolume(volumeDoNivel(this.screens.ajustes.som));
     const resolucao = this.screens.ajustes.resolucao;
     const fixa = resolucao === 'auto' ? null : resolucao;
     // Ligar o AUTO parte da escala que estava valendo, e nao do zero.
@@ -769,6 +818,15 @@ export class Game {
      * existisse so' quando ele joga.
      */
     const minha = this.minhaArena;
+    /**
+     * O tamanho do set e' escolha do AMISTOSO, e vale so' na sua quadra. O
+     * circuito e' sempre de 15 (a rampa de dificuldade foi medida assim, e um
+     * torneio de sets de 7 viraria sorteio), e as quadras de bots tambem.
+     */
+    if (minha) {
+      minha.match.pontosParaVencer = this.modo === 'amistoso' ? this.screens.ajustes.pontos : MATCH.pointsToWin;
+      this.hud.alvoDaPartida(minha.match.pontosParaVencer);
+    }
     for (const arena of this.arenasVivas) {
       if (arena === minha || arena.match.estadoAtual === 'parada') arena.match.comecar();
     }
@@ -838,6 +896,7 @@ export class Game {
     if (!placar) return;
 
     this.state = 'over';
+    this.som.fim(venceu);
 
     if (this.modo === 'circuito' && this.adversario && this.progresso.torneio) {
       const { voce, ele } = this.placarDoCircuito();
@@ -1275,12 +1334,28 @@ export class Game {
     );
     this.hud.janelaDeToque(this.player?.janelaDeToque ?? -1);
     this.avisarQualidadeDoToque();
-    this.hud.relogioDoSaque(this.minhaArena?.match.segundosParaSacar ?? null);
+    const relogio = this.minhaArena?.match.segundosParaSacar ?? null;
+    this.hud.relogioDoSaque(relogio);
+    // So' quem esta' SACANDO ouve o relogio dele correr: o do adversario nao e'
+    // problema seu.
+    const bip = this.player?.sacando ? bipDoSaque(this.relogioAnterior, relogio) : null;
+    if (bip !== null) this.som.bip(bip === 1);
+    this.relogioAnterior = relogio;
     // A barra do poder so' existe pra quem esta' em quadra: na areia nao ha'
     // toque pra salvar, e um recurso na tela sem uso e' so' ruido.
     this.hud.tempo(this.player ? this.tempo.fracao : -1, this.tempo.ativo);
 
     this.rig.update(dtJogo);
+  }
+
+  /**
+   * Vibra o celular, se o jogador deixou. So' com o dedo: no computador o
+   * `navigator.vibrate` nao existe ou nao faz nada, e num notebook com tela de
+   * toque usado no mouse nao ha' mao no vidro pra sentir.
+   */
+  private vibrar(ms: number): void {
+    if (!this.input.usandoToque || this.screens.ajustes.vibracao !== 'sim') return;
+    try { navigator.vibrate?.(ms); } catch { /* sem vibracao */ }
   }
 
   /**
@@ -1309,6 +1384,8 @@ export class Game {
     const cobraACarga = hitter.ultimaAcao === 'saque'
       || hitter.ultimaAcao === 'ataque'
       || hitter.ultimaAcao === 'cortada';
+
+    this.vibrar(vibracaoDoToque(hitter.ultimaAcao ?? ''));
 
     if (cobraACarga) this.hud.avisoDaCarga(this.player!.ultimaLeituraDaCarga.naZona, this.player!.ultimaLeituraDaCarga.passou);
     else this.hud.qualidadeDoToque(hitter.ultimaQualidade);
@@ -1379,6 +1456,9 @@ export class Game {
 
     // `liberar` DESCARTA o humano: nada pode ler `this.player` depois disto.
     arena.liberar(lado);
+    // Os bots que assumem jogam o set inteiro, e nao o amistoso curto que voce
+    // tinha escolhido pra voce.
+    arena.match.pontosParaVencer = MATCH.pointsToWin;
     this.player = null;
 
     this.banhista.colocarEm(_ponto, _olhar);
@@ -1522,6 +1602,7 @@ export class Game {
 
     this.hud.definirNomes(arena.home.nome, arena.away.nome);
     this.hud.placar(arena.match.placar.home, arena.match.placar.away);
+    this.hud.alvoDaPartida(arena.match.pontosParaVencer);
 
     /**
      * A linha de saque tambem, e nao so' o placar.
@@ -1568,7 +1649,14 @@ export class Game {
       const euSaco = arena.humano !== null && arena.humano.side === lado;
       this.hud.saque(lado, nomeDe(lado), euSaco);
     };
-    arena.match.eventos.pontoFeito = (lado, motivo) => this.hud.ponto(lado, motivo, nomeDe(lado));
+    arena.match.eventos.pontoFeito = (lado, motivo) => {
+      this.hud.ponto(lado, motivo, nomeDe(lado));
+      this.som.apito();
+      // A torcida existe so' no estadio, e torce pra casa: ponto seu a anima mais.
+      if (this.noEstadio) this.som.torcida(arena.humano && arena.humano.side === lado ? 1 : 0.4);
+      if (arena.humano && arena.humano.side !== lado) this.vibrar(VIBRACAO.pontoContra);
+    };
+    arena.ball.ouvinte = this.ouvinteDaBola;
     arena.match.eventos.partidaAcabou = (vencedor) => {
       if (arena.humano) this.terminarPartida(vencedor === arena.humano.side);
     };
@@ -1579,6 +1667,7 @@ export class Game {
 
   /** Desliga o HUD de uma arena, pra ela jogar em silencio. */
   private desligarEventosDaArena(arena: Arena): void {
+    arena.ball.ouvinte = null;
     arena.match.eventos.placarMudou = undefined;
     arena.match.eventos.saqueMudou = undefined;
     arena.match.eventos.pontoFeito = undefined;

@@ -70,6 +70,8 @@ está ligado, junto com `noUnusedLocals` e `noUnusedParameters`.
 - App Android: `capacitor.config.ts`, a pasta `android/` e `src/android.ts`
   (o botão voltar). Ícone, splash e imagens da loja: `scripts/gerar-icones.mjs`.
   O que falta pra Play Store: `loja/ficha-da-loja.md`.
+- Som: `audio/Som.ts` (as receitas, em Web Audio) e `audio/mixagem.ts` (as
+  contas, puras e com teste). Os números em `SOM` e `VIBRACAO` no config.
 
 ## A regra que sustenta o projeto inteiro
 
@@ -2098,7 +2100,56 @@ sem internet e dispensa o `assetlinks.json` na raiz de um domínio. O build do
 app (`--mode android`) sai em `dist-android/` **sem sourcemap** — eram 4 MB
 dentro do APK.
 
+## O som é sintetizado, e a bola tem um ouvinte só dela
+
+Não há arquivo de áudio: cada som é uma receita curta de oscilador, ruído e
+filtro (`Som.ts`), pela mesma regra de "nenhum asset externo". O objetivo não é
+realismo, é DISTINÇÃO — o toque diz "saiu, e com que força" (mais claro quanto
+mais rápido, abafado quando queima), o quique diz "caiu", a rede chacoalha, o
+apito fecha o ponto. A torcida só existe no estádio, onde ela é vista.
+
+Quatro decisões que custam um sintoma cada:
+
+- **A bola ganhou `ouvinte`, em vez de um gancho nos `ao...` dela.** Aqueles têm
+  dono (partida e arena), e embrulhar um deles morre no primeiro foco — a
+  mesma armadilha de "Um evento com dono não serve de gancho". O `ouvinte` é só
+  do `Game`, ligado na quadra em foco e desligado nas outras: seis bolas
+  batendo ao mesmo tempo na praia virariam granizo.
+- **O quique lê a velocidade de CHEGADA, antes do passo refletir ela.** Depois
+  do passo ela já aponta pra cima e é menor; e abaixo de `SOM.quiqueMinimo` não
+  soa nada, senão a bola rolando no fim vira tamborilar.
+- **Limite por tipo de som** (`Limitador`): a bola na malha encosta por vários
+  passos seguidos, e cada um avisaria. Tem teste — 30 passos na rede, um som.
+- **O navegador nasce mudo.** O `AudioContext` só nasce no primeiro
+  toque/tecla, e é suspenso com a aba escondida (no celular, com o app
+  minimizado). Volume zero nem toca.
+
+O bip do relógio de saque só toca pra quem está sacando, uma vez por segundo
+inteiro nos três últimos (`bipDoSaque`, com teste: lido todo quadro, uma conta
+de "faltam menos de três" bipava sessenta vezes por segundo).
+
+A vibração (`VIBRACAO`, ajuste próprio) é só com o dedo, no toque seu e no
+ponto contra — curta de propósito. No Android ela precisa da permissão
+`VIBRATE` no manifesto; sem ela o `navigator.vibrate` falha calado.
+
+**O tamanho do set é do amistoso** (`Match.pontosParaVencer`, ajuste PARTIDA:
+7, 11 ou 15). O circuito e as quadras de bots ficam em 15 — a rampa do circuito
+foi medida em sets de 15, e um torneio de sets de 7 vira sorteio. O teto
+(`hardCap`) vale como FOLGA além do alvo, e não como número fixo, senão um set de
+7 empatado esticaria até 25. Ao sair da quadra, o set volta a 15 para os bots
+que assumem.
+
+**Os ajustes salvos são validados contra a lista de cada opção** ao carregar
+(`Screens.carregar`): save de antes de uma opção existir, ou mexido à mão, volta
+ao padrão naquele campo. Antes só a resolução era conferida.
+
 ## O que NÃO foi verificado
+
+**O som, ouvido.** Conferido que cada evento chama a receita certa na hora
+certa (toque, quique, apito, bip 3-2-1 só no próprio saque, fanfarra no fim) e
+que o contexto fica `running` depois do primeiro clique. O timbre e a mixagem
+não foram ouvidos por ninguém: aqui não há caixa de som. Se o toque estiver alto
+demais ou a areia surda demais, os números estão nas receitas de `Som.ts`.
 
 **O controle de toque num celular de verdade, e o APK.** Conferido em Chromium
 emulando um Pixel 7 deitado, com toques de verdade pelo CDP: joystick anda pro

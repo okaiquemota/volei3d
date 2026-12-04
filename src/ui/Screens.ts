@@ -1,4 +1,5 @@
 import { STORAGE_KEY } from '../config';
+import type { NivelDeSom } from '../audio/mixagem';
 import {
   DEFINICAO, ETAPAS, NOMES_DAS_RODADAS, adversarioAtual,
   type Carreira, type Desfecho, type Etapa, type Torneio,
@@ -27,9 +28,19 @@ export interface Ajustes {
   cenario: Cenario;
   /** Escala de resolucao, de 0.5 a 1 — ou `auto`, que o jogo ajusta sozinho. */
   resolucao: number | 'auto';
+  /** Volume geral. Ver `SOM.niveis`. */
+  som: NivelDeSom;
+  /** Pontos pra vencer o set no AMISTOSO. O circuito e' sempre de 15. */
+  pontos: number;
+  /** Vibrar no toque. So' faz algo no celular. */
+  vibracao: 'sim' | 'nao';
 }
 
-const PADRAO: Ajustes = { dificuldade: 'normal', cenario: 'areia', resolucao: 'auto' };
+const PADRAO: Ajustes = {
+  dificuldade: 'normal', cenario: 'areia', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim',
+};
+
+const NOME_DO_SOM: Record<NivelDeSom, string> = { desligado: 'DESLIGADO', baixo: 'BAIXO', medio: 'MEDIO', alto: 'ALTO' };
 
 const rotuloDaResolucao = (v: number | 'auto'): string => (v === 'auto' ? 'AUTO' : `${Math.round(v * 100)}%`);
 
@@ -93,6 +104,27 @@ const OPCOES: readonly Opcao[] = [
     ajuda: (v) => (v === 'auto'
       ? 'O jogo escolhe sozinho, entre 50% e 100%: baixa quando o quadro pesa e sobe quando sobra. O F3 mostra a escala do momento.'
       : 'Menos resolucao, mais quadros por segundo. Vale na hora — o F3 mostra a diferenca.'),
+  },
+  {
+    chave: 'pontos',
+    nome: 'PARTIDA',
+    valores: [7, 11, 15],
+    rotulo: (v) => `ATE ${v}`,
+    ajuda: (v) => `Amistoso ate' ${v} pontos, com 2 de vantagem. ${v === 7 ? 'Uns dois minutos contra a CPU.' : v === 11 ? 'Uns tres minutos e meio.' : 'O set inteiro, uns cinco minutos.'} No circuito, sempre 15.`,
+  },
+  {
+    chave: 'som',
+    nome: 'SOM',
+    valores: ['desligado', 'baixo', 'medio', 'alto'],
+    rotulo: (v) => NOME_DO_SOM[v as NivelDeSom],
+    ajuda: () => 'Toque na bola, quique, rede, apito e torcida. O toque soa mais forte quanto mais forte a bola sai, e abafado quando queima.',
+  },
+  {
+    chave: 'vibracao',
+    nome: 'VIBRACAO',
+    valores: ['sim', 'nao'],
+    rotulo: (v) => (v === 'sim' ? 'LIGADA' : 'DESLIGADA'),
+    ajuda: () => 'No celular, uma vibracao curta a cada toque seu na bola, mais forte no ataque. No computador nao faz nada.',
   },
 ];
 
@@ -273,9 +305,19 @@ export class Screens {
     try {
       const cru = localStorage.getItem(STORAGE_KEY);
       if (cru) Object.assign(this.ajustes, JSON.parse(cru) as Partial<Ajustes>);
-      // Um numero que nao e' escala (save mexido a mao) nao pode virar tela de 0 pixel.
-      const r = this.ajustes.resolucao;
-      if (r !== 'auto' && !(typeof r === 'number' && r >= 0.5 && r <= 1)) this.ajustes.resolucao = PADRAO.resolucao;
+      /**
+       * Todo valor fora da lista da sua opcao volta pro padrao.
+       *
+       * Um save de antes de uma opcao existir nao a tem; um mexido a mao pode
+       * ter qualquer coisa. Um numero que nao e' escala viraria tela de 0
+       * pixel, e um `pontos` de 0 terminaria a partida no primeiro ponto.
+       */
+      for (const o of OPCOES) {
+        const atual = (this.ajustes as unknown as Record<string, unknown>)[o.chave];
+        if (!(o.valores as readonly unknown[]).includes(atual)) {
+          (this.ajustes as unknown as Record<string, unknown>)[o.chave] = PADRAO[o.chave];
+        }
+      }
     } catch {
       // localStorage pode estar bloqueado (aba anonima, cookies desligados).
       // Nao ter os ajustes salvos nao e' motivo pra nao abrir o jogo.
@@ -379,9 +421,9 @@ export class Screens {
    * aparece: a carreira mudou no torneio, os ajustes mudaram na sub-tela.
    */
   private atualizarMenu(): void {
-    const { dificuldade, cenario, resolucao } = this.ajustes;
+    const { dificuldade, cenario, resolucao, pontos } = this.ajustes;
     this.descDoAmistoso.textContent =
-      `Contra a CPU · ${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]}`;
+      `Contra a CPU · ${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]} · ATE ${pontos}`;
     this.descDosAjustes.textContent =
       `${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]} · ${rotuloDaResolucao(resolucao)}`;
     this.retratoDoBloco.replaceChildren(desenharRetrato(this.meuVisual(), 'carta'));

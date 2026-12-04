@@ -16,6 +16,14 @@ export interface Tocador {
   readonly side: Side;
 }
 
+/** O que o som quer saber da bola. Ver `Ball.ouvinte`. */
+export interface OuvinteDaBola {
+  tocada(velocidade: number, por: Tocador | null): void;
+  /** Velocidade vertical de chegada na areia, em m/s (positiva). */
+  quicou(velocidadeDeChegada: number): void;
+  redeTocada(velocidade: number): void;
+}
+
 export type AoTocarOChao = (tipo: 'chao' | 'fora', ponto: THREE.Vector3) => void;
 export type AoTocarARede = () => void;
 export type AoTocar = (por: Tocador) => void;
@@ -53,6 +61,15 @@ export class Ball {
   ultimoTocador: Tocador | null = null;
   /** Segundos desde o ultimo toque. A IA usa pro tempo de reacao. */
   tempoDesdeOToque = 999;
+
+  /**
+   * Quem OUVE a bola: o som. Um campo separado, e nao um gancho nos tres
+   * `ao...` de cima, porque aqueles tem dono (a partida e a arena) e quem chega
+   * depois e embrulha um deles perde o gancho no primeiro foco — ver "Um evento
+   * com dono nao serve de gancho" no CLAUDE.md. Este tem dono so' o `Game`, que
+   * liga na quadra em foco e desliga nas outras.
+   */
+  ouvinte: OuvinteDaBola | null = null;
 
   aoTocarOChao: AoTocarOChao | null = null;
   aoTocarARede: AoTocarARede | null = null;
@@ -134,6 +151,7 @@ export class Ball {
     this.tempoDesdeOToque = 0;
 
     if (por) this.aoTocar?.(por);
+    this.ouvinte?.tocada(velocidade.length(), por);
   }
 
   update(dt: number): void {
@@ -152,6 +170,10 @@ export class Ball {
 
     while (this.acumulador >= PASSO) {
       this.acumulador -= PASSO;
+      // A velocidade de CHEGADA, antes do passo refletir ela: e' a que diz o
+      // quanto a queda bateu.
+      const vyAntes = this.velocidade.y;
+      const velAntes = this.ouvinte ? this.velocidade.length() : 0;
 
       const contato = simularBola(
         this.mesh.position, this.velocidade, this.court, this.colisores, PASSO, _contato, this.naRede,
@@ -159,8 +181,10 @@ export class Ball {
 
       if (contato === 'chao' || contato === 'fora') {
         this.aoTocarOChao?.(contato, _contato);
+        this.ouvinte?.quicou(-vyAntes);
       } else if (contato === 'rede' || contato === 'poste') {
         this.aoTocarARede?.();
+        this.ouvinte?.redeTocada(velAntes);
       }
 
       // Dormir evita o tremor eterno na areia: sem isso a bola fica quicando

@@ -49,6 +49,12 @@ npm run build:single # dist/volei3d.html — joga com duplo clique, offline
 | Forçar o ataque com carga baixa | Segurar `F` no contato |
 | Trocar o enquadramento (ombro ↔ tática) | Roda do mouse |
 
+**Ajustes:** dificuldade, cenário, resolução, **PARTIDA** (amistoso até 7, 11
+ou 15 pontos — o circuito é sempre 15), **SOM** (desligado, baixo, médio, alto) e
+**VIBRAÇÃO** (no celular). O som é sintetizado na hora, sem arquivo nenhum:
+toque na bola (mais forte quanto mais forte ela sai, abafado quando queima),
+quique, rede, apito, torcida no estádio e o bip dos últimos segundos do saque.
+
 **No celular** (deitado): o polegar esquerdo em qualquer ponto da metade
 esquerda vira um joystick — perto do centro anda, longe corre. **Tocar na quadra
 é o mouse**: o ponto tocado é a mira, segurar carrega o ataque, soltar bate.

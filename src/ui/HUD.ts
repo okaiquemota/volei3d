@@ -45,6 +45,7 @@ export class HUD {
   private bolaAway = elemento('saque-away');
   private linhaDeSaque = elemento('serve-line');
   private aviso = elemento('announcement');
+  private metaDaPartida = elemento('placar-meta');
   private avisoMotivo = elemento('aviso-motivo');
   private avisoTexto = elemento('aviso-texto');
   private dicaDeAcao = elemento('action-hint');
@@ -99,6 +100,11 @@ export class HUD {
     } catch {
       // idem
     }
+  }
+
+  /** "PRIMEIRO A 15" — ou a 7, ou a 11, no amistoso curto. */
+  alvoDaPartida(pontos: number): void {
+    this.metaDaPartida.textContent = `PRIMEIRO A ${pontos}`;
   }
 
   definirNomes(home: string, away: string): void {
