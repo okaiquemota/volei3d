@@ -79,22 +79,44 @@ export function criarAreia(): Superficie {
 
   const imagem = ctx.createImageData(TAM, TAM);
   const grao = new Float32Array(TAM * TAM);
+  const relevo = new Float32Array(TAM * TAM);
 
-  // Base + grao. A cor base e' a da areia seca ao sol.
-  const base = { r: 230, g: 201, b: 149 };
-  for (let i = 0; i < grao.length; i++) {
-    const g = (rnd() - 0.5) * 0.1;
-    grao[i] = g;
-    imagem.data[i * 4 + 0] = base.r * (1 + g);
-    imagem.data[i * 4 + 1] = base.g * (1 + g * 0.9);
-    imagem.data[i * 4 + 2] = base.b * (1 + g * 0.7);
-    imagem.data[i * 4 + 3] = 255;
+  /**
+   * A textura e' quase BRANCA: ela leva so' o grao, e a cor da areia mora no
+   * material (`COLORS.sand`).
+   *
+   * Ja' foi as duas coisas ao mesmo tempo — textura bege vezes material bege —
+   * e cor multiplicada por cor satura: a areia saia LARANJA, de deserto, e
+   * nenhum ajuste no numero do config resolvia, porque metade da cor estava
+   * aqui. Uma cor, um lugar.
+   */
+  const base = { r: 252, g: 249, b: 243 };
+  for (let y = 0; y < TAM; y++) {
+    for (let x = 0; x < TAM; x++) {
+      const i = y * TAM + x;
+      const g = (rnd() - 0.5) * 0.1;
+      grao[i] = g;
+      /**
+       * Ondulacao de vento: areia de praia seca tem marolas de uns 25 cm.
+       *
+       * Vai so' no RELEVO, nao na cor — e' a luz rasante que desenha ela, como
+       * na areia de verdade. As frequencias sao inteiras (8 e 2 voltas por
+       * ladrilho) pra emenda do ladrilho continuar invisivel, e a fase torta
+       * pelo `sin` de y e' o que tira a cara de grade.
+       */
+      const fase = (2 * Math.PI * (8 * x + 2 * y)) / TAM + 0.9 * Math.sin((2 * Math.PI * 2 * y) / TAM);
+      relevo[i] = g + 0.045 * Math.sin(fase);
+      imagem.data[i * 4 + 0] = base.r * (1 + g);
+      imagem.data[i * 4 + 1] = base.g * (1 + g * 0.95);
+      imagem.data[i * 4 + 2] = base.b * (1 + g * 0.9);
+      imagem.data[i * 4 + 3] = 255;
+    }
   }
   ctx.putImageData(imagem, 0, 0);
 
   return {
     map: texturaDe(canvas, true),
-    normalMap: normalDeAltura(grao, TAM, 6),
+    normalMap: normalDeAltura(relevo, TAM, 6),
     // Baixo de proposito: areia nao tem quina. Ganho alto aqui vira cascalho.
     relevo: 0.35,
     all: [],

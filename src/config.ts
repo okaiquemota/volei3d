@@ -1131,6 +1131,55 @@ export const COLORS = {
   groundLight: 0xc49a63,
 } as const;
 
+/**
+ * A ORLA: o que faz a areia ser praia, e nao deserto.
+ *
+ * Ate' aqui a praia era areia lisa ate' o horizonte, sumindo numa nevoa
+ * branca — e o veredito de quem jogou foi "ta tudo feio". Faltava o que diz
+ * "praia" de longe: o mar, coqueiros, guarda-sois, morro no fundo, nuvem.
+ *
+ * Tudo isso e' SO' desenho, como o estadio: nao tem colisor, e o `Court` nao
+ * sabe que existe. Por isso mora sempre FORA de `LIMITE_DA_PRAIA` — quem
+ * passeia nunca atravessa um coqueiro — e o teste da orla confere isso.
+ *
+ * Vale so' no cenario AREIA.
+ */
+export const ORLA = {
+  /**
+   * Quanto o tom da areia varia em escala de metros (fracao da cor).
+   * Acima de ~0,1 a mancha vira sujeira; abaixo de 0,04 ninguem ve'.
+   */
+  manchasDaAreia: 0.07,
+  /**
+   * Onde a agua encontra a areia, em z do MUNDO, na media.
+   *
+   * O mar fica do lado +Z, atras do adversario, que e' pra onde a camera de
+   * jogo olha: e' ali que ele aparece na tela, no alto do quadro, por cima da
+   * outra quadra. O limite de passeio acaba em z = 22; sobram 14 m de areia
+   * pra faixa dos guarda-sois e pra areia molhada.
+   */
+  linhaDaAgua: 36,
+  /** Quanto a linha da praia serpenteia (m). Reta, ela le' como borda de piscina. */
+  sinuosidade: 2.4,
+  /** Quanto a onda sobe e desce na areia (m), e em quanto tempo (s). */
+  vaiEVem: 1.8,
+  periodoDaOnda: 7.5,
+  /** A faixa de areia molhada antes da agua (m): onde a onda chega e volta. */
+  faixaMolhada: 4,
+  /** As cores da agua, da beira pro fundo, e a da espuma. */
+  aguaRasa: 0x35c7c2,
+  aguaFunda: 0x1477c4,
+  espuma: 0xf4fbff,
+  /** A areia molhada: a mesma areia, mais escura e mais saturada. */
+  areiaMolhada: 0xc2a679,
+  /** Quantos de cada coisa. A semente fixa deixa a praia igual a cada carga. */
+  semente: 7341,
+  coqueiros: 46,
+  guardaSois: 14,
+  barracas: 5,
+  nuvens: 16,
+} as const;
+
 export const STORAGE_KEY = 'volei3d.save.v1';
 
 /**

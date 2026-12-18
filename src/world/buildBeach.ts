@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLORS } from '../config';
+import { COLORS, ORLA } from '../config';
 import { criarAreia, escalarUVsDaCaixa } from './textures';
 
 export interface PraiaConstruida {
@@ -84,6 +84,33 @@ export function construirPraia(): PraiaConstruida {
     metalness: 0,
   }));
 
+  /**
+   * Manchas de tom em escala de METROS, so' na areia.
+   *
+   * O ladrilho de 2 m repete o mesmo grao ate' o horizonte, e de longe isso le'
+   * como carpete. Areia de verdade tem faixas mais claras e mais escuras de
+   * dezenas de metros (onde o vento juntou, onde pisaram). Uma segunda textura
+   * resolveria e custaria memoria; a conta abaixo sai da posicao no mundo e
+   * custa tres senos por pixel.
+   *
+   * Vale `0` fora da areia — o concreto da arena e o branco do estudio sao
+   * superficies lisas — e por isso e' um uniforme, e nao um `define`: trocar
+   * de cenario nao pode recompilar o chao.
+   */
+  const manchas = { value: 0 };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.manchasDaAreia = manchas;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vNoChao;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvNoChao = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vNoChao;\nuniform float manchasDaAreia;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float mancha = sin(vNoChao.x * 0.11 + sin(vNoChao.y * 0.07) * 1.9) * sin(vNoChao.y * 0.09 + sin(vNoChao.x * 0.05) * 2.3)
+          + 0.45 * sin(vNoChao.x * 0.37 - vNoChao.y * 0.29 + 1.3);
+        diffuseColor.rgb *= 1.0 + manchasDaAreia * mancha;`);
+  };
+
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.y = -ESPESSURA / 2;
   mesh.receiveShadow = true;
@@ -137,6 +164,7 @@ export function construirPraia(): PraiaConstruida {
      * baixo do horizonte. Entao a regra dele e' a do fundo.
      */
     material.toneMapped = !claro;
+    manchas.value = naAreia ? ORLA.manchasDaAreia : 0;
     // Trocar mapa muda o PROGRAMA do shader. Sem isto o three reaproveita o
     // anterior e a troca simplesmente nao aparece.
     material.needsUpdate = true;

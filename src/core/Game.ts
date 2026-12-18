@@ -46,6 +46,7 @@ import { descartarGeometriasDeAtleta } from '../players/buildAthlete';
 import { Arena } from '../world/Arena';
 import { construirPraia, type PraiaConstruida } from '../world/buildBeach';
 import { construirCeu, type CeuConstruido } from '../world/buildSky';
+import { construirOrla, type OrlaConstruida } from '../world/buildOrla';
 import { carregarQuadraModelo, type ModeloDaQuadra } from '../world/buildQuadraModelo';
 import { carregarEstadio, type ModeloDoEstadio } from '../world/buildEstadio';
 import {
@@ -263,6 +264,8 @@ export class Game {
 
   /** A cupula do ceu. Some no cenario QUADRA, onde nao ha' ceu. */
   private ceu!: CeuConstruido;
+  /** Mar, coqueiros, guarda-sois, morros e nuvens. So' no cenario AREIA. */
+  private orla!: OrlaConstruida;
 
   /**
    * As pecas de corpo dos atletas, quando chegam.
@@ -507,6 +510,10 @@ export class Game {
     this.scene.add(this.ceu.malha);
     this.descartaveis.push(...this.ceu.descartaveis);
 
+    this.orla = construirOrla();
+    this.scene.add(this.orla.raiz);
+    this.descartaveis.push(...this.orla.descartaveis);
+
     for (const lugar of PRAIA) {
       const arena = new Arena(lugar.id, lugar.posicao, lugar.rotacao);
       this.arenas.push(arena);
@@ -573,6 +580,7 @@ export class Game {
       .negate();
     sol.position.copy(direcao).multiplyScalar(30);
     this.paraOSol.copy(direcao);
+    this.ceu.posicionarSol(direcao);
     sol.castShadow = true;
 
     /**
@@ -641,9 +649,14 @@ export class Game {
     // O banhista tambem: ele nasce escondido, e material escondido nao compila.
     // O primeiro Q do jogador nao pode ser o quadro em que o shader nasce.
     this.banhista.objeto.visible = true;
+    // A orla tambem, mesmo se o cenario de saida nao for a praia: o mar e' um
+    // programa proprio, e trocar pra AREIA no menu nao pode travar o quadro.
+    const orlaVisivel = this.orla.raiz.visible;
+    this.orla.raiz.visible = true;
 
     this.rig.encaixar();
     this.renderer.render(this.scene, this.camera);
+    this.orla.raiz.visible = orlaVisivel;
 
     for (const arena of this.arenas) arena.esconderMarcadores();
     this.banhista.objeto.visible = false;
@@ -825,6 +838,9 @@ export class Game {
      * cima, onde os dois nasceram com a mesma cor.
      */
     this.ceu.malha.visible = !this.noEstudio;
+    // A orla e' da praia: no estadio ela ficaria enterrada debaixo da
+    // arquibancada, e no estudio nao ha' praia nenhuma.
+    this.orla.raiz.visible = !naQuadra;
     const fundo = this.noEstudio ? COLORS.brancoDaQuadra : COLORS.horizonte;
     (this.scene.background as THREE.Color).setHex(fundo);
     (this.scene.fog as THREE.Fog).color.setHex(fundo);
@@ -1969,6 +1985,7 @@ export class Game {
     // o que faz a praia ter jogo acontecendo em vez de quadras congeladas — e
     // no cenario de quadra unica a lista tem um item so'.
     for (const arena of this.arenasVivas) arena.update(dtJogo);
+    if (this.orla.raiz.visible) this.orla.atualizar(dtJogo);
     if (this.online?.jogando) this.atualizarAnfitriao(dt);
 
     // O caminho da bola em foco, enquanto o rally vale.
