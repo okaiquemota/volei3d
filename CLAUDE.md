@@ -80,7 +80,8 @@ está ligado, junto com `noUnusedLocals` e `noUnusedParameters`.
   `world/RastroDoLance.ts`.
 - Online: o protocolo em `online/protocolo.ts` (puro, com teste), a conversão
   pro fio em `online/sincronia.ts`, o comando do outro em
-  `online/EntradaRemota.ts`; anfitrião e visitante no `Game` (`comecarComo...`,
+  `online/EntradaRemota.ts`; o relógio e a bola adiantada do visitante em
+  `online/relogio.ts` e `online/previsao.ts`; anfitrião e visitante no `Game` (`comecarComo...`,
   `atualizar...`); a tela em `Screens.montarOnline`; o servidor de salas em
   `servidor/`. Os números em `ONLINE` no config.
 
@@ -2205,9 +2206,44 @@ diferença entre dois pontos, e o deslocamento cancela.
 Modo `online` do `Game`. O ANFITRIÃO roda o jogo de sempre, com um segundo
 `Human` no lado `away` cujo `input` é uma `EntradaRemota` (`online/`): ela
 responde `isDown`/`wasPressed` com o último `comando` que chegou, e o `Human`
-não sabe que o dedo está em outro país. O VISITANTE não simula nada: dois
-`Fantoche` (um `Athlete` cujo `update` só desenha) e a bola parada, tudo escrito
-a partir das `foto`s. Um mundo só, então não há o que reconciliar.
+não sabe que o dedo está em outro país. A bola, os toques, as regras e o placar
+são só dele.
+
+O VISITANTE **move o próprio corpo**. A primeira versão não simulava nada — dois
+`Fantoche` e a bola desenhados das `foto`s, 85 ms atrás — e o veredito de quem
+jogou foi "delay gigantesco sobre cada comando": todo passo esperava a ida, a
+volta e mais os 85 ms. "Um mundo só, nada pra reconciliar" era verdade e era o
+defeito. Hoje são três peças:
+
+- **O corpo é do visitante.** `Game.pilotar` roda o `Motor` do atleta `away` na
+  máquina dele (andar, pular, mergulhar, carregar a força), e o comando leva o
+  vetor do atleta (`c`, o mesmo de `fotografarAtleta`). O anfitrião aplica com
+  `aplicarCorpo` + `motor.prenderNaArea()`. Medido com 75 ms de rede em cada
+  sentido: o boneco responde em 4 ms na tela de quem aperta.
+- **Teletransporte tem época.** Quando o anfitrião COLOCA o atleta (saque, fim
+  de ponto), `Motor.colocacoes` sobe e vai na foto (`A.colocado`). O visitante
+  vê o número mudar e encaixa onde mandaram; o anfitrião ignora corpo de comando
+  com `cc` velho — senão o corpo de antes da colocação, ainda no fio, desfaria
+  ela. Com corpo no comando, `EntradaRemota` não vira os contadores de pulo e
+  mergulho em tecla: o `Motor` do anfitrião pularia de novo, no coyote time.
+- **A bola é desenhada no FUTURO** (`online/previsao.ts`, `preverBola`): da foto
+  mais nova até `relogio.instanteDaChegada` — o instante em que um comando
+  mandado agora chega lá —, pela mesma `simularBola` que o anfitrião roda (a
+  regra do passo fixo vale aqui também). O erro de previsão some amaciado
+  (`ONLINE.amaciarBola`) e salta acima de `saltoDaBola`. Medido: 15 cm de
+  mediana entre o que o visitante vê e onde a bola está quando o toque dele
+  chega; do jeito antigo eram 168 cm. A batida em si o visitante não prevê, e o
+  primeiro quadro depois de uma ainda erra metros.
+- **O atraso de desenho é medido, não fixo** (`online/relogio.ts`). O desvio
+  entre os relógios segue a foto mais adiantada, a variação de chegada decai
+  devagar, e o RTT vem do eco (`tc` no comando, `ec` na foto). O adversário é
+  desenhado `1/30 + variacao` atrás, entre `atrasoMinimo` e `atrasoMaximo`.
+- **A força é do visitante.** A zona da barra tem 0,18 s, menor que a rede; o
+  comando leva a carga (`k`) e o `Human` remoto usa ela em vez da própria.
+
+As cadências (fotos e comandos) descontam o período do acumulador em vez de
+zerá-lo: zerando, cada envio esperava o quadro seguinte e 30 por segundo
+virava 20.
 
 - **Tudo no fio é espaço LOCAL da quadra** (`online/sincronia.ts`). As duas
   máquinas podem estar em cenários com a quadra em outro lugar do mundo; ponto
@@ -2242,8 +2278,15 @@ do último clique da outra — que parece exatamente o bug de cima. Dois
 `chromium.launch()`, o servidor local (`cd servidor && npx wrangler dev --port
 8787 --local`) e `?salas=ws://localhost:8787` na URL (só no modo dev).
 
-**Não verificado:** latência de verdade (os dois navegadores e o servidor
-estavam na mesma máquina). O servidor está publicado em
+**Pra medir atraso**, injete a rede no navegador do visitante
+(`addInitScript` embrulhando o `WebSocket`: `send` e `onmessage` atrasados por
+`setTimeout`) e desligue o desenho (`__VOLEI.render = () => {}`) — no
+SwiftShader o quadro sozinho passa de 200 ms e mede ele, não a rede.
+`performance.timeOrigin + performance.now()` compara os dois navegadores na
+mesma máquina.
+
+**Não verificado:** latência de verdade, na internet (a injetada é constante; a
+de verdade varia, e é pra isso que o relógio mede). O servidor está publicado em
 `volei3d-salas.okaiquemota.workers.dev`, e a partida de ponta a ponta em dois
 navegadores rodou contra ele e contra o local.
 

@@ -62,6 +62,12 @@ export class Human extends Athlete {
     direcao(out: THREE.Vector3): THREE.Vector3;
     /** O ponto mirado, em mundo; false = alvo padrao. */
     mira(out: THREE.Vector3): boolean;
+    /**
+     * A barra de forca na tela de quem joga la'. Com ela a barra daqui e' a
+     * de la': o tempo que o botao ficou apertado chega esticado pela rede, e a
+     * zona so' tem 0,18 s.
+     */
+    carga(): number;
   } | null = null;
 
   /**
@@ -154,6 +160,11 @@ export class Human extends Athlete {
     if (segurandoOToque) {
       this.carregando = true;
       this.carga = Math.min(ATAQUE.cargaMaxima, this.carga + dt / ATAQUE.tempoDeCarga);
+    }
+    // A carga de quem joga pela rede e' a que estava na tela dele — inclusive
+    // no quadro da soltada, que e' quando ela vale.
+    if (this.remoto && (segurandoOToque || this.carregando)) {
+      this.carga = Math.min(ATAQUE.cargaMaxima, Math.max(0, this.remoto.carga()));
     }
 
     /**

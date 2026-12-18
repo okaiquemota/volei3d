@@ -27,8 +27,12 @@ export class EntradaRemota {
   receber(c: Comando): void {
     if (this.vistos) {
       const [pulos, mergulhos, levantadas] = this.vistos;
-      if (c.n[0] > pulos) this.apertadas.add('Space');
-      if (c.n[1] > mergulhos) this.apertadas.add('KeyC');
+      // Com o corpo vindo junto (`c`), pulo e mergulho ja' aconteceram la' e
+      // chegam no corpo. Apertar aqui de novo faria o motor daqui pular por
+      // cima do pulo que chegou — no ar e dentro do tempo de "coyote" — e o
+      // atleta subiria o dobro ate' o proximo comando.
+      if (!c.c && c.n[0] > pulos) this.apertadas.add('Space');
+      if (!c.c && c.n[1] > mergulhos) this.apertadas.add('KeyC');
       if (c.n[2] > levantadas) this.apertadas.add('KeyR');
     }
     // O primeiro comando so' marca de onde os contadores partem: um visitante
@@ -70,6 +74,11 @@ export class EntradaRemota {
     // Direcao gira, nao translada: `applyQuaternion`, nunca `paraMundo` (ver
     // CLAUDE.md, "Espaco local da quadra").
     return out.copy(_local.applyQuaternion(this.court.quaternion));
+  }
+
+  /** A barra de forca como esta' na tela do visitante (ver `Comando.k`). */
+  carga(): number {
+    return this.comando.k;
   }
 
   mira(out: THREE.Vector3): boolean {

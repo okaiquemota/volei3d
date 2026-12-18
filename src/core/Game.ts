@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, ONLINE, PASSEIO, RASTRO, TOQUE, VIBRACAO, type AiSkill } from '../config';
+import { AI_SKILL, ATAQUE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, ONLINE, PASSEIO, RASTRO, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
@@ -19,9 +19,14 @@ import { nomeDaTecla, teclaDa } from './teclas';
 import { Conexao, type Papel } from '../online/Conexao';
 import { EntradaRemota } from '../online/EntradaRemota';
 import {
-  BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
+  A, BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
 } from '../online/protocolo';
-import { aplicarAtleta, direcaoParaFio, fotografarAtleta, pontoParaFio } from '../online/sincronia';
+import { preverBola } from '../online/previsao';
+import { RelogioDoAnfitriao } from '../online/relogio';
+import {
+  aplicarAtleta, aplicarCorpo, aplicarDiscreto, direcaoParaFio, fotografarAtleta, pontoParaFio,
+} from '../online/sincronia';
+import { lerCarga } from '../players/carga';
 import { Fantoche } from '../players/Fantoche';
 import { direcaoDoTeclado, miraDoPonteiro } from '../players/controle';
 import type { MotivoDoPonto } from '../match/Match';
@@ -68,6 +73,9 @@ const _EIXO_Y = new THREE.Vector3(0, 1, 0);
 const _vOnline = new THREE.Vector3();
 const _dirOnline = new THREE.Vector3();
 const _miraOnline = new THREE.Vector3();
+const _bolaOnline = new THREE.Vector3();
+const _bolaAntes = new THREE.Vector3();
+const _velAntes = new THREE.Vector3();
 const NOME_DO_AMIGO = 'AMIGO';
 
 /**
@@ -88,10 +96,19 @@ interface EstadoOnline {
   desdeAFoto: number;
   /** Contadores de som (toques, quiques, rede): o visitante toca quando sobem. */
   sons: [number, number, number];
+  /** O relogio do ultimo comando que chegou: volta na foto, e e' a ida e volta (-1 = nenhum). */
+  eco: number;
   // ---- visitante
   fotos: BufferDeFotos;
-  /** Relogio do anfitriao menos o daqui, amaciado. Null antes da primeira foto. */
-  desvio: number | null;
+  relogio: RelogioDoAnfitriao;
+  /** O `A.colocado` do meu atleta que ja' obedeci (-1: ainda nao sei onde estou). */
+  colocacaoVista: number;
+  /** A barra de forca, simulada aqui (ver `Comando.k`). */
+  carga: number;
+  carregando: boolean;
+  /** A foto de que a bola desenhada saiu, e o quanto o desenho ainda difere da previsao nova. */
+  baseDaBola: Foto | null;
+  erroDaBola: THREE.Vector3;
   comando: Comando;
   desdeOComando: number;
   comandoMudou: boolean;
@@ -1081,8 +1098,10 @@ export class Game {
     const conexao = new Conexao(this.servidorDeSalas, codigo, papel);
     this.online = {
       papel, conexao, codigo, jogando: false, visualDoOutro: null,
-      entrada: null, remoto: null, desdeAFoto: 0, sons: [0, 0, 0],
-      fotos: new BufferDeFotos(), desvio: null, comando: comandoParado(), desdeOComando: 0,
+      entrada: null, remoto: null, desdeAFoto: 0, sons: [0, 0, 0], eco: -1,
+      fotos: new BufferDeFotos(), relogio: new RelogioDoAnfitriao(), colocacaoVista: -1,
+      carga: 0, carregando: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
+      comando: comandoParado(), desdeOComando: 0,
       comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', mira: null,
     };
     this.screens.estadoOnline('esperando', codigo, papel === 'anfitriao'
@@ -1117,18 +1136,26 @@ export class Game {
         if (o.papel === 'anfitriao') this.comecarComoAnfitriao();
         else this.comecarComoVisitante(m.cenario);
         break;
-      case 'comando':
+      case 'comando': {
         o.entrada?.receber(m.comando);
+        o.eco = m.comando.tc;
+        // O corpo do visitante e' dele: anda la', na hora, e aqui so' se poe
+        // onde ele disse. Corpo de ANTES de a partida colocar o atleta num
+        // lugar (saque, fim de ponto) nao vale — desfaria a colocacao.
+        const r = o.remoto;
+        const arena = this.minhaArena;
+        if (r && arena && m.comando.c && m.comando.cc === r.motor.colocacoes) {
+          aplicarCorpo(m.comando.c, r, arena.court);
+          r.motor.prenderNaArea();
+        }
         break;
+      }
       case 'foto': {
         if (o.papel !== 'visitante') break;
         o.fotos.inserir(m.foto);
-        // O relogio do anfitriao menos o daqui. Sobe rapido (a foto que chegou
-        // mais depressa e' a que diz a verdade) e desce devagar (uma foto
-        // atrasada pela rede nao pode puxar o desenho pra tras).
-        const amostra = m.foto.t - performance.now() / 1000;
-        if (o.desvio === null || Math.abs(amostra - o.desvio) > 1) o.desvio = amostra;
-        else o.desvio += (amostra - o.desvio) * (amostra > o.desvio ? 0.3 : 0.02);
+        const agora = performance.now() / 1000;
+        o.relogio.aoReceberFoto(m.foto.t, agora);
+        if (m.foto.ec >= 0) o.relogio.aoReceberEco(m.foto.ec, agora);
         break;
       }
       case 'ponto':
@@ -1150,7 +1177,8 @@ export class Game {
         this.screens.esconderFim();
         this.screens.mostrarPausa(false);
         o.fotos.zerar();
-        o.desvio = null;
+        o.relogio = new RelogioDoAnfitriao();
+        o.baseDaBola = null;
         o.placarVisto = '';
         o.saqueVisto = '';
         this.state = 'playing';
@@ -1213,9 +1241,12 @@ export class Game {
     const o = this.online!;
     if (o.papel !== 'anfitriao') return;
     o.entrada?.fimDoQuadro();
+    // Acumula e desconta, em vez de zerar: zerando, a 60 qps metade das fotos
+    // saia no terceiro quadro e o ritmo real caia pra uns 24 por segundo.
+    const periodo = 1 / ONLINE.fotosPorSegundo;
     o.desdeAFoto += dt;
-    if (o.desdeAFoto < 1 / ONLINE.fotosPorSegundo) return;
-    o.desdeAFoto = 0;
+    if (o.desdeAFoto < periodo) return;
+    o.desdeAFoto = Math.min(o.desdeAFoto - periodo, periodo);
 
     const arena = this.minhaArena;
     const r = o.remoto;
@@ -1225,7 +1256,6 @@ export class Game {
     const m = arena.match;
     c.paraLocal(b.posicao, _vOnline);
     _dirOnline.copy(b.velocidade).applyQuaternion(c.quaternionInv);
-    const carga = r.leituraDaCarga;
     o.conexao.enviar({
       tipo: 'foto',
       foto: {
@@ -1239,8 +1269,7 @@ export class Game {
         sq: m.quemSaca,
         e: m.estadoAtual,
         rs: m.segundosParaSacar,
-        cg: [r.carregandoAtaque ? r.forcaDoAtaque : -1, carga.naZona, carga.passou],
-        jt: r.janelaDeToque,
+        ec: o.eco,
         sn: [o.sons[0], o.sons[1], o.sons[2]],
         pv: m.pontosParaVencer,
       },
@@ -1285,6 +1314,19 @@ export class Game {
     this.voarDoMenu();
   }
 
+  /**
+   * Quem entrou na sala, a cada quadro.
+   *
+   * Tres relogios convivem aqui, e e' isso que tira a rede do caminho de cada
+   * tecla:
+   *
+   * - o SEU atleta anda agora, no motor daqui (`pilotar`), e vai no comando;
+   * - a BOLA e' desenhada onde vai estar quando o seu toque chegar la'
+   *   (`desenharBola`): a ida e volta medida, a mesma conta de voo do anfitriao;
+   * - o atleta DO OUTRO, o placar e os sons vem das fotos, um pouco no passado
+   *   (`relogio.atraso`), interpolados — o outro e' o unico que a gente nao
+   *   tem como adivinhar.
+   */
   private atualizarVisitante(dt: number): void {
     const o = this.online!;
     const arena = this.arenaEmFoco;
@@ -1292,29 +1334,27 @@ export class Game {
     for (const a of this.arenasVivas) if (a !== arena) a.update(dt);
 
     const agora = performance.now() / 1000;
-    const foto = o.desvio === null ? null : o.fotos.amostrar(agora + o.desvio - ONLINE.atrasoDeDesenho);
+    const ultima = o.fotos.ultima;
+    const foto = o.relogio.pronto ? o.fotos.amostrar(o.relogio.instanteDoDesenho(agora)) : null;
     if (foto) this.aplicarFoto(foto, arena);
+    if (ultima) this.seguirAPartida(ultima, arena);
+    this.pilotar(dt, arena);
     arena.home.update(dt);
     arena.away.update(dt);
+    if (ultima) this.desenharBola(dt, agora, ultima, foto, arena);
 
     this.enviarComando(dt, arena);
+    this.barrasDoVisitante(ultima, arena);
     const meu = arena.away;
     const vale = meu.sacando || arena.court.ladoDe(arena.ball.posicao) === 'away';
-    arena.marcadoresDeFora(foto?.bp ?? true, vale ? o.mira : null, foto && foto.cg[0] >= 0 ? foto.cg[0] : 0);
+    arena.marcadoresDeFora(ultima?.bp ?? true, vale ? o.mira : null, o.carregando ? o.carga / ATAQUE.cargaMaxima : 0);
     this.rig.update(dt);
   }
 
+  /** O que vem do passado, interpolado: o atleta do outro, o placar, o saque, os sons. */
   private aplicarFoto(f: Foto, arena: Arena): void {
     const o = this.online!;
-    const c = arena.court;
-    c.paraMundo(_vOnline.set(f.b[0], f.b[1], f.b[2]), arena.ball.mesh.position);
-    arena.ball.velocidade.set(f.bv[0], f.bv[1], f.bv[2]).applyQuaternion(c.quaternion);
-    const meusToquesAntes = arena.away.hitter.toques;
-    aplicarAtleta(f.home, arena.home, c);
-    aplicarAtleta(f.away, arena.away, c);
-    if (arena.away.hitter.toques > meusToquesAntes && meusToquesAntes > 0) {
-      this.vibrar(vibracaoDoToque(arena.away.hitter.ultimaAcao ?? ''));
-    }
+    aplicarAtleta(f.home, arena.home, arena.court);
 
     const placar = `${f.pl[0]}:${f.pl[1]}:${f.pv}`;
     if (placar !== o.placarVisto) {
@@ -1331,8 +1371,6 @@ export class Game {
     const bip = arena.away.sacando ? bipDoSaque(this.relogioAnterior, relogio) : null;
     if (bip !== null) this.som.bip(bip === 1);
     this.relogioAnterior = relogio;
-    this.hud.carga(f.cg[0], f.cg[1], f.cg[2]);
-    this.hud.janelaDeToque(f.jt);
     this.hud.tempo(-1, false);
 
     // O som segue os contadores do anfitriao: subiu, aconteceu.
@@ -1345,8 +1383,121 @@ export class Game {
   }
 
   /**
+   * O que a partida decide sobre o MEU atleta, pela foto mais nova: se saco,
+   * quantos toques, que gesto. O corpo e' meu — com uma excecao: quando a
+   * partida me COLOCA num lugar (saque, fim de ponto), eu vou pra la'.
+   */
+  private seguirAPartida(ultima: Foto, arena: Arena): void {
+    const o = this.online!;
+    const meu = arena.away;
+    const v = ultima.away;
+    const toquesAntes = meu.hitter.toques;
+    if (v[A.colocado] !== o.colocacaoVista) {
+      aplicarAtleta(v, meu, arena.court);
+      o.colocacaoVista = v[A.colocado]!;
+    } else {
+      aplicarDiscreto(v, meu);
+    }
+    if (meu.hitter.toques > toquesAntes && toquesAntes > 0) {
+      this.vibrar(vibracaoDoToque(meu.hitter.ultimaAcao ?? ''));
+    }
+  }
+
+  /**
+   * O meu atleta, no motor daqui: as mesmas regras do `Human` (anda relativo a'
+   * camera, encara a bola do meu lado, pula, mergulha), e a barra de forca.
+   * E' o que faz a tecla responder no quadro em que foi apertada.
+   */
+  private pilotar(dt: number, arena: Arena): void {
+    const o = this.online!;
+    // Antes da primeira foto nao sei onde estou: andar agora seria andar de
+    // um lugar que a partida vai desfazer.
+    if (o.colocacaoVista < 0) return;
+    const meu = arena.away;
+    const m = meu.motor;
+    const c = arena.court;
+    const input = this.input;
+
+    const dir = direcaoDoTeclado(input, this.camera, _dirOnline);
+    m.moverPara(dir);
+    const bolaPresa = o.fotos.ultima?.bp ?? true;
+    if (!bolaPresa && c.ladoDe(arena.ball.posicao) === 'away') {
+      m.encarar(_vOnline.subVectors(arena.ball.posicao, m.posicao));
+    } else {
+      m.encarar(c.direcaoParaRede('away', _vOnline));
+    }
+    if (input.wasPressed('Space')) m.pular();
+
+    // A barra, com a regra do `Human`: enche segurando, no teto sai sozinha,
+    // o mergulho mata a carga. Cada aperto novo comeca do zero.
+    const tq = input.isMouseDown(0) || input.isDown('KeyE');
+    if (input.wasPressed('KeyC') && !meu.sacando && m.livre && m.noChao) {
+      m.mergulhar(dir);
+      o.carga = 0;
+      o.carregando = false;
+    }
+    if (tq && !o.comando.tq) o.carga = 0;
+    if (tq) {
+      o.carregando = true;
+      o.carga = Math.min(ATAQUE.cargaMaxima, o.carga + dt / ATAQUE.tempoDeCarga);
+    }
+    if (o.carregando && (!tq || o.carga >= ATAQUE.cargaMaxima)) o.carregando = false;
+
+    m.update(dt);
+  }
+
+  /**
+   * A bola, adiantada ate' a hora em que um toque dado agora chega la'.
+   *
+   * Presa, ela vai com quem a segura: na minha mao, se sou eu que saco (o meu
+   * corpo e' o daqui); na do outro, pela foto, junto com o corpo dele.
+   *
+   * Solta, ela sai da foto mais nova levada pra frente pela mesma conta de voo
+   * do anfitriao. A previsao so' erra quando o OUTRO toca nela — a foto nova
+   * traz o rumo novo, e a diferenca entre a previsao velha e a nova some aos
+   * poucos (`amaciarBola`), em vez de a bola pular de lugar.
+   */
+  private desenharBola(dt: number, agora: number, ultima: Foto, foto: Foto | null, arena: Arena): void {
+    const o = this.online!;
+    const ball = arena.ball;
+    const c = arena.court;
+    if (ultima.bp) {
+      if (arena.away.sacando) arena.away.ancoraDeSaque.getWorldPosition(ball.mesh.position);
+      else if (foto) c.paraMundo(_vOnline.set(foto.b[0], foto.b[1], foto.b[2]), ball.mesh.position);
+      ball.velocidade.set(0, 0, 0);
+      o.baseDaBola = null;
+      o.erroDaBola.set(0, 0, 0);
+      return;
+    }
+    const chegada = o.relogio.instanteDaChegada(agora);
+    const adiante = (f: Foto): number => Math.min(ONLINE.previsaoMaxima, Math.max(0, chegada - f.t));
+    preverBola(c, arena.colisores, ultima.b, ultima.bv, adiante(ultima), _bolaOnline, ball.velocidade);
+    const base = o.baseDaBola;
+    if (base && base !== ultima) {
+      preverBola(c, arena.colisores, base.b, base.bv, adiante(base), _bolaAntes, _velAntes);
+      o.erroDaBola.add(_bolaAntes.sub(_bolaOnline));
+    }
+    o.baseDaBola = ultima;
+    o.erroDaBola.multiplyScalar(Math.exp(-ONLINE.amaciarBola * dt));
+    if (o.erroDaBola.lengthSq() > ONLINE.saltoDaBola * ONLINE.saltoDaBola) o.erroDaBola.set(0, 0, 0);
+    ball.mesh.position.copy(_bolaOnline).add(o.erroDaBola);
+  }
+
+  /** As barras FORCA e TOQUE de quem entrou: as duas daqui, da barra e da bola daqui. */
+  private barrasDoVisitante(ultima: Foto | null, arena: Arena): void {
+    const o = this.online!;
+    const leitura = lerCarga(o.carga);
+    this.hud.carga(o.carregando ? o.carga / ATAQUE.cargaMaxima : -1, leitura.naZona, leitura.passou);
+    const meu = arena.away;
+    const pos = meu.motor.posicao;
+    const pode = ultima?.e === 'rally' && !ultima.bp && !meu.sacando && meu.hitter.alcanca(arena.ball, pos);
+    this.hud.janelaDeToque(pode ? meu.hitter.qualidadeDoContato(arena.ball, pos) : -1);
+  }
+
+  /**
    * O comando do visitante: o que o teclado, o mouse, o dedo ou o controle
-   * DAQUI estao pedindo, resolvido pela camera daqui e mandado em espaco local.
+   * DAQUI estao pedindo, resolvido pela camera daqui e mandado em espaco local
+   * — e o corpo, a barra e o relogio daqui junto.
    * Acao de instante sai na hora; o resto, no ritmo de `comandosPorSegundo`.
    */
   private enviarComando(dt: number, arena: Arena): void {
@@ -1375,10 +1526,15 @@ export class Game {
     if (tq !== cmd.tq || fc !== cmd.fc) instante = true;
     cmd.tq = tq;
     cmd.fc = fc;
+    cmd.k = o.carga;
+    cmd.cc = o.colocacaoVista;
+    cmd.c = o.colocacaoVista >= 0 ? fotografarAtleta(arena.away, c, cmd.c ?? undefined) : null;
 
+    const periodo = 1 / ONLINE.comandosPorSegundo;
     o.desdeOComando += dt;
-    if (instante || o.desdeOComando >= 1 / ONLINE.comandosPorSegundo) {
-      o.desdeOComando = 0;
+    if (instante || o.desdeOComando >= periodo) {
+      o.desdeOComando = instante ? 0 : Math.min(o.desdeOComando - periodo, periodo);
+      cmd.tc = performance.now() / 1000;
       o.conexao.enviar({ tipo: 'comando', comando: cmd });
     }
   }

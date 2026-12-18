@@ -1302,21 +1302,48 @@ export const ONLINE = {
   /** Comandos do visitante por segundo (acao de instante sai na hora, fora desta conta). */
   comandosPorSegundo: 30,
   /**
-   * Quanto o visitante desenha ATRAS da foto mais nova, em segundos. Duas
-   * fotos e meia: com uma so', qualquer foto atrasada pela rede deixaria a
-   * interpolacao sem a foto da frente, e a bola travaria e pularia.
+   * Quanto o visitante desenha o ATLETA DO OUTRO atras da foto mais nova, em
+   * segundos: o piso e o teto de uma conta que se ajusta a' conexao
+   * (`online/relogio.ts`). A conta e' um intervalo entre fotos mais o atraso
+   * que as fotos vem tendo; o piso garante uma foto de cada lado do instante
+   * desenhado, o teto impede uma rede ruim de empurrar o desenho pra tras sem
+   * limite.
+   *
+   * Era um numero fixo de 85 ms, e somado a' ida e volta da rede era o que
+   * fazia cada tecla de quem entra demorar um quarto de segundo pra aparecer.
+   * Hoje so' o atleta do outro passa por ele: o seu anda na hora, e a bola e'
+   * desenhada adiantada (`previsaoMaxima`).
    */
-  atrasoDeDesenho: 0.085,
+  atrasoMinimo: 0.045,
+  atrasoMaximo: 0.2,
+  /**
+   * Quanto a bola do visitante pode ser desenhada a' frente da foto mais nova,
+   * no maximo, em segundos.
+   *
+   * O visitante desenha a bola onde ela vai estar quando o toque dele CHEGAR
+   * ao anfitriao (a ida e volta da rede, medida), e nao onde ela estava: o voo
+   * e' a mesma conta dos dois lados (`simularBola`), entao da' pra adiantar sem
+   * inventar nada. So' quem a conta nao preve e' o toque do outro, e ai' a bola
+   * corrige amaciada (`amaciarBola`). O teto existe pra uma conexao horrivel
+   * nao fazer a bola correr meio segundo na frente de tudo.
+   */
+  previsaoMaxima: 0.4,
+  /**
+   * Quao depressa some a diferenca quando a bola prevista erra (o outro tocou
+   * nela), por segundo. 14 apaga 90% em 0,16 s: rapido pra mira nao mentir,
+   * devagar pra bola nao teletransportar.
+   */
+  amaciarBola: 14,
+  /** Diferenca maior que esta (metros) nao se amacia: e' outro lance, a bola salta. */
+  saltoDaBola: 3,
   /**
    * O buffer de toque do atleta REMOTO, a mais que o do local, em segundos.
    *
-   * O visitante ve' a bola atrasada (meia volta da rede + o atraso de desenho)
-   * e o clique dele chega atrasado (outra meia volta). Somado, o clique cai
-   * depois da hora de que ele viu. O toque deste jogo espera a bola chegar no
-   * corpo (`esperarPelaBola`) — entao esticar o buffer deixa o clique dado
-   * "na hora que pareceu certa" continuar armado ate' a bola chegar de fato.
+   * Com a bola adiantada, o clique de quem entra chega ao anfitriao na hora em
+   * que ele viu a bola chegar — sobra so' a variacao da rede de um pacote pro
+   * outro. Era 0,22 s quando a bola chegava atrasada na tela dele.
    */
-  folgaDoToqueRemoto: 0.22,
+  folgaDoToqueRemoto: 0.08,
   /** Sem nenhuma mensagem do outro por este tempo, a partida cai (segundos). */
   silencioMaximo: 6,
 } as const;

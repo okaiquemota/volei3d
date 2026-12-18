@@ -1,9 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { ATAQUE } from '../src/config';
+
 import {
-  A, BufferDeFotos, TAMANHO_DO_ATLETA, gerarCodigo, interpolar, lerCodigo, lerMensagem, type Foto,
+  A, BufferDeFotos, TAMANHO_DO_ATLETA, comandoParado, gerarCodigo, interpolar, lerCodigo, lerMensagem,
+  type Comando, type Foto,
 } from '../src/online/protocolo';
+
+/** Um comando parado com o que o caso pede por cima. */
+const comando = (c: Partial<Comando> = {}): Comando => ({ ...comandoParado(), ...c });
 
 /**
  * O que estes testes protegem: o visitante desenha o que o fio diz. Uma foto
@@ -19,7 +25,7 @@ const atleta = (x: number, toques = 0): number[] => {
 };
 const foto = (t: number, x: number, extra: Partial<Foto> = {}): Foto => ({
   t, b: [x, 1, 0], bv: [0, 0, 0], bp: false, home: atleta(x), away: atleta(-x), pl: [0, 0], sq: 'home', e: 'rally',
-  rs: null, cg: [-1, false, false], jt: -1, sn: [0, 0, 0], pv: 15, ...extra,
+  rs: null, ec: -1, sn: [0, 0, 0], pv: 15, ...extra,
 });
 
 test('codigo da sala: 4 letras sem I nem O, e a leitura aceita minuscula e espaco', () => {
@@ -43,10 +49,15 @@ test('mensagem estranha nao entra: JSON quebrado, tipo desconhecido, campo falta
 });
 
 test('comando de fora nao corre mais rapido que o jogo deixa', () => {
-  const m = lerMensagem(JSON.stringify({ tipo: 'comando', comando: { d: [3, 4], m: null, tq: false, fc: false, n: [0, 0, 0] } }));
+  const m = lerMensagem(JSON.stringify({ tipo: 'comando', comando: comando({ d: [3, 4], k: 9 }) }));
   assert.ok(m && m.tipo === 'comando');
-  if (m && m.tipo === 'comando') assert.ok(Math.abs(Math.hypot(...m.comando.d) - 1) < 1e-9);
-  assert.equal(lerMensagem(JSON.stringify({ tipo: 'comando', comando: { d: [NaN, 0], m: null, tq: false, fc: false, n: [0, 0, 0] } })), null);
+  if (m && m.tipo === 'comando') {
+    assert.ok(Math.abs(Math.hypot(...m.comando.d) - 1) < 1e-9);
+    assert.equal(m.comando.k, ATAQUE.cargaMaxima, 'barra acima do teto vira o teto');
+  }
+  assert.equal(lerMensagem(JSON.stringify({ tipo: 'comando', comando: comando({ d: [NaN, 0] }) })), null);
+  assert.equal(lerMensagem(JSON.stringify({ tipo: 'comando', comando: comando({ c: [1, 2, 3] }) })), null,
+    'corpo do tamanho errado nao entra');
 });
 
 test('a posicao interpola, o discreto vem da foto mais perto', () => {
@@ -83,7 +94,7 @@ import { EntradaRemota } from '../src/online/EntradaRemota';
 
 test('entrada remota: o contador que sobe vira UM aperto, e o primeiro comando so\' marca', () => {
   const e = new EntradaRemota(new Court());
-  const cmd = (pulos: number, tq = false) => ({ d: [0, 0] as [number, number], m: null, tq, fc: false, n: [pulos, 0, 0] as [number, number, number] });
+  const cmd = (pulos: number, tq = false) => comando({ tq, n: [pulos, 0, 0] });
   e.receber(cmd(5));
   assert.equal(e.wasPressed('Space'), false, 'chegar com contador alto nao pula');
   e.receber(cmd(6));
@@ -99,7 +110,7 @@ test('entrada remota: o contador que sobe vira UM aperto, e o primeiro comando s
 test('entrada remota: direcao e mira em espaco local viram mundo pela quadra de quem simula', () => {
   const quadra = new Court(new THREE.Vector3(26, 0, 0), Math.PI / 2);
   const e = new EntradaRemota(quadra);
-  e.receber({ d: [0, 1], m: [1, 2], tq: false, fc: false, n: [0, 0, 0] });
+  e.receber(comando({ d: [0, 1], m: [1, 2] }));
   const d = e.direcao(new THREE.Vector3());
   assert.ok(Math.abs(d.length() - 1) < 1e-9, 'girar nao muda o tamanho da direcao');
   const m = new THREE.Vector3();
@@ -136,4 +147,115 @@ test('atleta vai e volta pelo fio entre DUAS quadras diferentes, e chega no mesm
   assert.equal(copia.sacando, true);
   assert.equal(copia.hitter.toques, 7);
   assert.equal(copia.hitter.ultimaAcao, 'cortada');
+});
+
+import { aplicarCorpo } from '../src/online/sincronia';
+
+test('entrada remota: com o corpo junto, pulo e mergulho NAO viram tecla (ja aconteceram la)', () => {
+  const e = new EntradaRemota(new Court());
+  const corpo = atleta(0);
+  e.receber(comando({ c: corpo, n: [1, 1, 1] }));
+  e.receber(comando({ c: corpo, n: [2, 2, 2], k: 0.8 }));
+  assert.equal(e.wasPressed('Space'), false, 'pular de novo aqui seria pular duas vezes');
+  assert.equal(e.wasPressed('KeyC'), false);
+  assert.equal(e.wasPressed('KeyR'), true, 'levantar e decisao de toque: continua tecla');
+  assert.equal(e.carga(), 0.8, 'a barra que vale e a da tela de la');
+});
+
+test('o corpo que vem do visitante mexe no motor, e so nele: saque e toques sao da partida', () => {
+  const livre = (p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 => out.copy(p);
+  const quadra = new Court();
+  const a = { motor: new Motor(livre), sacando: true, hitter: { toques: 3, ultimaAcao: 'saque' } } as unknown as Athlete;
+  const v = atleta(2.5, 99);
+  v[A.sacando] = 0;
+  aplicarCorpo(v, a, quadra);
+  assert.ok(Math.abs(quadra.paraLocal(a.motor.posicao, new THREE.Vector3()).x - 2.5) < 1e-9);
+  assert.equal(a.sacando, true);
+  assert.equal(a.hitter.toques, 3);
+});
+
+test('colocar o atleta conta, e a conta vai no fio: e assim que o visitante sabe que foi posto no saque', () => {
+  const livre = (p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 => out.copy(p);
+  const m = new Motor(livre);
+  const a = { motor: m, sacando: false, hitter: { toques: 0, ultimaAcao: null } } as unknown as Athlete;
+  const antes = fotografarAtleta(a, new Court())[A.colocado];
+  m.colocarEm(new THREE.Vector3(1, 0, 1), new THREE.Vector3(0, 0, 1));
+  assert.equal(fotografarAtleta(a, new Court())[A.colocado], antes! + 1);
+  m.moverPara(new THREE.Vector3(1, 0, 0));
+  m.update(1 / 60);
+  assert.equal(fotografarAtleta(a, new Court())[A.colocado], antes! + 1, 'andar nao e ser colocado');
+});
+
+import { ONLINE } from '../src/config';
+import { RelogioDoAnfitriao } from '../src/online/relogio';
+
+test('relogio: rede estavel desenha perto do piso, rede que sacode empurra pra tras, e o teto segura', () => {
+  const r = new RelogioDoAnfitriao();
+  assert.equal(r.pronto, false);
+  const desvio = 100; // o relogio de la' esta' 100 s na frente
+  const viagem = 0.04;
+  for (let i = 0; i < 90; i++) {
+    const t = i / 30;
+    r.aoReceberFoto(t + desvio, t + viagem);
+  }
+  assert.equal(r.pronto, true);
+  const estavel = r.atraso;
+  assert.ok(estavel <= 1 / 30 + 0.02, `rede estavel: ${estavel}`);
+  // O desenho cai `atraso` atras da foto mais nova que chegaria agora.
+  const agora = 3 + viagem;
+  assert.ok(Math.abs(r.instanteDoDesenho(agora) - (3 + desvio - estavel)) < 0.01);
+
+  for (let i = 90; i < 180; i++) {
+    const t = i / 30;
+    r.aoReceberFoto(t + desvio, t + viagem + (i % 3 === 0 ? 0.08 : 0));
+  }
+  assert.ok(r.atraso > estavel + 0.05, 'fotos atrasando 80 ms puxam o desenho pra tras');
+  for (let i = 180; i < 200; i++) r.aoReceberFoto(i / 30 + desvio, i / 30 + viagem + (i % 2 ? 2 : 0) * 0.4);
+  assert.ok(r.atraso <= ONLINE.atrasoMaximo);
+});
+
+test('relogio: a ida e volta pega a volta mais rapida, e a chegada soma ela ao relogio de la', () => {
+  const r = new RelogioDoAnfitriao();
+  for (let i = 0; i < 30; i++) r.aoReceberFoto(i / 30 + 50, i / 30 + 0.03);
+  // Ecos com 60 ms de rede mais ate' 33 ms esperando a proxima foto.
+  for (let i = 0; i < 60; i++) r.aoReceberEco(i, i + 0.06 + (i % 4) * 0.011);
+  assert.ok(Math.abs(r.rtt - 0.06) < 0.01, `ida e volta ${r.rtt}`);
+  const agora = 10;
+  // O relogio de la' e' o daqui + 50. Um comando mandado agora viaja 0,03 s
+  // (metade da ida e volta) e chega la' as agora + 50,03.
+  assert.ok(Math.abs(r.instanteDaChegada(agora) - (agora + 50 + 0.03)) < 0.015);
+});
+
+import { BALL, COURT, REDE } from '../src/config';
+import { AABB } from '../src/core/math';
+import { preverBola } from '../src/online/previsao';
+import type { Colisores } from '../src/world/buildCourt';
+
+test('bola prevista: adiantar a foto velha e a foto nova dao no mesmo ponto, e ela quica no chao', () => {
+  const quadra = new Court(new THREE.Vector3(12, 0, -3), 0.7);
+  const saia = COURT.netHeight - COURT.netDepth;
+  const colisores: Colisores = {
+    rede: [AABB.fromCenterSize(0, saia / 2, 0, REDE.meiaLargura * 2, saia, COURT.netThickness)],
+    postes: [],
+  };
+  // Uma bola no campo de la', subindo; a foto "nova" e' ela 0,1 s depois.
+  const p0: [number, number, number] = [1, 2, 4];
+  const v0: [number, number, number] = [0.5, 4, 2];
+  const pNova = new THREE.Vector3();
+  const vNova = new THREE.Vector3();
+  preverBola(quadra, colisores, p0, v0, 0.1, pNova, vNova);
+  const pl = quadra.paraLocal(pNova, new THREE.Vector3());
+  const vl = vNova.clone().applyQuaternion(quadra.quaternionInv);
+
+  const deVelha = new THREE.Vector3();
+  const deNova = new THREE.Vector3();
+  const lixo = new THREE.Vector3();
+  preverBola(quadra, colisores, p0, v0, 0.3, deVelha, lixo);
+  preverBola(quadra, colisores, [pl.x, pl.y, pl.z], [vl.x, vl.y, vl.z], 0.2, deNova, lixo);
+  assert.ok(deVelha.distanceTo(deNova) < 1e-6, `as duas previsoes divergem ${deVelha.distanceTo(deNova)}`);
+
+  // Dois segundos depois ela ja' caiu: nunca abaixo do chao.
+  const caiu = new THREE.Vector3();
+  preverBola(quadra, colisores, p0, v0, 2, caiu, lixo);
+  assert.ok(quadra.paraLocal(caiu, new THREE.Vector3()).y >= BALL.radius - 1e-6);
 });
