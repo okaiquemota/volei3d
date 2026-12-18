@@ -46,10 +46,22 @@ export function fotografarAtleta(a: Athlete, court: Court, out: number[] = new A
   out[A.sacando] = a.sacando ? 1 : 0;
   out[A.toques] = a.hitter.toques;
   out[A.acao] = a.hitter.ultimaAcao ? ACOES.indexOf(a.hitter.ultimaAcao) : -1;
+  out[A.colocado] = a.motor.colocacoes;
   return out;
 }
 
+/** Tudo de um vetor de atleta no atleta: o corpo (`aplicarCorpo`) e o resto (`aplicarDiscreto`). */
 export function aplicarAtleta(v: readonly number[], a: Athlete, court: Court): void {
+  aplicarCorpo(v, a, court);
+  aplicarDiscreto(v, a);
+}
+
+/**
+ * So' o que o `Motor` mostra: onde, pra onde, no ar, deitado. E' o que o
+ * anfitriao aceita do visitante — saque, toques e gesto sao decisao da
+ * partida, e o visitante nao manda neles.
+ */
+export function aplicarCorpo(v: readonly number[], a: Athlete, court: Court): void {
   court.paraMundo(_e.posicao.set(v[A.px]!, v[A.py]!, v[A.pz]!), _e.posicao);
   _e.velocidadeHorizontal.set(v[A.vhx]!, 0, v[A.vhz]!).applyQuaternion(court.quaternion);
   _e.velocidadeVertical = v[A.vv]!;
@@ -61,6 +73,10 @@ export function aplicarAtleta(v: readonly number[], a: Athlete, court: Court): v
   _e.vooAnterior = v[A.vooAnterior]!;
   _e.deitado = v[A.deitado]!;
   a.motor.definirVisivel(_e);
+}
+
+/** O que a partida decide sobre o atleta: sacando, quantos toques, o ultimo gesto. */
+export function aplicarDiscreto(v: readonly number[], a: Athlete): void {
   a.sacando = v[A.sacando] === 1;
   a.hitter.toques = v[A.toques]!;
   a.hitter.ultimaAcao = ACOES[v[A.acao]!] ?? null;

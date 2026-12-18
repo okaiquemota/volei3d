@@ -88,6 +88,14 @@ export class Motor {
   private empurraoX = 0;
   private empurraoZ = 0;
 
+  /**
+   * Quantas vezes o corpo foi COLOCADO num lugar (`colocarEm`). O jogo online
+   * usa pra saber quando o lugar veio da partida e nao de quem anda: o
+   * visitante move o proprio corpo, e so' obedece a posicao do anfitriao
+   * quando este numero muda.
+   */
+  colocacoes = 0;
+
   constructor(private limitarArea: LimitarArea) {}
 
   /**
@@ -122,6 +130,16 @@ export class Motor {
     this.desdeOPouso = e.pouso;
     this.vooAnterior = e.vooAnterior;
     this.deitado = e.deitado;
+  }
+
+  /**
+   * Prende a posicao na area de agora, como o `update` faz no fim do passo.
+   * Pra quem escreve a posicao de fora (o corpo que o visitante mandou).
+   */
+  prenderNaArea(): void {
+    this.limitarArea(this.posicao, _limitado);
+    this.posicao.x = _limitado.x;
+    this.posicao.z = _limitado.z;
   }
 
   /**
@@ -225,6 +243,7 @@ export class Motor {
 
   /** Reposiciona com seguranca, zerando o movimento. */
   colocarEm(posicao: THREE.Vector3, olharPara: THREE.Vector3): void {
+    this.colocacoes++;
     this.posicao.copy(posicao);
     this.velocidadeHorizontal.set(0, 0, 0);
     this.velocidadeVertical = 0;

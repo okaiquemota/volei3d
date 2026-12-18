@@ -1,9 +1,20 @@
+import { ATAQUE } from '../config';
+
 /**
  * O protocolo do jogo online. Logica pura, com teste.
  *
- * Quem simula e' o ANFITRIAO: bola, atletas, regras, tudo roda la' como numa
- * partida comum. O VISITANTE nao simula nada — ele desenha as FOTOS que o
- * anfitriao manda (interpoladas) e manda de volta o COMANDO do atleta dele.
+ * Quem simula e' o ANFITRIAO: bola, regras, toques, tudo roda la' como numa
+ * partida comum, e e' la' que se decide o ponto. O VISITANTE desenha as FOTOS
+ * que o anfitriao manda e manda de volta o COMANDO do atleta dele — com duas
+ * excecoes, as duas pra que quem entra nao sinta a rede em cada tecla:
+ *
+ * - o CORPO do visitante anda no navegador dele, na hora, e vai no comando
+ *   (`c`). O anfitriao poe o atleta remoto onde o visitante disse;
+ * - a BOLA e' desenhada adiantada no visitante (`previsao.ts`), onde ela vai
+ *   estar quando o toque dele chegar la'.
+ *
+ * O primeiro desenho mandava tudo pela rede e voltava: cada tecla de quem
+ * entrava levava a ida e volta inteira mais o atraso de desenho pra aparecer.
  *
  * Por que assim, e nao os dois simulando: a fisica daqui nao e' deterministica
  * (passo de tempo variavel nos atletas, sorteio na IA e no erro da batida), e
@@ -13,7 +24,7 @@
  * Tudo aqui vai e volta de JSON. Nada de classe de three no fio.
  */
 
-export const VERSAO = 1;
+export const VERSAO = 2;
 
 // ------------------------------------------------------------------ sala
 
@@ -54,8 +65,14 @@ export const A = {
   fx: 6, fz: 7,
   chao: 8, voo: 9, levantar: 10, pouso: 11, vooAnterior: 12, deitado: 13,
   sacando: 14, toques: 15, acao: 16,
+  /**
+   * Quantas vezes a partida COLOCOU este atleta num lugar (saque, fim de
+   * ponto: `Motor.colocarEm`). O visitante, que move o proprio corpo, so'
+   * obedece a posicao da foto quando este numero muda.
+   */
+  colocado: 17,
 } as const;
-export const TAMANHO_DO_ATLETA = 17;
+export const TAMANHO_DO_ATLETA = 18;
 
 /** Os campos que andam continuamente (interpolam). O resto e' discreto. */
 const CONTINUOS: readonly number[] = [A.px, A.py, A.pz, A.vhx, A.vhz, A.vv, A.fx, A.fz, A.levantar, A.pouso, A.deitado];
@@ -83,10 +100,8 @@ export interface Foto {
   e: string;
   /** Segundos pra sacar (do sacador), ou null. */
   rs: number | null;
-  /** A barra FORCA do visitante: fracao da varredura (-1 escondida), na zona?, passou? */
-  cg: [number, boolean, boolean];
-  /** A barra TOQUE do visitante (-1 escondida). */
-  jt: number;
+  /** O relogio do ultimo comando que chegou (`Comando.tc`), ou -1: e' a ida e volta. */
+  ec: number;
   /** Contadores de som: toques na bola, quiques, bolas na rede. O visitante toca quando sobem. */
   sn: [number, number, number];
   /** Pontos pra vencer. */
@@ -114,10 +129,22 @@ export interface Comando {
   fc: boolean;
   /** Contadores: pulos, mergulhos, levantamentos. */
   n: [number, number, number];
+  /**
+   * A barra de forca, como esta' NA TELA do visitante (fracao de
+   * `tempoDeCarga`). O anfitriao usa este numero, e nao o tempo que o botao
+   * ficou apertado la': a rede estica e encolhe esse tempo, e a zona tem 0,18 s.
+   */
+  k: number;
+  /** O corpo do visitante (vetor de atleta, `A`), ou null antes de existir. */
+  c: number[] | null;
+  /** O `A.colocado` que o visitante ja' obedeceu. Corpo de antes de uma colocacao nao vale. */
+  cc: number;
+  /** O relogio do visitante ao mandar, em segundos. Volta na foto (`ec`). */
+  tc: number;
 }
 
 export function comandoParado(): Comando {
-  return { d: [0, 0], m: null, tq: false, fc: false, n: [0, 0, 0] };
+  return { d: [0, 0], m: null, tq: false, fc: false, n: [0, 0, 0], k: 0, c: null, cc: -1, tc: 0 };
 }
 
 // ------------------------------------------------------------- mensagens
@@ -146,15 +173,15 @@ function fotoValida(f: unknown): f is Foto {
     && vetor(o.home, TAMANHO_DO_ATLETA) && vetor(o.away, TAMANHO_DO_ATLETA)
     && vetor(o.pl, 2) && lado(o.sq) && typeof o.e === 'string'
     && (o.rs === null || numero(o.rs))
-    && Array.isArray(o.cg) && o.cg.length === 3 && numero(o.cg[0]) && typeof o.cg[1] === 'boolean' && typeof o.cg[2] === 'boolean'
-    && numero(o.jt) && vetor(o.sn, 3) && numero(o.pv);
+    && numero(o.ec) && vetor(o.sn, 3) && numero(o.pv);
 }
 
 function comandoValido(c: unknown): c is Comando {
   if (!c || typeof c !== 'object') return false;
   const o = c as Record<string, unknown>;
   return vetor(o.d, 2) && (o.m === null || vetor(o.m, 2))
-    && typeof o.tq === 'boolean' && typeof o.fc === 'boolean' && vetor(o.n, 3);
+    && typeof o.tq === 'boolean' && typeof o.fc === 'boolean' && vetor(o.n, 3)
+    && numero(o.k) && (o.c === null || vetor(o.c, TAMANHO_DO_ATLETA)) && numero(o.cc) && numero(o.tc);
 }
 
 /**
@@ -183,6 +210,8 @@ export function lerMensagem(texto: string): Mensagem | null {
       const [x, z] = o.comando.d;
       const k = Math.hypot(x, z);
       if (k > 1) o.comando.d = [x / k, z / k];
+      // A barra vai de 0 ao teto; fora disso seria um golpe que o jogo nao da'.
+      o.comando.k = Math.min(ATAQUE.cargaMaxima, Math.max(0, o.comando.k));
       return { tipo: 'comando', comando: o.comando };
     }
     case 'ponto': return lado(o.lado) && typeof o.motivo === 'string' ? { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40) } : null;

@@ -170,12 +170,14 @@ digita o código em **ENTRAR** e a partida começa sozinha, no cenário de quem
 criou. Quem cria joga do lado de cá, quem entra joga do lado de lá — e cada um
 vê a própria câmera atrás de si. Teclado, controle e toque valem dos dois lados.
 
-Quem criou a sala **é a partida**: o computador dele simula tudo, e o do amigo
-desenha o que recebe (30 fotos por segundo, desenhadas 85 ms atrás pra ter
-sempre duas fotos entre as quais interpolar) e manda de volta o que está
-apertando. Não há dois mundos pra discordar sobre onde a bola caiu. O custo é
-de quem entrou: o toque dele chega com o atraso da rede, e por isso o buffer de
-toque dele é mais largo (`ONLINE.folgaDoToqueRemoto`).
+Quem criou a sala **é a partida**: o computador dele decide a bola, os toques,
+os pontos e o placar. Mas quem entrou **não espera a rede pra se mexer**: o
+boneco dele anda, pula, mergulha e carrega a força na própria máquina, na hora,
+e manda a posição junto com o que está apertando (30 vezes por segundo). A bola
+que ele vê é desenhada **adiantada** — onde ela vai estar quando o toque dele
+chegar do outro lado —, então bater "na hora que viu" acerta. O adversário é
+desenhado um pouco no passado, o mínimo que a rede do momento permite (entre 45
+e 200 ms, medido o tempo todo), interpolado entre duas fotos.
 
 Três coisas mudam no online, porque o mundo é dos dois: não há câmera lenta,
 a pausa não para o jogo, e só quem criou a sala pode começar outra partida.
