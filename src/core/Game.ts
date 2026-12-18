@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, PASSEIO, RASTRO, TOQUE, VIBRACAO, type AiSkill } from '../config';
+import { AI_SKILL, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, ONLINE, PASSEIO, RASTRO, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
@@ -16,6 +16,15 @@ import { NOME_NO_CONTROLE } from './controleDeJogo';
 import { GravadorDoLance } from './rastro';
 import { RastroDoLance } from '../world/RastroDoLance';
 import { nomeDaTecla, teclaDa } from './teclas';
+import { Conexao, type Papel } from '../online/Conexao';
+import { EntradaRemota } from '../online/EntradaRemota';
+import {
+  BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
+} from '../online/protocolo';
+import { aplicarAtleta, direcaoParaFio, fotografarAtleta, pontoParaFio } from '../online/sincronia';
+import { Fantoche } from '../players/Fantoche';
+import { direcaoDoTeclado, miraDoPonteiro } from '../players/controle';
+import type { MotivoDoPonto } from '../match/Match';
 import { DURACAO, escolherDica, textoDaDica, type Dispositivo, type IdDaDica } from './dicas';
 
 /** Onde ficam as dicas ja' vistas. Separado do save do jogo: e' do jogador, nao da partida. */
@@ -24,7 +33,7 @@ import { Screens, type Cenario, type PlacarDaPausa } from '../ui/Screens';
 import { Human } from '../players/Human';
 import { Banhista } from '../players/Banhista';
 import { carregarCorpos } from '../players/carregarCorpos';
-import { carregarMeuVisual, guardarMeuVisual, type Visual } from '../players/corpos';
+import { carregarMeuVisual, guardarMeuVisual, lerVisual, type Visual } from '../players/corpos';
 import { Corpos } from '../players/montarCorpo';
 import { usarCorposNosRetratos } from '../ui/retratos';
 import { AIPlayer } from '../players/AI';
@@ -56,6 +65,42 @@ const _cameraAlvo = new THREE.Vector3();
 const _paraOSolLocal = new THREE.Vector3();
 const _centroDaQuadra = new THREE.Vector3();
 const _EIXO_Y = new THREE.Vector3(0, 1, 0);
+const _vOnline = new THREE.Vector3();
+const _dirOnline = new THREE.Vector3();
+const _miraOnline = new THREE.Vector3();
+const NOME_DO_AMIGO = 'AMIGO';
+
+/**
+ * Uma partida online em andamento (ou a sala esperando o outro). Ver
+ * `src/online/protocolo.ts` pra divisao do trabalho: o anfitriao simula, o
+ * visitante desenha e comanda.
+ */
+interface EstadoOnline {
+  papel: Papel;
+  conexao: Conexao;
+  codigo: string;
+  /** Os dois na sala e o `ola` trocado: a partida esta' de pe'. */
+  jogando: boolean;
+  visualDoOutro: Visual | null;
+  // ---- anfitriao
+  entrada: EntradaRemota | null;
+  remoto: Human | null;
+  desdeAFoto: number;
+  /** Contadores de som (toques, quiques, rede): o visitante toca quando sobem. */
+  sons: [number, number, number];
+  // ---- visitante
+  fotos: BufferDeFotos;
+  /** Relogio do anfitriao menos o daqui, amaciado. Null antes da primeira foto. */
+  desvio: number | null;
+  comando: Comando;
+  desdeOComando: number;
+  comandoMudou: boolean;
+  sonsVistos: [number, number, number] | null;
+  placarVisto: string;
+  saqueVisto: string;
+  /** A mira do visitante, em mundo, pro anel dele. Null = sem mira. */
+  mira: THREE.Vector3 | null;
+}
 
 /**
  * O criador de personagem: onde o boneco posa e de onde a camera olha, em
@@ -176,7 +221,9 @@ export class Game {
    * a cada quadro. Nao ha' o que salvar no meio de um ponto, e o `localStorage`
    * e' sincrono: gravar por quadro travaria o jogo em disco lento.
    */
-  private modo: 'amistoso' | 'circuito' = 'amistoso';
+  private modo: 'amistoso' | 'circuito' | 'online' = 'amistoso';
+  /** A partida online, quando ha' uma (ou uma sala esperando). */
+  private online: EstadoOnline | null = null;
   private readonly armazem = armazemDoNavegador();
   private progresso: Progresso = carregar(this.armazem);
   /** O seu corpo, do criador. Guardado a parte do circuito: nao e' progresso. */
@@ -322,11 +369,19 @@ export class Game {
       const hitter = (por as { hitter?: { ultimaQualidade: number } } | null)?.hitter;
       const limpo = !hitter || hitter.ultimaQualidade >= TOQUE.qualidadeMinima;
       this.som.toque(intensidadeDoToque(velocidade), limpo);
+      if (this.online) this.online.sons[0]++;
       // Toque novo, lance novo: o rastro mostra so' o que veio depois dele.
       this.gravadorDoLance.zerar();
     },
-    quicou: (v: number) => this.som.quique(intensidadeDoQuique(v)),
-    redeTocada: () => this.som.rede(),
+    quicou: (v: number) => {
+      const forca = intensidadeDoQuique(v);
+      this.som.quique(forca);
+      if (this.online && forca > 0) this.online.sons[1]++;
+    },
+    redeTocada: () => {
+      this.som.rede();
+      if (this.online) this.online.sons[2]++;
+    },
   };
   /** Publico so' pra depuracao pelo __VOLEI, como o rpk.fps faz. */
   readonly screens = new Screens();
@@ -583,7 +638,7 @@ export class Game {
 
   private ligarTelas(): void {
     this.screens.aoJogar = () => { this.desafiado = null; this.comecarAmistoso(); };
-    this.screens.aoJogarDeNovo = () => this.comecarAmistoso();
+    this.screens.aoJogarDeNovo = () => (this.online ? this.recomecarOnline() : this.comecarAmistoso());
     this.screens.aoAbrirJogador = () => this.abrirCriador();
     this.screens.aoVoltarDoJogador = () => this.fecharCriador();
     this.screens.aoMudarJogador = (v) => this.mudarMeuVisual(v);
@@ -601,6 +656,9 @@ export class Game {
     this.screens.aoSair = () => this.sairProMenu();
     this.screens.aoIrProMenu = () => this.menuDepoisDoFim();
     this.screens.aoMudarAjustes = () => this.aplicarAjustes();
+    this.screens.aoCriarSala = () => this.abrirSala('anfitriao', gerarCodigo());
+    this.screens.aoEntrarNaSala = (codigo) => this.abrirSala('visitante', codigo);
+    this.screens.aoCancelarOnline = () => { this.fecharOnline(); this.screens.estadoOnline('escolha'); };
     this.input.definirMapa(this.screens.teclas);
     this.screens.aoMudarTeclas = (mapa) => this.input.definirMapa(mapa);
 
@@ -761,7 +819,8 @@ export class Game {
      * qualquer outra coisa: sem isto nao ha' "sua quadra", nenhuma arena seria
      * a viva, e o cenario abriria num mundo vazio.
      */
-    if (naQuadra && !this.player) this.entrarNaQuadra(this.arenaEmFoco, 'home');
+    // O visitante do online nao tem atleta proprio aqui: os dois sao fantoches.
+    if (naQuadra && !this.player && this.online?.papel !== 'visitante') this.entrarNaQuadra(this.arenaEmFoco, 'home');
 
     /**
      * `minhaArena` e' onde o humano esta' — e agora ele pode SAIR dela.
@@ -862,7 +921,7 @@ export class Game {
      */
     this.pontosPerdidos = 0;
     if (minha) {
-      minha.match.pontosParaVencer = this.modo === 'amistoso' ? this.screens.ajustes.pontos : MATCH.pointsToWin;
+      minha.match.pontosParaVencer = this.modo !== 'circuito' ? this.screens.ajustes.pontos : MATCH.pointsToWin;
       this.hud.alvoDaPartida(minha.match.pontosParaVencer);
     }
     for (const arena of this.arenasVivas) {
@@ -904,6 +963,8 @@ export class Game {
       return;
     }
 
+    if (this.online) this.fecharOnline();
+
     this.screens.mostrarPausa(false);
     this.screens.esconderFim();
     this.hud.mostrar(false);
@@ -926,6 +987,7 @@ export class Game {
   /** MENU PRINCIPAL no fim do amistoso. No circuito o botao nem aparece. */
   private menuDepoisDoFim(): void {
     if (this.state !== 'over' || this.modo === 'circuito') return;
+    // (no online, `sairProMenu` fecha a sala)
     this.sairProMenu();
   }
 
@@ -939,6 +1001,16 @@ export class Game {
     if (this.modo === 'circuito' && this.adversario && this.progresso.torneio) {
       const { voce, ele } = this.placarDoCircuito();
       this.registrarNoCircuito(venceu, voce, ele);
+      return;
+    }
+
+    if (this.online?.jogando) {
+      const lado = this.player?.side ?? 'home';
+      this.online.conexao.enviar({
+        tipo: 'fim', vencedor: venceu ? lado : (lado === 'home' ? 'away' : 'home'), placar: [placar.home, placar.away],
+      });
+      const { voce, ele } = this.placarDoCircuito();
+      this.screens.mostrarFim(venceu, voce, ele, NOME_DO_AMIGO, 'ONLINE', true);
       return;
     }
 
@@ -986,6 +1058,358 @@ export class Game {
      */
     this.focar(arena);
     this.voarDoMenu();
+  }
+
+  // ==================================================================
+  // online — ver src/online/protocolo.ts
+  // ==================================================================
+
+  /**
+   * Onde fica o servidor de salas. Em desenvolvimento, `?salas=ws://...` na
+   * URL aponta pra um servidor local (`npx wrangler dev` em `servidor/`).
+   */
+  private get servidorDeSalas(): string {
+    if (import.meta.env.DEV) {
+      const local = new URLSearchParams(location.search).get('salas');
+      if (local) return local;
+    }
+    return ONLINE.servidor;
+  }
+
+  private abrirSala(papel: Papel, codigo: string): void {
+    this.fecharOnline();
+    const conexao = new Conexao(this.servidorDeSalas, codigo, papel);
+    this.online = {
+      papel, conexao, codigo, jogando: false, visualDoOutro: null,
+      entrada: null, remoto: null, desdeAFoto: 0, sons: [0, 0, 0],
+      fotos: new BufferDeFotos(), desvio: null, comando: comandoParado(), desdeOComando: 0,
+      comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', mira: null,
+    };
+    this.screens.estadoOnline('esperando', codigo, papel === 'anfitriao'
+      ? 'Mande este codigo pro seu amigo. A partida comeca quando ele entrar.'
+      : 'Entrando na sala...');
+    conexao.aoReceber = (m) => this.receberOnline(m);
+    conexao.aoFechar = (motivo) => this.quedaOnline(motivo === 'erro'
+      ? 'Nao deu pra falar com o servidor de salas. Confira a internet e tente de novo.'
+      : 'A conexao caiu.');
+  }
+
+  private receberOnline(m: Mensagem): void {
+    const o = this.online;
+    if (!o) return;
+    switch (m.tipo) {
+      case 'chegou':
+        // Os dois estao na sala: cada um se apresenta. Quem cria manda junto o
+        // cenario, que vale pros dois (o tamanho da partida vai nas fotos).
+        o.conexao.enviar({
+          tipo: 'ola', versao: VERSAO, visual: this.meuVisual,
+          ...(o.papel === 'anfitriao' ? { cenario: this.cenarioAtivo } : {}),
+        });
+        if (o.papel === 'visitante') this.screens.estadoOnline('esperando', o.codigo, 'Na sala. Comecando...');
+        break;
+      case 'ola':
+        if (o.jogando) break;
+        if (m.versao !== VERSAO) {
+          this.quedaOnline('Voces estao com versoes diferentes do jogo. Recarreguem a pagina e tentem de novo.');
+          break;
+        }
+        o.visualDoOutro = lerVisual(m.visual);
+        if (o.papel === 'anfitriao') this.comecarComoAnfitriao();
+        else this.comecarComoVisitante(m.cenario);
+        break;
+      case 'comando':
+        o.entrada?.receber(m.comando);
+        break;
+      case 'foto': {
+        if (o.papel !== 'visitante') break;
+        o.fotos.inserir(m.foto);
+        // O relogio do anfitriao menos o daqui. Sobe rapido (a foto que chegou
+        // mais depressa e' a que diz a verdade) e desce devagar (uma foto
+        // atrasada pela rede nao pode puxar o desenho pra tras).
+        const amostra = m.foto.t - performance.now() / 1000;
+        if (o.desvio === null || Math.abs(amostra - o.desvio) > 1) o.desvio = amostra;
+        else o.desvio += (amostra - o.desvio) * (amostra > o.desvio ? 0.3 : 0.02);
+        break;
+      }
+      case 'ponto':
+        if (o.papel !== 'visitante') break;
+        this.hud.ponto(m.lado, m.motivo as MotivoDoPonto, m.lado === 'home' ? NOME_DO_AMIGO : MEU_NOME);
+        this.som.apito();
+        if (m.lado === 'home') this.vibrar(VIBRACAO.pontoContra);
+        break;
+      case 'fim': {
+        if (o.papel !== 'visitante') break;
+        const venceu = m.vencedor === 'away';
+        this.state = 'over';
+        this.som.fim(venceu);
+        this.screens.mostrarFim(venceu, m.placar[1], m.placar[0], NOME_DO_AMIGO, 'ONLINE', false);
+        break;
+      }
+      case 'recomecar':
+        if (o.papel !== 'visitante') break;
+        this.screens.esconderFim();
+        this.screens.mostrarPausa(false);
+        o.fotos.zerar();
+        o.desvio = null;
+        o.placarVisto = '';
+        o.saqueVisto = '';
+        this.state = 'playing';
+        break;
+      case 'saiu':
+        this.quedaOnline('O outro jogador saiu da partida.');
+        break;
+      case 'cheia':
+        this.quedaOnline('Essa sala ja tem dois jogadores.');
+        break;
+      case 'semSala':
+        this.quedaOnline('Nao existe sala com esse codigo. Confira as letras com quem criou.');
+        break;
+    }
+  }
+
+  /**
+   * Quem criou a sala joga como sempre, do lado de casa — e do outro lado da
+   * rede entra um `Human` comandado pela rede (`EntradaRemota`), no lugar do bot.
+   */
+  private comecarComoAnfitriao(): void {
+    const o = this.online!;
+    this.sairDoModoCircuito();
+    this.modo = 'online';
+    // Quem cria joga em casa: se estava na areia ou do outro lado, entra certo.
+    if (this.player && this.player.side !== 'home') this.sairDaQuadra();
+    if (!this.player) this.entrarNaQuadra(this.arenaEmFoco, 'home');
+    const arena = this.minhaArena;
+    if (!arena) { this.quedaOnline('Nao deu pra montar a quadra.'); return; }
+
+    const entrada = new EntradaRemota(arena.court);
+    const remoto = new Human(NOME_DO_AMIGO, 'away', COLORS.away, arena.court, arena.ball, arena.rally);
+    remoto.input = entrada;
+    remoto.remoto = entrada;
+    remoto.folgaDoBuffer = ONLINE.folgaDoToqueRemoto;
+    remoto.vestir(o.visualDoOutro);
+    arena.ocupar('away', remoto);
+    o.entrada = entrada;
+    o.remoto = remoto;
+    o.jogando = true;
+
+    this.comecarPartida();
+    this.focar(arena);
+    this.voarDoMenu();
+  }
+
+  /** Jogar de novo, no fim: so' quem criou a sala recomeca (a partida e' dele). */
+  private recomecarOnline(): void {
+    const o = this.online;
+    if (!o?.jogando || o.papel !== 'anfitriao') return;
+    o.conexao.enviar({ tipo: 'recomecar' });
+    this.comecarPartida();
+    const arena = this.minhaArena;
+    if (arena) this.focar(arena);
+  }
+
+  /** O anfitriao, a cada quadro: solta as teclas remotas lidas e manda a foto. */
+  private atualizarAnfitriao(dt: number): void {
+    const o = this.online!;
+    if (o.papel !== 'anfitriao') return;
+    o.entrada?.fimDoQuadro();
+    o.desdeAFoto += dt;
+    if (o.desdeAFoto < 1 / ONLINE.fotosPorSegundo) return;
+    o.desdeAFoto = 0;
+
+    const arena = this.minhaArena;
+    const r = o.remoto;
+    if (!arena || !r) return;
+    const c = arena.court;
+    const b = arena.ball;
+    const m = arena.match;
+    c.paraLocal(b.posicao, _vOnline);
+    _dirOnline.copy(b.velocidade).applyQuaternion(c.quaternionInv);
+    const carga = r.leituraDaCarga;
+    o.conexao.enviar({
+      tipo: 'foto',
+      foto: {
+        t: performance.now() / 1000,
+        b: [_vOnline.x, _vOnline.y, _vOnline.z],
+        bv: [_dirOnline.x, _dirOnline.y, _dirOnline.z],
+        bp: b.presa,
+        home: fotografarAtleta(arena.home, c),
+        away: fotografarAtleta(arena.away, c),
+        pl: [m.placar.home, m.placar.away],
+        sq: m.quemSaca,
+        e: m.estadoAtual,
+        rs: m.segundosParaSacar,
+        cg: [r.carregandoAtaque ? r.forcaDoAtaque : -1, carga.naZona, carga.passou],
+        jt: r.janelaDeToque,
+        sn: [o.sons[0], o.sons[1], o.sons[2]],
+        pv: m.pontosParaVencer,
+      },
+    });
+  }
+
+  /**
+   * Quem entrou na sala nao simula nada: os dois atletas viram fantoches e a
+   * bola fica parada esperando as fotos. A camera e' a de jogo, do lado de la'.
+   */
+  private comecarComoVisitante(cenario: string | undefined): void {
+    const o = this.online!;
+    this.sairDoModoCircuito();
+    this.modo = 'online';
+    if (cenario === 'areia' || cenario === 'quadra' || cenario === 'estadio') this.cenarioForcado = cenario;
+    if (this.player) this.sairDaQuadra();
+    o.jogando = true;
+
+    this.screens.mostrarMenu(false);
+    this.screens.esconderFim();
+    this.hud.mostrar(true);
+    this.tempo.zerar();
+    this.aplicarAjustes();
+
+    const arena = this.arenaEmFoco;
+    const dele = new Fantoche(NOME_DO_AMIGO, 'home', COLORS.home, arena.court, arena.ball, arena.rally);
+    dele.vestir(o.visualDoOutro);
+    const meu = new Fantoche(MEU_NOME, 'away', COLORS.away, arena.court, arena.ball, arena.rally);
+    meu.vestir(this.meuVisual);
+    arena.ocupar('home', dele);
+    arena.ocupar('away', meu);
+    arena.ball.soltar();
+    arena.esconderMarcadores();
+    this.banhista.objeto.visible = false;
+
+    this.focar(arena);
+    this.rig.jogar(arena.court, 'away', meu.objeto, arena.ball.mesh);
+    this.input.destravarPonteiro();
+    this.state = 'playing';
+    this.voarDoMenu();
+  }
+
+  private atualizarVisitante(dt: number): void {
+    const o = this.online!;
+    const arena = this.arenaEmFoco;
+    // As outras quadras da praia seguem com os bots delas; a sua e' do anfitriao.
+    for (const a of this.arenasVivas) if (a !== arena) a.update(dt);
+
+    const agora = performance.now() / 1000;
+    const foto = o.desvio === null ? null : o.fotos.amostrar(agora + o.desvio - ONLINE.atrasoDeDesenho);
+    if (foto) this.aplicarFoto(foto, arena);
+    arena.home.update(dt);
+    arena.away.update(dt);
+
+    this.enviarComando(dt, arena);
+    const meu = arena.away;
+    const vale = meu.sacando || arena.court.ladoDe(arena.ball.posicao) === 'away';
+    arena.marcadoresDeFora(foto?.bp ?? true, vale ? o.mira : null, foto && foto.cg[0] >= 0 ? foto.cg[0] : 0);
+    this.rig.update(dt);
+  }
+
+  private aplicarFoto(f: Foto, arena: Arena): void {
+    const o = this.online!;
+    const c = arena.court;
+    c.paraMundo(_vOnline.set(f.b[0], f.b[1], f.b[2]), arena.ball.mesh.position);
+    arena.ball.velocidade.set(f.bv[0], f.bv[1], f.bv[2]).applyQuaternion(c.quaternion);
+    const meusToquesAntes = arena.away.hitter.toques;
+    aplicarAtleta(f.home, arena.home, c);
+    aplicarAtleta(f.away, arena.away, c);
+    if (arena.away.hitter.toques > meusToquesAntes && meusToquesAntes > 0) {
+      this.vibrar(vibracaoDoToque(arena.away.hitter.ultimaAcao ?? ''));
+    }
+
+    const placar = `${f.pl[0]}:${f.pl[1]}:${f.pv}`;
+    if (placar !== o.placarVisto) {
+      o.placarVisto = placar;
+      this.hud.placar(f.pl[0], f.pl[1]);
+      this.hud.alvoDaPartida(f.pv);
+    }
+    if (f.sq !== o.saqueVisto) {
+      o.saqueVisto = f.sq;
+      this.hud.saque(f.sq, f.sq === 'home' ? NOME_DO_AMIGO : MEU_NOME, f.sq === 'away');
+    }
+    const relogio = f.e === 'esperandoSaque' ? f.rs : null;
+    this.hud.relogioDoSaque(relogio);
+    const bip = arena.away.sacando ? bipDoSaque(this.relogioAnterior, relogio) : null;
+    if (bip !== null) this.som.bip(bip === 1);
+    this.relogioAnterior = relogio;
+    this.hud.carga(f.cg[0], f.cg[1], f.cg[2]);
+    this.hud.janelaDeToque(f.jt);
+    this.hud.tempo(-1, false);
+
+    // O som segue os contadores do anfitriao: subiu, aconteceu.
+    if (o.sonsVistos) {
+      if (f.sn[0] > o.sonsVistos[0]) this.som.toque(0.7);
+      if (f.sn[1] > o.sonsVistos[1]) this.som.quique(0.6);
+      if (f.sn[2] > o.sonsVistos[2]) this.som.rede();
+    }
+    o.sonsVistos = [f.sn[0], f.sn[1], f.sn[2]];
+  }
+
+  /**
+   * O comando do visitante: o que o teclado, o mouse, o dedo ou o controle
+   * DAQUI estao pedindo, resolvido pela camera daqui e mandado em espaco local.
+   * Acao de instante sai na hora; o resto, no ritmo de `comandosPorSegundo`.
+   */
+  private enviarComando(dt: number, arena: Arena): void {
+    const o = this.online!;
+    const c = arena.court;
+    const input = this.input;
+    const cmd = o.comando;
+
+    cmd.d = direcaoParaFio(direcaoDoTeclado(input, this.camera, _dirOnline), c);
+    if (miraDoPonteiro(input, this.camera, c.floorY, _miraOnline)) {
+      c.limitarMiraDoJogador(_miraOnline, 'home', _vOnline);
+      o.mira = (o.mira ?? new THREE.Vector3()).copy(_vOnline);
+      cmd.m = pontoParaFio(_vOnline, c);
+    } else {
+      o.mira = null;
+      cmd.m = null;
+    }
+
+    let instante = false;
+    if (input.wasPressed('Space')) { cmd.n[0]++; instante = true; }
+    if (input.wasPressed('KeyC')) { cmd.n[1]++; instante = true; }
+    if (input.wasMousePressed(2) || input.wasPressed('KeyR')) { cmd.n[2]++; instante = true; }
+    const tq = input.isMouseDown(0) || input.isDown('KeyE');
+    const fc = input.isDown('KeyF');
+    // Soltar o toque e' o instante do ataque: vai na hora, como o pulo.
+    if (tq !== cmd.tq || fc !== cmd.fc) instante = true;
+    cmd.tq = tq;
+    cmd.fc = fc;
+
+    o.desdeOComando += dt;
+    if (instante || o.desdeOComando >= 1 / ONLINE.comandosPorSegundo) {
+      o.desdeOComando = 0;
+      o.conexao.enviar({ tipo: 'comando', comando: cmd });
+    }
+  }
+
+  /** A sala acabou — de proposito ou nao. Desfaz o que o online montou. */
+  private fecharOnline(): void {
+    const o = this.online;
+    if (!o) return;
+    this.online = null;
+    o.conexao.fechar();
+    if (!o.jogando) return;
+
+    const arena = o.papel === 'anfitriao' ? this.minhaArena ?? this.arenaEmFoco : this.arenaEmFoco;
+    // Os bots voltam pro lugar de quem jogava pela rede.
+    if (o.papel === 'anfitriao') arena.liberar('away');
+    else { arena.liberar('home'); arena.liberar('away'); }
+    this.modo = 'amistoso';
+    this.cenarioForcado = null;
+    this.rastro.esconder();
+    this.aplicarAjustes();
+  }
+
+  /** Caiu, recusou, o outro saiu: volta pro menu e conta o que houve na tela ONLINE. */
+  private quedaOnline(texto: string): void {
+    const estava = this.online?.jogando ?? false;
+    this.fecharOnline();
+    if (estava) {
+      this.screens.mostrarPausa(false);
+      this.screens.esconderFim();
+      this.hud.mostrar(false);
+      this.state = 'menu';
+      this.screens.abrirOnline();
+    }
+    this.screens.estadoOnline('erro', '', texto);
   }
 
   /** A habilidade da CPU sem nome: a dificuldade escolhida no menu. */
@@ -1273,7 +1697,12 @@ export class Game {
     if (this.state === 'playing') {
       // Entrar e sair de quadra. Uma tecla so' vale de cada vez: quem esta'
       // jogando sai, quem esta' na areia entra.
-      if (this.player) {
+      if (this.online?.jogando) {
+        // Online nao se entra nem sai de quadra: a partida e' esta.
+        if (cru - 0 > 0 && performance.now() / 1000 - this.online.conexao.ultimaChegada > ONLINE.silencioMaximo) {
+          this.quedaOnline('O outro jogador parou de responder.');
+        }
+      } else if (this.player) {
         /**
          * Sair da quadra vale nos TRES cenarios.
          *
@@ -1304,6 +1733,10 @@ export class Game {
         // maquina a 10 fps o voo de 1,3 s levaria o dobro, com o saque correndo.
         this.aplicarVoo(Math.min(cru, 0.5));
       }
+    } else if (this.state === 'paused' && this.online?.jogando) {
+      // A pausa do online nao para o mundo: ele e' dos dois. O menu abre e a
+      // partida continua por tras (quem pausou deixa o atleta parado).
+      this.update(dt);
     } else if (this.state === 'menu') {
       if (this.criador) this.cameraDoCriador(cru);
       else this.cameraDoMenu(cru);
@@ -1313,8 +1746,8 @@ export class Game {
     // derrota.
 
     this.toque.atualizar({
-      contexto: this.player ? 'quadra' : 'areia',
-      podeTrocarDeLugar: this.player ? this.modo === 'amistoso' : this.quadraAoAlcance,
+      contexto: this.player || this.online?.jogando ? 'quadra' : 'areia',
+      podeTrocarDeLugar: this.online?.jogando ? false : this.player ? this.modo === 'amistoso' : this.quadraAoAlcance,
       cameraLonge: this.rig.estaLonge,
     });
 
@@ -1334,6 +1767,10 @@ export class Game {
 
   /** Um passo de jogo. Publico: e' a porta de entrada dos testes. */
   update(dt: number): void {
+    if (this.online?.jogando && this.online.papel === 'visitante') {
+      this.atualizarVisitante(dt);
+      return;
+    }
     /**
      * O tempo do JOGO e o tempo do RELOGIO se separam aqui, e so' aqui.
      *
@@ -1345,7 +1782,9 @@ export class Game {
      * A barra de FORCA fica de propósito do lado do mundo: ela e' um QTE de
      * 180 ms, e comprar tempo pra acertar a zona e' o poder inteiro.
      */
-    const querLento = this.player !== null
+    // No online o mundo e' um so' pros dois: camera lenta de um seria camera
+    // lenta imposta ao outro. O poder fica de fora.
+    const querLento = this.player !== null && !this.online
       && (this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight'));
     const dtJogo = dt * this.tempo.passo(dt, querLento);
 
@@ -1353,6 +1792,7 @@ export class Game {
     // o que faz a praia ter jogo acontecendo em vez de quadras congeladas — e
     // no cenario de quadra unica a lista tem um item so'.
     for (const arena of this.arenasVivas) arena.update(dtJogo);
+    if (this.online?.jogando) this.atualizarAnfitriao(dt);
 
     // O caminho da bola em foco, enquanto o rally vale.
     const foco = this.arenaEmFoco;
@@ -1767,6 +2207,7 @@ export class Game {
     arena.match.eventos.pontoFeito = (lado, motivo) => {
       this.hud.ponto(lado, motivo, nomeDe(lado));
       this.som.apito();
+      if (this.online?.jogando) this.online.conexao.enviar({ tipo: 'ponto', lado, motivo });
       const quem = arena.ball.ultimoTocador?.side;
       this.rastro.mostrar(this.gravadorDoLance, quem === 'home' ? COLORS.home : quem === 'away' ? COLORS.away : 0xffffff);
       // A torcida existe so' no estadio, e torce pra casa: ponto seu a anima mais.

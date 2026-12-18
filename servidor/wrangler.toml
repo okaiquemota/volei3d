@@ -1,0 +1,14 @@
+# O servidor de salas do jogo online. Ver index.js.
+# Publicar: npx wrangler deploy (dentro desta pasta).
+name = "volei3d-salas"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "SALAS"
+class_name = "Sala"
+
+# Durable Object em SQLite: e' o tipo que o plano gratuito da Cloudflare aceita.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Sala"]

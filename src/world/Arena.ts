@@ -487,20 +487,39 @@ export class Arena {
    * ruido, e com dez quadras na tela ruido vira sujeira.
    */
   private atualizarMarcadores(): void {
-    if (this.ball.presa || this.ball.parada) {
-      this.markers.esconderQueda();
-    } else {
-      const tempo = this.ball.preverPouso(this.court.floorY + this.ball.raio, _queda);
-      _queda.y = this.court.floorY;
-      if (tempo > 0.08) this.markers.mostrarQueda(_queda, tempo);
-      else this.markers.esconderQueda();
-    }
+    this.marcarQueda(this.ball.presa || this.ball.parada);
 
     const humano = this.humano;
     const vale = humano !== null
       && (humano.sacando || this.court.ladoDe(this.ball.posicao) === humano.side);
 
     if (vale && humano) this.markers.mostrarMira(humano.pontoDeMira, humano.forcaDoAtaque);
+    else this.markers.esconderMira();
+  }
+
+  /** O anel da queda prevista — a mesma previsao da IA (ver CLAUDE.md, "Marcadores"). */
+  private marcarQueda(semVoo: boolean): void {
+    if (semVoo) {
+      this.markers.esconderQueda();
+      return;
+    }
+    const tempo = this.ball.preverPouso(this.court.floorY + this.ball.raio, _queda);
+    _queda.y = this.court.floorY;
+    if (tempo > 0.08) this.markers.mostrarQueda(_queda, tempo);
+    else this.markers.esconderQueda();
+  }
+
+  /**
+   * Os marcadores no navegador do VISITANTE do jogo online.
+   *
+   * La' a arena nao roda (`update` nao e' chamado: quem simula e' o
+   * anfitriao), mas a bola recebe posicao E velocidade da foto — e com as duas
+   * a previsao da queda sai igual a' de quem simula. A mira e' a do proprio
+   * visitante, resolvida no navegador dele.
+   */
+  marcadoresDeFora(bolaPresa: boolean, mira: THREE.Vector3 | null, forca: number): void {
+    this.marcarQueda(bolaPresa);
+    if (mira) this.markers.mostrarMira(mira, forca);
     else this.markers.esconderMira();
   }
 

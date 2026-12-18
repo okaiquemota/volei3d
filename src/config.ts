@@ -1282,3 +1282,41 @@ export const RASTRO = {
    */
   raio: 0.08,
 } as const;
+
+/**
+ * O jogo ONLINE: dois navegadores, um manda (o anfitriao, que simula tudo) e o
+ * outro mostra e comanda o atleta dele (o visitante). Ver `src/online/`.
+ */
+export const ONLINE = {
+  /**
+   * Onde fica o servidor de salas (`servidor/`). Ele so' repassa mensagens
+   * entre os dois da mesma sala; quem joga e' o anfitriao.
+   */
+  servidor: 'wss://volei3d-salas.okaiquemota.workers.dev',
+  /**
+   * Fotos do anfitriao por segundo. 30 e nao 60: a bola a 24 m/s anda 80 cm
+   * entre duas fotos, e a interpolacao preenche; 60 dobraria o trafego e a
+   * conta do servidor sem que o olho visse diferenca.
+   */
+  fotosPorSegundo: 30,
+  /** Comandos do visitante por segundo (acao de instante sai na hora, fora desta conta). */
+  comandosPorSegundo: 30,
+  /**
+   * Quanto o visitante desenha ATRAS da foto mais nova, em segundos. Duas
+   * fotos e meia: com uma so', qualquer foto atrasada pela rede deixaria a
+   * interpolacao sem a foto da frente, e a bola travaria e pularia.
+   */
+  atrasoDeDesenho: 0.085,
+  /**
+   * O buffer de toque do atleta REMOTO, a mais que o do local, em segundos.
+   *
+   * O visitante ve' a bola atrasada (meia volta da rede + o atraso de desenho)
+   * e o clique dele chega atrasado (outra meia volta). Somado, o clique cai
+   * depois da hora de que ele viu. O toque deste jogo espera a bola chegar no
+   * corpo (`esperarPelaBola`) — entao esticar o buffer deixa o clique dado
+   * "na hora que pareceu certa" continuar armado ate' a bola chegar de fato.
+   */
+  folgaDoToqueRemoto: 0.22,
+  /** Sem nenhuma mensagem do outro por este tempo, a partida cai (segundos). */
+  silencioMaximo: 6,
+} as const;
