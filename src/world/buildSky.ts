@@ -22,6 +22,37 @@ export interface CeuConstruido {
   descartaveis: Array<{ dispose(): void }>;
   /** A cor do ceu RENTE ao horizonte. E' a que a nevoa tem que usar. */
   corDoHorizonte: THREE.Color;
+  /**
+   * Poe o disco do sol na cupula, na direcao da luz (unitario, apontando pro
+   * sol). Chamado por quem cria a luz: o sol desenhado e o sol que ilumina
+   * tem que estar no mesmo lugar, ou a sombra aponta pro lado errado do ceu.
+   */
+  posicionarSol(direcao: THREE.Vector3): void;
+}
+
+/**
+ * O sol: disco claro com halo, somado ao ceu.
+ *
+ * Fica atras da camera de jogo de quem joga do lado Home (e' assim que o
+ * atleta sai iluminado de frente pra quem olha), entao quase so' aparece no
+ * menu, pra quem passeia e pra quem joga do outro lado. Mas e' a fonte da luz
+ * da cena inteira, e um ceu sem ela e' um ceu de estudio.
+ */
+function texturaDoSol(): THREE.CanvasTexture {
+  const tela = document.createElement('canvas');
+  tela.width = tela.height = 128;
+  const ctx = tela.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,252,240,1)');
+  grad.addColorStop(0.07, 'rgba(255,248,228,1)');
+  grad.addColorStop(0.11, 'rgba(255,236,196,0.55)');
+  grad.addColorStop(0.35, 'rgba(255,226,170,0.14)');
+  grad.addColorStop(1, 'rgba(255,220,160,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(tela);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -68,9 +99,24 @@ export function construirCeu(raio: number): CeuConstruido {
   // Fundo de tudo: desenha primeiro e nao disputa profundidade com nada.
   malha.renderOrder = -1;
 
+  // Filho da cupula: some junto com ela no estudio, sem ninguem lembrar.
+  const texSol = texturaDoSol();
+  const matSol = new THREE.SpriteMaterial({
+    map: texSol,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const sol = new THREE.Sprite(matSol);
+  sol.scale.setScalar(raio * 0.28);
+  malha.add(sol);
+
   return {
     malha,
-    descartaveis: [geo, material, textura],
+    descartaveis: [geo, material, textura, texSol, matSol],
     corDoHorizonte: new THREE.Color(COLORS.horizonte),
+    posicionarSol(direcao: THREE.Vector3): void {
+      sol.position.copy(direcao).multiplyScalar(raio * 0.92);
+    },
   };
 }

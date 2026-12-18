@@ -57,6 +57,9 @@ está ligado, junto com `noUnusedLocals` e `noUnusedParameters`.
 - Uma partida numa quadra num lugar do mundo: `world/Arena.ts`. Onde ficam as
   quadras da praia: `world/praia.ts` — é só dado, mexer ali não mexe em código.
 - O chão da praia: `world/buildBeach.ts`. Um só, pro mundo inteiro.
+- O mar, os coqueiros, guarda-sóis, barracas, morros, ilha e nuvens: ONDE
+  cada um fica em `world/orla.ts` (puro, com teste), o desenho em
+  `world/buildOrla.ts`, os números em `ORLA` no config. Só no cenário AREIA.
 - Quem anda pela areia: `players/Banhista.ts`. **Não** é um `Athlete`, e não
   deve virar um: `Athlete` nasce preso a um `Court` e a um `Side`, e quem passeia
   não tem nenhum dos dois. Entrar numa quadra cria um `Human`; sair descarta ele
@@ -1152,6 +1155,49 @@ Duas correções, e as duas são sobre distância:
 
 A cor do horizonte é **a mesma** da névoa. É nela que o chão se dissolve, e
 névoa que destoa do que está atrás recorta a borda do chão como adesivo.
+
+## A orla: cinco coisas que só apareceram na tela
+
+A praia não tinha mar nem nada em volta, e a areia era laranja. O mar, a
+vegetação e o resto moram em `buildOrla.ts`; o plano (onde fica cada peça e a
+linha da água) em `orla.ts`, puro. Cada item abaixo custou uma rodada de foto.
+
+**A areia laranja era cor contada duas vezes.** A textura era bege e o material
+também — a cor que chega é o PRODUTO das duas, e bege vezes bege dá laranja. A
+textura agora é quase branca e só carrega o grão; a cor mora no `COLORS.sand`.
+Vale pra qualquer superfície: a cor fica num lugar só. A ondulação do vento
+está só no `normalMap` (o `relevo`), e as manchas largas de tom são no shader,
+em coordenada de MUNDO — numa textura que repete a cada poucos metros, mancha
+de dez metros não cabe.
+
+**A linha da água é escrita duas vezes e gerada uma.** O shader do mar precisa
+dela pra desenhar a beira; o plantio, pra não pôr guarda-sol com o pé na onda.
+`linhaDaAguaGlsl()` gera o GLSL da MESMA tabela (`ONDULACOES`), e o teste traduz
+o GLSL de volta e compara ponto a ponto. Ajustar uma à mão e esquecer a outra
+não acusa nada — o guarda-sol só aparece molhado.
+
+**Névoa cheia apaga o mar e faz a ilha virar nuvem.** O mar começa a 30 m, onde
+a névoa de 22 m já comeu metade da cor: a faixa de água saía branca no alto da
+câmera de jogo. O mar e as peças da orla usam a MESMA névoa reduzida
+(`NEVOA_DA_ORLA`, 62%). Reduzida só no mar, a ilha ficava mais pálida que a água
+em volta dela e lia como nuvem pousada.
+
+**Face na sombra sai preta, de novo.** Barraca e tronco de coqueiro do lado
+oposto ao sol caíam a quase zero — a mesma armadilha da arquibancada (*O preto
+não era cor, era luz*), e a mesma saída: 20% da própria cor no emissivo, só
+nesse material. Mexer na luz da cena lavaria os atletas.
+
+**Marola de perto é moiré de longe.** A perturbação da normal do mar tem
+período curto; a 100 m ela vira listras. Ela some com a distância à câmera
+(`marolaPerto`), e o fresnel (o céu refletido) é que dá vida à água longe.
+
+Custo: três desenhos (peças, nuvens e mar) mais as sombras das peças. Os
+discos de sombra de contato são um quarto, e existem porque a sombra de
+verdade só cobre ±42 m: fora dela, um coqueiro sem sombra nenhuma boia na
+areia. No tempo de quadro (bancada de *Como medir o quadro*), a diferença com e
+sem a orla ficou dentro do ruído. O programa do mar e o das peças são
+compilados no `aquecerShaders` — a orla é posta visível só pra esse quadro, e
+o sol do céu é filho da cúpula, que some junto com ela no estúdio.
 
 ## O atleta é uma pele, montada peça por peça num esqueleto próprio
 

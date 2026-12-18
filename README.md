@@ -362,6 +362,15 @@ E o céu é uma cúpula com degradê, com a névoa começando a 22 m — sem iss
 areia rente aos pés e a vinte metros davam o mesmo pixel, e nada no quadro dizia
 o que estava longe.
 
+**A orla.** A praia tem mar: água rasa turquesa na beira, azul no fundo, a
+onda indo e voltando sobre uma faixa de areia molhada, com espuma na beira e
+nas cristas. Em volta das quadras, coqueiros, guarda-sóis, barracas de palha,
+uma serra de morros do lado de terra, uma ilha e nuvens. Tudo isso é geometria
+primitiva com cor por face (três desenhos ao todo) e é só desenho — sem
+colisor, plantado fora da área onde se anda (`world/orla.ts`, com teste). A
+areia ganhou ondulação de vento no relevo e manchas largas de tom, e o sol
+aparece no céu.
+
 **Quadra.** 16 m × 8 m, medidas oficiais de vôlei de praia, rede a 2,24 m. Zona
 livre de 4 m em volta, que também é o limite de corrida dos atletas.
 
@@ -578,6 +587,8 @@ src/
     Arena.ts            uma partida, numa quadra, num lugar do mundo
     praia.ts            onde ficam as quadras — só dado, sem código
     buildBeach.ts       o chão: um só, pro mundo inteiro
+    orla.ts             onde fica cada coqueiro, a linha da água — lógica pura
+    buildOrla.ts        o mar, a vegetação, as barracas, os morros e as nuvens
     Court.ts            a única fonte de verdade sobre geometria de jogo
     buildCourt.ts       linhas, postes e a saia da rede — e os colisores junto
     buildRede.ts        o desenho da rede: malha e fita seguindo o pano
