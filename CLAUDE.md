@@ -2243,8 +2243,9 @@ do último clique da outra — que parece exatamente o bug de cima. Dois
 8787 --local`) e `?salas=ws://localhost:8787` na URL (só no modo dev).
 
 **Não verificado:** latência de verdade (os dois navegadores e o servidor
-estavam na mesma máquina). O teste de ponta a ponta rodou contra o servidor
-local (`wrangler dev`), não contra o publicado.
+estavam na mesma máquina). O servidor está publicado em
+`volei3d-salas.okaiquemota.workers.dev`, e a partida de ponta a ponta em dois
+navegadores rodou contra ele e contra o local.
 
 ## O que NÃO foi verificado
 
