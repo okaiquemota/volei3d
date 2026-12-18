@@ -776,6 +776,10 @@ export class Screens {
     this.extraDoFim.classList.add('hidden');
     // No online, so' quem criou a sala recomeca: a partida mora no computador dele.
     this.botaoDeNovo.classList.toggle('hidden', !podeRepetir);
+    if (!podeRepetir) {
+      this.extraDoFim.replaceChildren(el('span', 'fim-aviso', 'Quem criou a sala pode comecar outra partida. Fique aqui pra jogar de novo.'));
+      this.extraDoFim.classList.remove('hidden');
+    }
     this.botaoDoMenu.classList.remove('hidden');
     this.botaoDoCircuito.classList.add('hidden');
     this.abrirFim(vencedorEhVoce ? 'vitoria' : 'derrota');

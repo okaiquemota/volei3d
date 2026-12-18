@@ -25,8 +25,8 @@ Vôlei de praia 3D: circuito, 29 adversários, cortada, mergulho e câmera lenta
 
 ## Descrição completa
 
-Vôlei de praia em 3D, um contra um, direto no celular — sem internet, sem
-anúncio e sem cadastro.
+Vôlei de praia em 3D, um contra um, direto no celular — sem anúncio e sem
+cadastro. Só o modo ONLINE precisa de internet.
 
 CIRCUITO: três etapas em escada, municipal, estadual e mundial. Ganhe a taça
 para abrir a próxima e suba no ranking.
@@ -62,15 +62,31 @@ de Quaternius (CC0). Fontes Barlow sob SIL Open Font License.
 
 ## Segurança dos dados
 
-Tudo **não**: o app não coleta e não compartilha dado nenhum. O que ele guarda
-(ajustes, progresso, aparência do jogador) fica no armazenamento local e nunca
-sai do aparelho. A política diz o mesmo:
+Com o modo ONLINE, o app passa a **transmitir** dados, e o formulário tem que
+dizer isso. O que ele guarda (ajustes, progresso, aparência do jogador) continua
+só no armazenamento local. Na partida online, o servidor de salas repassa ao
+outro jogador o código da sala, a aparência do jogador, os comandos e as
+posições — sem gravar nada, sem conta e sem nome. Respostas sugeridas:
+
+- **Coleta dados?** Pela definição do Google, dado que só passa pelo servidor
+  em trânsito e não é guardado ("processado de forma efêmera") pode ser
+  declarado como **não coletado**. Se preferir declarar, a categoria é
+  *Atividade no app → Outras ações do usuário*, finalidade *Funcionalidade do
+  app*, não compartilhada, opcional (só no modo ONLINE).
+- **Os dados são criptografados em trânsito?** **Sim** (`wss://`, TLS).
+- **Pode pedir exclusão?** Não há o que excluir: nada é guardado.
+
+A política diz o mesmo:
 
 - URL da política de privacidade: `https://okaiquemota.github.io/volei3d/privacidade.html`
   (vale depois que o GitHub Pages publicar esta versão — ver abaixo).
 
-Se um dia entrar placar online, anúncio ou analytics, a política
+Se um dia entrar ranking online, chat, anúncio ou analytics, a política
 (`public/privacidade.html`) e este formulário mudam juntos.
+
+**Classificação indicativa:** o questionário pergunta se usuários interagem. No
+ONLINE eles jogam juntos, mas não trocam texto, voz nem imagem — só a partida.
+Responda "sim, usuários interagem" e "não compartilham conteúdo".
 
 ## Antes de enviar
 

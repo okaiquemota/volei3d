@@ -1548,6 +1548,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .fim-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
 .fim-extra .chip { font-size: 1.15rem; animation: sobe 0.45s var(--entrada) backwards; animation-delay: calc(var(--i, 0) * 120ms + 600ms); }
 .fim-extra .chip b { font-weight: 900; }
+.fim-extra .fim-aviso { max-width: 32rem; text-align: center; font-size: 1rem; opacity: 0.85; animation: sobe 0.45s var(--entrada) backwards; animation-delay: 600ms; }
 
 .fim-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; animation: aparece 0.5s ease-out 0.7s backwards; }
 
@@ -1825,3 +1826,7 @@ body.controle #manual { display: none; }
 .online-texto { font: 600 1.05rem/1.35 var(--texto); color: var(--tinta-2); }
 .online-sala.erro { border-left-color: var(--away); }
 .online-sala.erro .online-texto { color: var(--alerta); }
+
+/* Online: a faixa de teclas nao fala do que nao existe ali — camera lenta (o
+   mundo e' dos dois) e sair ou entrar de quadra (a partida e' esta). */
+body.online #manual .nao-online { display: none; }

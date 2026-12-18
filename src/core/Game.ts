@@ -1175,8 +1175,8 @@ export class Game {
     const o = this.online!;
     this.sairDoModoCircuito();
     this.modo = 'online';
-    // Quem cria joga em casa: se estava na areia ou do outro lado, entra certo.
-    if (this.player && this.player.side !== 'home') this.sairDaQuadra();
+    // Quem cria joga em casa: se estava do outro lado, troca de lado.
+    if (this.player && this.player.side !== 'home') this.devolverAoBot();
     if (!this.player) this.entrarNaQuadra(this.arenaEmFoco, 'home');
     const arena = this.minhaArena;
     if (!arena) { this.quedaOnline('Nao deu pra montar a quadra.'); return; }
@@ -1191,6 +1191,7 @@ export class Game {
     o.entrada = entrada;
     o.remoto = remoto;
     o.jogando = true;
+    document.body.classList.add('online');
 
     this.comecarPartida();
     this.focar(arena);
@@ -1255,8 +1256,10 @@ export class Game {
     this.sairDoModoCircuito();
     this.modo = 'online';
     if (cenario === 'areia' || cenario === 'quadra' || cenario === 'estadio') this.cenarioForcado = cenario;
-    if (this.player) this.sairDaQuadra();
+    // Quem entra numa sala nao tem atleta proprio: os dois sao fantoches.
+    if (this.player) this.devolverAoBot();
     o.jogando = true;
+    document.body.classList.add('online');
 
     this.screens.mostrarMenu(false);
     this.screens.esconderFim();
@@ -1380,12 +1383,30 @@ export class Game {
     }
   }
 
+  /**
+   * Tira o seu atleta da quadra e devolve o bot — SEM ir passear na areia.
+   *
+   * Nao e' `sairDaQuadra`: aquele pede a trava do cursor (passeio gira a camera
+   * pelo mouse), e o pedido e' atendido DEPOIS, assincrono, quando o jogo ja'
+   * voltou pra quadra. Com o cursor travado o navegador manda `mousemove` com
+   * `buttons = 0` e o clique do saque morre no `sincronizarBotoes` — foi o
+   * defeito que o teste de dois navegadores pegou.
+   */
+  private devolverAoBot(): void {
+    const humano = this.player;
+    const arena = this.minhaArena;
+    if (!humano || !arena) return;
+    arena.liberar(humano.side);
+    this.player = null;
+  }
+
   /** A sala acabou — de proposito ou nao. Desfaz o que o online montou. */
   private fecharOnline(): void {
     const o = this.online;
     if (!o) return;
     this.online = null;
     o.conexao.fechar();
+    document.body.classList.remove('online');
     if (!o.jogando) return;
 
     const arena = o.papel === 'anfitriao' ? this.minhaArena ?? this.arenaEmFoco : this.arenaEmFoco;
