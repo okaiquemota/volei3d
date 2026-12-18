@@ -4,14 +4,14 @@ import type { Input } from '../core/Input';
 import { oposto } from '../world/Court';
 import { Athlete } from './Athlete';
 import type { Acao } from './Hitter';
-import { direcaoDoTeclado } from './controle';
+import { direcaoDoTeclado, miraDoPonteiro } from './controle';
 import { lerCarga, type LeituraDaCarga } from './carga';
+
+/** O que o `Human` le' das teclas. Ver `Human.input`. */
+export type TeclasDoHumano = Pick<Input, 'isDown' | 'wasPressed' | 'isMouseDown' | 'wasMousePressed'>;
 
 const _direcao = new THREE.Vector3();
 const _paraABola = new THREE.Vector3();
-const _ndc = new THREE.Vector2();
-const _raio = new THREE.Raycaster();
-const _planoDoChao = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const _pontoDoChao = new THREE.Vector3();
 const _alvoDoToque = new THREE.Vector3();
 
@@ -43,7 +43,32 @@ export class Human extends Athlete {
   private levantarPendente = false;
 
   camera: THREE.PerspectiveCamera | null = null;
-  input: Input | null = null;
+  /**
+   * De onde vem as teclas. O `Input` deste navegador, ou — no atleta remoto do
+   * jogo online — a entrada que chega pela rede. O `Human` so' usa estes
+   * quatro metodos, e e' isso que deixa as duas caberem aqui.
+   */
+  input: TeclasDoHumano | null = null;
+
+  /**
+   * O atleta e' de alguem em OUTRO navegador (jogo online, no anfitriao).
+   *
+   * Entao nao ha' camera nem cursor aqui: a direcao de corrida e o ponto mirado
+   * chegam prontos, ja' resolvidos pela camera de quem joga la' (ver
+   * `online/EntradaRemota.ts`). As teclas chegam pelo `input`, que nesse caso e'
+   * a entrada remota — o resto do `Human` nao sabe a diferenca.
+   */
+  remoto: {
+    direcao(out: THREE.Vector3): THREE.Vector3;
+    /** O ponto mirado, em mundo; false = alvo padrao. */
+    mira(out: THREE.Vector3): boolean;
+  } | null = null;
+
+  /**
+   * Segundos a mais no buffer de toque. Zero pra quem joga aqui; o atleta
+   * remoto ganha a folga da rede (`ONLINE.folgaDoToqueRemoto`).
+   */
+  folgaDoBuffer = 0;
 
   override update(dt: number): void {
     this.hitter.update(dt);
@@ -65,7 +90,7 @@ export class Human extends Athlete {
 
     // Movimento relativo a' CAMERA, nao ao corpo — a mesma conta de quem anda
     // pela areia, e por isso ela mora em `controle.ts` e nao aqui.
-    this.motor.moverPara(direcaoDoTeclado(input, this.camera, _direcao));
+    this.motor.moverPara(this.direcaoPedida(input));
 
     /**
      * Encara a bola quando ela esta' do meu lado; senao, encara a rede. E' o
@@ -103,7 +128,7 @@ export class Human extends Athlete {
      * rede a 20 m/s de um corpo caido.
      */
     if (input.wasPressed('KeyC') && !this.sacando && this.motor.livre && this.motor.noChao) {
-      this.motor.mergulhar(direcaoDoTeclado(input, this.camera, _direcao));
+      this.motor.mergulhar(this.direcaoPedida(input));
       this.esquecerAtaque();
       this.carregando = false;
     }
@@ -173,7 +198,7 @@ export class Human extends Athlete {
      * acertou o tempo. E' o irmao do jumpBuffer do rpk.fps.
      */
     if (soltouOToque || pediuLevantar || this.motor.mergulhando) {
-      this.bufferDeToque = PLAYER.hitBuffer;
+      this.bufferDeToque = PLAYER.hitBuffer + this.folgaDoBuffer;
     } else if (this.bufferDeToque > 0) {
       this.bufferDeToque -= dt;
       // Buffer vencido sem tocar na bola: a carga e a intencao morrem junto,
@@ -230,6 +255,13 @@ export class Human extends Athlete {
       this.bufferDeToque = 0;
       this.esquecerAtaque();
     }
+  }
+
+  /** Pra onde o jogador quer correr, em mundo: do teclado daqui, ou do navegador de la'. */
+  private direcaoPedida(input: TeclasDoHumano): THREE.Vector3 {
+    if (this.remoto) return this.remoto.direcao(_direcao);
+    // Sem remoto, a entrada e' o `Input` deste navegador (ver `input`).
+    return direcaoDoTeclado(input as Input, this.camera, _direcao);
   }
 
   private esquecerAtaque(): void {
@@ -366,19 +398,16 @@ export class Human extends Athlete {
    * esta' olhando.
    */
   private atualizarMira(): void {
-    if (!this.camera || !this.input || !this.input.pointerMoved) {
-      this.alvoPadrao(this.pontoDeMira);
+    if (this.remoto) {
+      if (this.remoto.mira(_pontoDoChao)) {
+        this.court.limitarMiraDoJogador(_pontoDoChao, oposto(this.side), this.pontoDeMira);
+      } else {
+        this.alvoPadrao(this.pontoDeMira);
+      }
       return;
     }
-
-    _ndc.set(
-      (this.input.pointerX / window.innerWidth) * 2 - 1,
-      -(this.input.pointerY / window.innerHeight) * 2 + 1,
-    );
-    _raio.setFromCamera(_ndc, this.camera);
-
-    _planoDoChao.constant = -this.court.floorY;
-    if (_raio.ray.intersectPlane(_planoDoChao, _pontoDoChao)) {
+    const input = this.input as Input | null;
+    if (this.camera && input && miraDoPonteiro(input, this.camera, this.court.floorY, _pontoDoChao)) {
       this.court.limitarMiraDoJogador(_pontoDoChao, oposto(this.side), this.pontoDeMira);
     } else {
       this.alvoPadrao(this.pontoDeMira);

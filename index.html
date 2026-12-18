@@ -202,15 +202,15 @@
           <li><span class="k"><kbd class="larga">DIREITO</kbd><i>/</i><kbd data-acao="levantar">R</kbd></span><span class="o">levantar</span></li>
           <li><span class="k"><kbd data-acao="mergulho">C</kbd></span><span class="o">mergulhar</span></li>
           <li><span class="k"><kbd data-acao="forcar">F</kbd></span><span class="o">forcar o ataque</span></li>
-          <li><span class="k"><kbd class="larga" data-acao="lento">SHIFT</kbd></span><span class="o">camera lenta</span></li>
+          <li class="nao-online"><span class="k"><kbd class="larga" data-acao="lento">SHIFT</kbd></span><span class="o">camera lenta</span></li>
           <li><span class="k"><kbd class="larga">RODA</kbd></span><span class="o">ombro ou tatica</span></li>
         </ul>
       </div>
       <!-- Sair da quadra vale nos tres cenarios. O que so' existe com MAIS DE
            UMA quadra some — tecla que nao faz nada e' pior que tecla nenhuma. -->
       <div class="grupo-teclas">
-        <h2>FORA DA QUADRA</h2>
-        <ul class="teclas">
+        <h2 class="nao-online">FORA DA QUADRA</h2>
+        <ul class="teclas nao-online">
           <li><span class="k"><kbd data-acao="sair">Q</kbd><i>/</i><kbd data-acao="tocar">E</kbd></span><span class="o">sair ou entrar</span></li>
           <li><span class="k"><kbd class="larga">MOUSE</kbd></span><span class="o">girar a camera</span></li>
           <li class="so-praia"><span class="k"><kbd>[</kbd><kbd>]</kbd></span><span class="o">assistir outra</span></li>
@@ -257,6 +257,13 @@
           <span class="tile-topo">PARTIDA RAPIDA</span>
           <span class="tile-titulo">AMISTOSO</span>
           <span id="tile-amistoso-desc" class="tile-desc"></span>
+        </button>
+        <!-- Dois navegadores, um contra o outro. Ver src/online/. -->
+        <button id="btn-online" class="tile tile-online" type="button" data-tela="online" style="--i:2">
+          <svg class="tile-arte"><use href="#i-gente" /></svg>
+          <span class="tile-topo">CONTRA UM AMIGO</span>
+          <span class="tile-titulo">ONLINE</span>
+          <span class="tile-desc">Crie uma sala e mande o codigo.</span>
         </button>
         <button id="btn-adversarios" class="tile tile-roxo" type="button" style="--i:2">
           <svg class="tile-arte"><use href="#i-gente" /></svg>
@@ -347,6 +354,46 @@
           <span class="prompt"><kbd>&larr;</kbd><kbd>&rarr;</kbd>MUDAR</span>
           <span class="prompt"><kbd>Q</kbd><kbd>E</kbd>GIRAR</span>
           <button id="btn-jogador-sortear" class="prompt" type="button"><kbd>R</kbd>SORTEAR</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- -------------------------------------------------------- online -->
+    <section id="online" class="tela tela-painel hidden">
+      <header class="cabecalho">
+        <span class="migalha">MENU</span>
+        <h2 class="cabecalho-titulo">ONLINE</h2>
+      </header>
+      <div class="painel">
+        <!-- Escolha: criar ou entrar. Some quando uma sala esta' aberta. -->
+        <div id="online-escolha" class="online-escolha">
+          <button id="btn-criar-sala" class="opcao online-bloco" type="button" data-principal>
+            <span class="opcao-nome">CRIAR SALA</span>
+            <span class="online-explica">Voce joga do lado de ca' e manda o codigo pro amigo.</span>
+          </button>
+          <div class="opcao online-bloco online-entrar">
+            <label class="opcao-nome" for="online-codigo">ENTRAR NUMA SALA</label>
+            <div class="online-linha">
+              <input id="online-codigo" class="online-codigo" maxlength="4" autocomplete="off" spellcheck="false"
+                     autocapitalize="characters" placeholder="CODIGO" aria-label="codigo da sala" />
+              <button id="btn-entrar-sala" class="botao botao-principal" type="button">ENTRAR</button>
+            </div>
+          </div>
+        </div>
+        <!-- A sala aberta: o codigo grande, e o que esta' acontecendo. -->
+        <div id="online-sala" class="online-sala hidden" role="status">
+          <span id="online-rotulo" class="online-rotulo">SUA SALA</span>
+          <b id="online-codigo-grande" class="online-codigo-grande"></b>
+          <span id="online-texto" class="online-texto"></span>
+          <button id="btn-online-cancelar" class="botao" type="button">CANCELAR</button>
+        </div>
+        <p class="opcoes-ajuda">Quem cria a sala comanda a partida: e' no computador dele que a bola
+          voa, e o amigo joga pelo outro lado da rede. Os dois precisam de internet. Valem o cenario
+          e o tamanho da partida dos AJUSTES de quem criou.</p>
+      </div>
+      <footer class="rodape">
+        <div class="prompts">
+          <button class="prompt" type="button" data-voltar><kbd class="larga">ESC</kbd>VOLTAR</button>
         </div>
       </footer>
     </section>

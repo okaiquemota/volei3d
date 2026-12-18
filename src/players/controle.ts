@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { Input } from '../core/Input';
 import { clamp } from '../core/math';
 
+const _ndc = new THREE.Vector2();
+const _raio = new THREE.Raycaster();
+const _planoDoChao = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
 const _frente = new THREE.Vector3();
 const _direita = new THREE.Vector3();
 
@@ -52,4 +56,28 @@ export function direcaoDoTeclado(
   return out.set(0, 0, 0)
     .addScaledVector(_frente, az)
     .addScaledVector(_direita, ax);
+}
+
+/**
+ * O ponto do chao embaixo do cursor (ou do dedo, ou da mira do controle — tudo
+ * vira `pointerX/Y` no `Input`). False se o ponteiro ainda nao andou ou se o
+ * raio nao bate no chao (cursor no ceu).
+ *
+ * Mora aqui pelo mesmo motivo da direcao: o `Human` mira com isto, e o
+ * visitante do jogo online tambem — duas copias da conta seriam duas miras.
+ */
+export function miraDoPonteiro(
+  input: Input,
+  camera: THREE.PerspectiveCamera,
+  alturaDoChao: number,
+  out: THREE.Vector3,
+): boolean {
+  if (!input.pointerMoved) return false;
+  _ndc.set(
+    (input.pointerX / window.innerWidth) * 2 - 1,
+    -(input.pointerY / window.innerHeight) * 2 + 1,
+  );
+  _raio.setFromCamera(_ndc, camera);
+  _planoDoChao.constant = -alturaDoChao;
+  return _raio.ray.intersectPlane(_planoDoChao, out) !== null;
 }

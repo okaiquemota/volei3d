@@ -78,6 +78,11 @@ está ligado, junto com `noUnusedLocals` e `noUnusedParameters`.
   teclas: `core/teclas.ts` (puro) e a tradução no `Input`; a tela em
   `Screens.montarTeclas`. Rastro do lance: `core/rastro.ts` e
   `world/RastroDoLance.ts`.
+- Online: o protocolo em `online/protocolo.ts` (puro, com teste), a conversão
+  pro fio em `online/sincronia.ts`, o comando do outro em
+  `online/EntradaRemota.ts`; anfitrião e visitante no `Game` (`comecarComo...`,
+  `atualizar...`); a tela em `Screens.montarOnline`; o servidor de salas em
+  `servidor/`. Os números em `ONLINE` no config.
 
 ## A regra que sustenta o projeto inteiro
 
@@ -2194,6 +2199,53 @@ travaria o quadro.
 **A mira do toque fica 48 px acima do dedo** (`miraAcimaDoDedo`): o dedo
 cobria o anel justo no ataque da linha de fundo. O arraste da câmera usa a
 diferença entre dois pontos, e o deslocamento cancela.
+
+## Online: quem criou a sala É a partida
+
+Modo `online` do `Game`. O ANFITRIÃO roda o jogo de sempre, com um segundo
+`Human` no lado `away` cujo `input` é uma `EntradaRemota` (`online/`): ela
+responde `isDown`/`wasPressed` com o último `comando` que chegou, e o `Human`
+não sabe que o dedo está em outro país. O VISITANTE não simula nada: dois
+`Fantoche` (um `Athlete` cujo `update` só desenha) e a bola parada, tudo escrito
+a partir das `foto`s. Um mundo só, então não há o que reconciliar.
+
+- **Tudo no fio é espaço LOCAL da quadra** (`online/sincronia.ts`). As duas
+  máquinas podem estar em cenários com a quadra em outro lugar do mundo; ponto
+  vai por `paraLocal`/`paraMundo`, direção e velocidade por `applyQuaternion`
+  — a mesma regra de sempre. O teste de ida e volta usa duas quadras
+  diferentes de propósito.
+- **Gesto de instante vai como CONTADOR, não como booleano** (`n: [pulos,
+  mergulhos, levantamentos]`). Um `Space` que durou menos que o intervalo entre
+  dois comandos sumiria inteiro; o contador só cresce, e a primeira mensagem só
+  marca a base. Gesto segurado (tocar, forçar) vai como booleano.
+- **O protocolo é puro e tem teste** (`online/protocolo.ts`): toda mensagem que
+  chega passa por `lerMensagem`, que valida tipo a tipo e grampeia o comando —
+  o visitante não consegue mandar o atleta do anfitrião correr a 50 m/s.
+- **O servidor não entende o jogo** (`servidor/index.js`). Um Durable Object por
+  código de sala, no máximo um anfitrião e um visitante, e ele só repassa. As
+  mensagens dele (`chegou`, `saiu`, `cheia`, `semSala`) são as únicas que nascem
+  lá. A lista `ORIGENS` é quem impede outra página de usar o servidor.
+- **A pausa não para o mundo, e não há câmera lenta.** O mundo é dos dois.
+  O laço continua chamando `update` com a pausa aberta.
+
+**O bug que custou mais: `sairDaQuadra` trava o ponteiro.** O visitante nascia
+com um jogador local, e a primeira versão chamava `sairDaQuadra()` para tirá-lo
+de lá. Isso pede pointer lock (fora da quadra a câmera gira pelo mouse), o
+navegador concedia um instante depois, e com o ponteiro travado o `mousemove`
+chega com `buttons = 0` — a reconciliação de botões soltava o clique no mesmo
+quadro. Sintoma: o visitante clicava e nada carregava. Tirar alguém da quadra
+sem ir pra areia é `devolverAoBot()`.
+
+**Pra testar, DOIS navegadores, não duas abas.** Duas abas do mesmo Chromium
+dividem o estado do mouse, e a aba de trás recebe `mousemove` fantasma no ponto
+do último clique da outra — que parece exatamente o bug de cima. Dois
+`chromium.launch()`, o servidor local (`cd servidor && npx wrangler dev --port
+8787 --local`) e `?salas=ws://localhost:8787` na URL (só no modo dev).
+
+**Não verificado:** latência de verdade (os dois navegadores e o servidor
+estavam na mesma máquina). O servidor está publicado em
+`volei3d-salas.okaiquemota.workers.dev`, e a partida de ponta a ponta em dois
+navegadores rodou contra ele e contra o local.
 
 ## O que NÃO foi verificado
 

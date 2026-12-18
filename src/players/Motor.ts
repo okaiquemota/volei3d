@@ -29,6 +29,20 @@ export type LimitarArea = (posicao: THREE.Vector3, out: THREE.Vector3) => THREE.
  * vem do Court (meia quadra + zona livre); num mundo aberto seria a area de
  * exploracao, e o motor nao mudaria uma linha.
  */
+/** Ver `Motor.copiarVisivel`. Em mundo. */
+export interface EstadoVisivelDoMotor {
+  posicao: THREE.Vector3;
+  velocidadeHorizontal: THREE.Vector3;
+  velocidadeVertical: number;
+  frente: THREE.Vector3;
+  noChao: boolean;
+  voando: boolean;
+  levantar: number;
+  pouso: number;
+  vooAnterior: number;
+  deitado: number;
+}
+
 export class Motor {
   readonly posicao = new THREE.Vector3();
   readonly velocidadeHorizontal = new THREE.Vector3();
@@ -75,6 +89,40 @@ export class Motor {
   private empurraoZ = 0;
 
   constructor(private limitarArea: LimitarArea) {}
+
+  /**
+   * O estado que o DESENHO do atleta le' (posicao, rumo, voo, mergulho), e so'
+   * ele. E' o que o jogo online manda do anfitriao pro visitante: o visitante
+   * nao simula, entao o motor dele so' guarda o que chegou, e o `Animador` le
+   * daqui como sempre leu (ver `online/sincronia.ts`).
+   */
+  copiarVisivel(out: EstadoVisivelDoMotor): EstadoVisivelDoMotor {
+    out.posicao.copy(this.posicao);
+    out.velocidadeHorizontal.copy(this.velocidadeHorizontal);
+    out.velocidadeVertical = this.velocidadeVertical;
+    out.frente.copy(this.direcaoDeFrente);
+    out.noChao = this.noChao;
+    out.voando = this.voando;
+    out.levantar = this.tempoDeLevantar;
+    out.pouso = this.desdeOPouso;
+    out.vooAnterior = this.vooAnterior;
+    out.deitado = this.deitado;
+    return out;
+  }
+
+  /** O contrario de `copiarVisivel`: o motor do visitante vira o que o anfitriao viu. */
+  definirVisivel(e: EstadoVisivelDoMotor): void {
+    this.posicao.copy(e.posicao);
+    this.velocidadeHorizontal.copy(e.velocidadeHorizontal);
+    this.velocidadeVertical = e.velocidadeVertical;
+    if (e.frente.lengthSq() > 1e-6) this.direcaoDeFrente.copy(e.frente).normalize();
+    this.noChao = e.noChao;
+    this.voando = e.voando;
+    this.tempoDeLevantar = e.levantar;
+    this.desdeOPouso = e.pouso;
+    this.vooAnterior = e.vooAnterior;
+    this.deitado = e.deitado;
+  }
 
   /**
    * Uma aceleracao vinda de fora — a rede empurrando de volta quem entrou nela.

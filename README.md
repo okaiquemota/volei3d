@@ -29,6 +29,14 @@ npm run build        # typecheck + bundle em dist/
 npm run build:single # dist/volei3d.html — joga com duplo clique, offline
 ```
 
+O modo ONLINE fala com o servidor de salas (`servidor/`). Pra testar sem
+publicar nada, suba ele local e aponte o jogo pra lá:
+
+```bash
+cd servidor && npx wrangler dev --port 8787 --local
+# e abra http://localhost:5173/?salas=ws://localhost:8787 em DOIS navegadores
+```
+
 ---
 
 ## Controles
@@ -154,6 +162,24 @@ existe com um cursor solto pra apontar.
 ---
 
 ## Como o jogo funciona
+
+### Online, cada um no seu
+
+No menu, **ONLINE → CRIAR SALA** mostra um código de quatro letras; o amigo
+digita o código em **ENTRAR** e a partida começa sozinha, no cenário de quem
+criou. Quem cria joga do lado de cá, quem entra joga do lado de lá — e cada um
+vê a própria câmera atrás de si. Teclado, controle e toque valem dos dois lados.
+
+Quem criou a sala **é a partida**: o computador dele simula tudo, e o do amigo
+desenha o que recebe (30 fotos por segundo, desenhadas 85 ms atrás pra ter
+sempre duas fotos entre as quais interpolar) e manda de volta o que está
+apertando. Não há dois mundos pra discordar sobre onde a bola caiu. O custo é
+de quem entrou: o toque dele chega com o atraso da rede, e por isso o buffer de
+toque dele é mais largo (`ONLINE.folgaDoToqueRemoto`).
+
+Três coisas mudam no online, porque o mundo é dos dois: não há câmera lenta,
+a pausa não para o jogo, e só quem criou a sala pode começar outra partida.
+O set segue o ajuste PARTIDA de quem criou.
 
 ### O circuito
 
@@ -889,6 +915,21 @@ publica `dist/`. Em **Settings → Pages → Source**, escolha **"GitHub Actions
 
 O build leva menos de um minuto. Sem licença, sem cache de 7 GB, sem limpeza de
 disco no runner.
+
+### O servidor de salas (modo ONLINE)
+
+Um Worker da Cloudflare com um Durable Object por sala, em `servidor/`. Ele só
+repassa mensagens entre os dois jogadores da sala — não guarda nada, não
+entende o jogo. Cabe no plano gratuito com folga.
+
+```bash
+cd servidor && npx wrangler deploy
+```
+
+Ele sai em `https://volei3d-salas.<sua-conta>.workers.dev`; o endereço que o
+jogo usa está em `ONLINE.servidor` (`src/config.ts`), e as origens aceitas
+(Pages, o app Android e localhost) em `ORIGENS`, no topo de `servidor/index.js`.
+O arquivo único aberto com duplo clique tem origem `null` e não joga online.
 
 ### Android (Play Store)
 

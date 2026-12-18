@@ -1,5 +1,6 @@
 import { STORAGE_KEY } from '../config';
 import type { NivelDeSom } from '../audio/mixagem';
+import { lerCodigo } from '../online/protocolo';
 import {
   ACOES_DE_TECLA, definir, nomeDaTecla, reservada, teclaDa, validarMapa, type MapaDeTeclas,
 } from '../core/teclas';
@@ -229,6 +230,11 @@ export class Screens {
   aoIrProMenu: (() => void) | null = null;
   aoMudarAjustes: ((ajustes: Ajustes) => void) | null = null;
 
+  /** ONLINE: os pedidos da tela. Quem conecta e joga e' o `Game`. */
+  aoCriarSala: (() => void) | null = null;
+  aoEntrarNaSala: ((codigo: string) => void) | null = null;
+  aoCancelarOnline: (() => void) | null = null;
+
   /** As teclas trocadas pelo jogador (so' as que fogem do padrao). */
   teclas: MapaDeTeclas = {};
   aoMudarTeclas: ((mapa: MapaDeTeclas) => void) | null = null;
@@ -268,6 +274,7 @@ export class Screens {
     this.montarControles();
     this.carregarTeclas();
     this.montarTeclas();
+    this.montarOnline();
 
     const ligar = (id: string, fazer: () => void): void => {
       elemento(id).addEventListener('click', fazer);
@@ -419,6 +426,54 @@ export class Screens {
       return linha;
     }));
     this.ajudaDasOpcoes.textContent = 'Escolha uma opcao pra ver o que ela muda.';
+  }
+
+  // ----------------------------------------------------------- online
+
+  private montarOnline(): void {
+    const campo = elemento<HTMLInputElement>('online-codigo');
+    elemento('btn-criar-sala').addEventListener('click', () => this.aoCriarSala?.());
+    const entrar = (): void => {
+      const codigo = lerCodigo(campo.value);
+      if (!codigo) {
+        this.estadoOnline('erro', 'CODIGO', 'O codigo tem 4 letras (sem I nem O).');
+        return;
+      }
+      this.aoEntrarNaSala?.(codigo);
+    };
+    elemento('btn-entrar-sala').addEventListener('click', entrar);
+    // Enter no campo entra. Com o foco num campo de texto o jogo nao le' tecla
+    // nenhuma (ver `focoEmControle`), e a `Navegacao` tambem deixa o Enter pra ele.
+    campo.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); e.stopPropagation(); entrar(); return; }
+      // Digitando, as setas andam no texto e nao no menu. So' o Esc e o Tab
+      // continuam sendo da `Navegacao`.
+      if (e.code !== 'Escape' && e.code !== 'Tab') e.stopPropagation();
+    });
+    campo.addEventListener('input', () => { campo.value = campo.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
+    elemento('btn-online-cancelar').addEventListener('click', () => this.aoCancelarOnline?.());
+  }
+
+  /**
+   * O que a tela ONLINE mostra. `escolha` volta pros dois botoes; os outros
+   * mostram a sala aberta (`esperando`) ou o que deu errado (`erro`).
+   */
+  estadoOnline(estado: 'escolha' | 'esperando' | 'erro', codigo = '', texto = ''): void {
+    const sala = elemento('online-sala');
+    elemento('online-escolha').classList.toggle('hidden', estado === 'esperando');
+    sala.classList.toggle('hidden', estado === 'escolha');
+    sala.classList.toggle('erro', estado === 'erro');
+    elemento('online-rotulo').textContent = estado === 'erro' ? 'NAO DEU' : 'SALA';
+    elemento('online-codigo-grande').textContent = codigo;
+    elemento('online-texto').textContent = texto;
+    elemento('btn-online-cancelar').textContent = estado === 'erro' ? 'OK' : 'CANCELAR';
+    elemento('btn-online-cancelar').focus({ preventScroll: true });
+  }
+
+  /** Abre a tela ONLINE por cima do menu (pra contar que a partida caiu, por exemplo). */
+  abrirOnline(): void {
+    this.mostrarMenu(true);
+    this.abrirSubtela('online', null);
   }
 
   // ----------------------------------------------------------- teclas
@@ -714,12 +769,17 @@ export class Screens {
   }
 
   /** O fim de um amistoso. O placar vem do SEU lado: voce pode jogar fora de casa. */
-  mostrarFim(vencedorEhVoce: boolean, voce: number, ele: number, adversario = 'CPU'): void {
-    this.rotuloDoFim.textContent = `AMISTOSO CONTRA ${adversario}`;
+  mostrarFim(vencedorEhVoce: boolean, voce: number, ele: number, adversario = 'CPU', rotulo = 'AMISTOSO', podeRepetir = true): void {
+    this.rotuloDoFim.textContent = `${rotulo} CONTRA ${adversario}`;
     this.tituloDoFim.textContent = vencedorEhVoce ? 'VITORIA' : 'DERROTA';
     this.desenharPlacarDoFim(voce, ele, adversario);
     this.extraDoFim.classList.add('hidden');
-    this.botaoDeNovo.classList.remove('hidden');
+    // No online, so' quem criou a sala recomeca: a partida mora no computador dele.
+    this.botaoDeNovo.classList.toggle('hidden', !podeRepetir);
+    if (!podeRepetir) {
+      this.extraDoFim.replaceChildren(el('span', 'fim-aviso', 'Quem criou a sala pode comecar outra partida. Fique aqui pra jogar de novo.'));
+      this.extraDoFim.classList.remove('hidden');
+    }
     this.botaoDoMenu.classList.remove('hidden');
     this.botaoDoCircuito.classList.add('hidden');
     this.abrirFim(vencedorEhVoce ? 'vitoria' : 'derrota');
