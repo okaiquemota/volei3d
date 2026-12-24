@@ -67,6 +67,15 @@ export interface Receita {
    * parado. Sem pernas, `descer` tem que ser zero: nao ha' quadril pra baixar.
    */
   camada?: boolean;
+  /**
+   * Anda em CICLO, como os do pack, em vez de parar no ultimo quadro.
+   *
+   * E' o caso de quem comemora: o corpo fica naquilo ate' o ponto seguinte. O
+   * primeiro e o ultimo quadro tem que ser iguais, senao a volta da' um tranco.
+   */
+  ciclo?: boolean;
+  /** De mao fechada, o clipe inteiro. Ver `fecharPunhos`. */
+  punho?: boolean;
 }
 
 /**
@@ -582,18 +591,137 @@ const ESPERA_DO_SAQUE: Receita = {
   ],
 };
 
+/** O mesmo quadro do comeco, no fim: e' o que fecha um ciclo sem tranco. */
+function emCiclo(duracao: number, ...quadros: Quadro[]): Quadro[] {
+  return [...quadros, { ...quadros[0]!, t: duracao }];
+}
+
+/**
+ * VIBRA — o soco no ar de quem fez o ponto.
+ *
+ * O punho comeca no alto, aberto pro LADO, e desce ate' a cintura com o joelho
+ * dobrando junto. Pro lado porque a camera de jogo ve' de tras e de longe: na
+ * frente do rosto ele some atras da cabeca, e de lado parece quem se protege do
+ * sol. Um braco so', e e' isso que o separa da `Comemora`: o ponto comum vibra, o
+ * ponto grande abre os bracos.
+ */
+const VIBRA: Receita = {
+  nome: 'Vibra',
+  duracao: 0.58,
+  ciclo: true,
+  punho: true,
+  quadros: emCiclo(0.58,
+    quadro(0, 0.01, {
+      UpperArmR: mix([D, 1.6], [C, 0.9], [F, 0.3]), LowerArmR: mix([C, 3], [D, 0.3], [F, 0.3]),
+      UpperArmL: mix([B, 2], [E, 0.9], [T, 0.4]), LowerArmL: mix([F, 1.6], [B, 0.5], [D, 0.4]),
+      Chest: mix([C, 8], [T, 0.7]),
+    }),
+    quadro(0.17, 0.13, {
+      UpperArmR: mix([B, 2], [D, 0.8], [T, 0.9]), LowerArmR: mix([F, 2], [C, 1.1], [E, 0.4]),
+      UpperArmL: mix([B, 2], [E, 1], [T, 0.8]), LowerArmL: mix([F, 1.8], [C, 0.3], [D, 0.4]),
+      Abdomen: mix([C, 4], [F, 0.7]),
+      Chest: mix([C, 5], [F, 1]),
+    }),
+    quadro(0.33, 0.07, {
+      UpperArmR: mix([B, 1.2], [D, 1.2], [F, 0.2]), LowerArmR: mix([C, 2], [F, 1.4], [E, 0.4]),
+      UpperArmL: mix([B, 2], [E, 1], [T, 0.6]), LowerArmL: mix([F, 1.7], [D, 0.4]),
+      Chest: mix([C, 7], [F, 0.4]),
+    }),
+  ),
+};
+
+/**
+ * COMEMORA — bracos abertos em V, no alto, e o corpo quicando.
+ *
+ * O V e' a silhueta inteira. Bracos no alto e JUNTOS e' o pulo e o bloqueio; no
+ * alto e com o cotovelo dobrado e' o levantamento. Abertos, de longe, nao da'
+ * pra confundir com nenhum dos tres.
+ */
+const COMEMORA: Receita = {
+  nome: 'Comemora',
+  duracao: 0.66,
+  ciclo: true,
+  quadros: emCiclo(0.66,
+    quadro(0, 0, {
+      UpperArmR: mix([C, 2], [D, 1.7]), LowerArmR: mix([C, 2.6], [D, 1]),
+      UpperArmL: mix([C, 2], [E, 1.7]), LowerArmL: mix([C, 2.6], [E, 1]),
+      Chest: mix([C, 7], [T, 1]),
+    }),
+    quadro(0.3, 0.12, {
+      UpperArmR: mix([C, 1.1], [D, 2]), LowerArmR: mix([C, 2.4], [D, 0.7], [F, 0.3]),
+      UpperArmL: mix([C, 1.1], [E, 2]), LowerArmL: mix([C, 2.4], [E, 0.7], [F, 0.3]),
+      Chest: mix([C, 8], [F, 0.6]),
+    }),
+  ),
+};
+
+/** SALTO DE FESTA — a mesma comemoracao no ar: o V se abre e os pes vao pra tras. */
+const SALTO_DE_FESTA: Receita = {
+  nome: 'SaltoDeFesta',
+  duracao: 0.3,
+  quadros: [
+    quadro(0, 0, {
+      UpperArmR: mix([C, 1.1], [D, 2]), LowerArmR: mix([C, 2.4], [D, 0.7]),
+      UpperArmL: mix([C, 1.1], [E, 2]), LowerArmL: mix([C, 2.4], [E, 0.7]),
+      Chest: mix([C, 8], [F, 0.3]),
+      UpperLegR: mix([B, 6], [F, 0.3]), LowerLegR: mix([B, 6], [T, 0.8]),
+      UpperLegL: mix([B, 6], [F, 0.2]), LowerLegL: mix([B, 6], [T, 0.9]),
+    }),
+    quadro(0.3, 0, {
+      UpperArmR: mix([C, 2.4], [D, 1.5]), LowerArmR: mix([C, 3], [D, 0.9]),
+      UpperArmL: mix([C, 2.4], [E, 1.5]), LowerArmL: mix([C, 3], [E, 0.9]),
+      Chest: mix([C, 6], [T, 1]),
+      UpperLegR: mix([B, 3], [F, 0.9]), LowerLegR: mix([B, 1], [T, 1.9]),
+      UpperLegL: mix([B, 3], [F, 0.1]), LowerLegL: mix([B, 1], [T, 1.5]),
+    }),
+  ],
+};
+
+/**
+ * LAMENTA — as maos na cabeca.
+ *
+ * O cotovelo sai pra fora na altura da orelha e o antebraco volta quase deitado
+ * por cima da testa: a cabeca fica dentro do losango. O olhar no chao nao e'
+ * daqui, e' do `Athlete` — a cabeca gira depois do clipe.
+ */
+const LAMENTA: Receita = {
+  nome: 'Lamenta',
+  duracao: 1.5,
+  quadros: [
+    quadro(0, 0.02, {
+      UpperArmR: mix([C, 0.6], [D, 2], [F, 0.8]), LowerArmR: mix([C, 1.5], [E, 1.1]),
+      UpperArmL: mix([C, 0.6], [E, 2], [F, 0.8]), LowerArmL: mix([C, 1.5], [D, 1.1]),
+      Chest: mix([C, 8], [F, 0.6]),
+    }),
+    quadro(0.28, 0.04, {
+      UpperArmR: mix([C, 1.9], [D, 1.5], [F, 0.5]), LowerArmR: mix([C, 0.7], [E, 2], [T, 0.3]),
+      UpperArmL: mix([C, 1.9], [E, 1.5], [F, 0.5]), LowerArmL: mix([C, 0.7], [D, 2], [T, 0.3]),
+      Chest: mix([C, 8], [T, 0.4]),
+    }),
+    // O peso vem depois: o tronco arria, e os cotovelos caem com ele.
+    quadro(1.5, 0.09, {
+      UpperArmR: mix([C, 1.6], [D, 1.3], [F, 1.1]), LowerArmR: mix([C, 0.8], [E, 2], [T, 0.3]),
+      UpperArmL: mix([C, 1.6], [E, 1.3], [F, 1.1]), LowerArmL: mix([C, 0.8], [D, 2], [T, 0.3]),
+      Abdomen: mix([C, 3], [F, 0.9]),
+      Chest: mix([C, 4], [F, 1.2]),
+    }),
+  ],
+};
+
 export const RECEITAS: readonly Receita[] = [
   PULO, MERGULHO, ATAQUE, CORTADA, LARGADA, BLOQUEIO, MANCHETE, LEVANTAMENTO, SAQUE, ATERRISSAGEM, ESPERA_DO_SAQUE,
+  VIBRA, COMEMORA, SALTO_DE_FESTA, LAMENTA,
 ];
 
 /**
- * Os clipes que tocam UMA VEZ e param no ultimo quadro.
+ * Os clipes que tocam UMA VEZ e param no ultimo quadro: os daqui, menos os de
+ * `ciclo`, e nenhum do pack.
  *
- * Todos estes, e nenhum do pack. Os gestos porque um acompanhamento em ciclo
- * viraria tique; `Pulo` e `Mergulho` porque o ultimo quadro DELES e' a pose de
- * manter — voltar ao inicio no meio do voo seria o corpo se recolhendo no ar.
+ * Os gestos porque um acompanhamento em ciclo viraria tique; `Pulo` e
+ * `Mergulho` porque o ultimo quadro DELES e' a pose de manter — voltar ao
+ * inicio no meio do voo seria o corpo se recolhendo no ar.
  */
-export const DE_UMA_VEZ: ReadonlySet<string> = new Set(RECEITAS.map((r) => r.nome));
+export const DE_UMA_VEZ: ReadonlySet<string> = new Set(RECEITAS.filter((r) => !r.ciclo).map((r) => r.nome));
 
 /** Os clipes de camada: tocam por cima do corpo, so' nos ossos que escrevem. */
 export const CAMADAS: ReadonlySet<string> = new Set(RECEITAS.filter((r) => r.camada).map((r) => r.nome));
@@ -886,6 +1014,31 @@ export function montarClipes(
     clipes.push(new THREE.AnimationClip(receita.nome, receita.duracao, trilhas));
   }
 
+  return clipes;
+}
+
+/** De onde sai a mao fechada: a corrida do pack e' de punho fechado, nos dois esqueletos. */
+const CLIPE_DO_PUNHO = 'Run';
+const DEDO = /^(Index|Middle|Ring|Pinky|Thumb)\d/;
+
+/**
+ * Fecha a mao nas receitas de `punho`, com os dedos que o PACK ja' tem.
+ *
+ * Sem trilha de dedo a mao fica no repouso do rig, que e' aberto — e um braco
+ * que sobe de mao aberta e' um tchau, e nao um soco no ar. Sao quase vinte ossos
+ * por mao: escritos aqui seriam vinte angulos chutados, por esqueleto.
+ */
+export function fecharPunhos(
+  clipes: THREE.AnimationClip[], doPack: readonly THREE.AnimationClip[], receitas: readonly Receita[] = RECEITAS,
+): THREE.AnimationClip[] {
+  const corrida = doPack.find((c) => c.name === CLIPE_DO_PUNHO);
+  const dedos = (corrida?.tracks ?? []).filter((t) => DEDO.test(t.name) && t.name.endsWith('.quaternion'));
+  for (const { nome, punho } of receitas) {
+    if (!punho) continue;
+    clipes.find((c) => c.name === nome)?.tracks.push(
+      ...dedos.map((t) => new THREE.QuaternionKeyframeTrack(t.name, [0], [...t.values.subarray(0, 4)])),
+    );
+  }
   return clipes;
 }
 

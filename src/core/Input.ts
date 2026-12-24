@@ -408,7 +408,8 @@ export class Input {
      */
     // Tecla de funcao (F3) nao e' de controle nenhum, e o medidor tem que
     // abrir com o foco num botao do menu tambem.
-    if (focoEmControle() && !/^F\d+$/.test(e.code)) return;
+    const deFuncao = /^F\d+$/.test(e.code);
+    if (focoEmControle() && !deFuncao) return;
 
     /**
      * Espaco e setas sao sempre do jogo (pular e correr); o TAB depende.
@@ -432,7 +433,11 @@ export class Input {
 
     this.fisicas.set(e.code, nome);
     this.keys.add(nome);
-    this.pressedThisFrame.add(nome);
+    /**
+     * Apertada com uma tela aberta, ela e' da tela: o R que manda JOGAR DE NOVO
+     * chegava na quadra no mesmo quadro, como levantamento, e sacava sozinho.
+     */
+    if (!this.menuAberto || deFuncao) this.pressedThisFrame.add(nome);
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {

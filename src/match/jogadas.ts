@@ -1,4 +1,5 @@
 import { BALL, BLOQUEIO, COURT, SUPER, TOQUE } from '../config';
+import type { Humor } from '../players/animacoes';
 import type { Acao, Leitura } from '../players/Hitter';
 
 /**
@@ -107,11 +108,18 @@ export interface LanceDoPonto {
 }
 
 /**
- * O golpe so' leva o nome do ponto se a bola morreu nele: o outro nao encostou,
- * ou encostou uma vez e nao segurou. Dali em diante o erro e' de quem errou.
+ * O golpe que MATOU a bola, ou null se o ponto veio de um erro.
+ *
+ * Matou quando o outro nao encostou, ou encostou uma vez e nao segurou. Dali em
+ * diante o erro e' de quem errou.
  */
+export function golpeQueMatou({ acao, respostas }: Pick<LanceDoPonto, 'acao' | 'respostas'>): Acao | null {
+  return acao !== null && respostas <= 1 ? acao : null;
+}
+
+/** O golpe so' leva o nome do ponto se a bola morreu nele. */
 export function destaqueDoPonto({ acao, respostas, travessias }: LanceDoPonto): Destaque | null {
-  const matou = acao !== null && respostas <= 1;
+  const matou = golpeQueMatou({ acao, respostas }) !== null;
   if (matou) {
     if (acao === 'saque' || acao === 'viagem') return 'ACE!';
     if (acao === 'bloqueio') return 'BLOQUEIO!';
@@ -120,4 +128,24 @@ export function destaqueDoPonto({ acao, respostas, travessias }: LanceDoPonto): 
   }
   if (travessias >= RALLY_LONGO) return 'QUE RALLY!';
   return matou && (acao === 'cortada' || acao === 'ataque') ? 'CORTADA!' : null;
+}
+
+/** Os pontos que valem abrir os bracos. Os outros valem um soco no ar. */
+const GRANDES: ReadonlySet<Destaque> = new Set(['ACE!', 'BLOQUEIO!', 'SUPER CORTADA!', 'QUE RALLY!']);
+
+/**
+ * O que cada corpo mostra depois do ponto.
+ *
+ * Quem LEVOU so' poe as maos na cabeca quando ha' por que: errou sozinho, ou
+ * tomou um golpe grande. Em todo ponto, o gesto viraria o jeito normal de ficar
+ * parado — e no ultimo do set nao diria nada.
+ */
+export function reacoesAoPonto(
+  { destaque, erro, acabou }: { destaque: Destaque | null; erro: boolean; acabou: boolean },
+): { fez: Humor; levou: Humor | null } {
+  const grande = destaque !== null && GRANDES.has(destaque);
+  return {
+    fez: acabou || grande ? 'comemora' : 'vibra',
+    levou: acabou || grande || erro ? 'lamenta' : null,
+  };
 }

@@ -326,6 +326,20 @@ export class Som {
     this.rajada(ctx, 'bandpass', 2200, 0.9, 0.08 + 0.1 * forca, 0.3, 1.6);
   }
 
+  /**
+   * A arquibancada batendo palma junta. Cinco estalos espalhados em 45 ms: num so'
+   * seria uma pessoa batendo palma muito alto. O grave e' o pe' na madeira.
+   */
+  palmas(forca: number): void {
+    const ctx = this.pronto('palmas');
+    if (!ctx) return;
+    for (let i = 0; i < 5; i++) {
+      const t = ctx.currentTime + i * 0.009 + Math.random() * 0.008;
+      this.rajada(ctx, 'bandpass', 950 + i * 330, 1.1, 0.16 * forca, 0.002, 0.075, t);
+    }
+    this.tom(ctx, 'sine', 125, 62, 0.16 * forca, 0.11);
+  }
+
   /** O bip do relogio de saque. O ultimo segundo e' mais agudo. */
   bip(ultimo: boolean): void {
     const ctx = this.pronto('bip');

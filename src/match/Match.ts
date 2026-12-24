@@ -4,7 +4,8 @@ import type { Ball } from '../ball/Ball';
 import type { EstadoDoRally } from '../players/Athlete';
 import type { Acao } from '../players/Hitter';
 import { oposto, type Court, type Side } from '../world/Court';
-import { destaqueDoPonto, type Destaque } from './jogadas';
+import { Estatisticas, type Virada } from './estatisticas';
+import { destaqueDoPonto, golpeQueMatou, type Destaque } from './jogadas';
 
 export type EstadoDaPartida = 'parada' | 'esperandoSaque' | 'rally' | 'intervalo' | 'acabou';
 
@@ -53,11 +54,20 @@ export interface AtletaDaPartida {
   aoComecarAPartida?(): void;
 }
 
+/** Tudo que se diz de um ponto. */
+export interface Ponto {
+  lado: Side;
+  motivo: MotivoDoPonto;
+  /** O nome do ponto quando o golpe foi que matou a bola, ou null. */
+  destaque: Destaque | null;
+  /** O que ele fez com o jogo (EMPATOU, VIROU O JOGO...), ou null. */
+  virada: Virada | null;
+}
+
 export interface EventosDaPartida {
   placarMudou?(home: number, away: number): void;
   saqueMudou?(lado: Side): void;
-  /** `destaque` e' o nome do ponto quando o golpe foi que matou a bola, ou null. */
-  pontoFeito?(lado: Side, motivo: MotivoDoPonto, destaque: Destaque | null): void;
+  pontoFeito?(ponto: Ponto): void;
   partidaAcabou?(vencedor: Side): void;
   estadoMudou?(estado: EstadoDaPartida): void;
 }
@@ -101,6 +111,11 @@ export class Match implements EstadoDoRally {
 
   vencedor: Side | null = null;
 
+  /** Os numeros da partida, pra tela do fim. */
+  readonly numeros = new Estatisticas();
+  /** O ultimo ponto, ou null antes do primeiro. */
+  ultimoPonto: Ponto | null = null;
+
   /**
    * Ate' quantos pontos vai ESTA partida. O amistoso deixa escolher (7, 11 ou
    * 15); o circuito e as quadras de bots ficam no `MATCH.pointsToWin`.
@@ -124,6 +139,7 @@ export class Match implements EstadoDoRally {
   // ---- EstadoDoRally ---------------------------------------------------
   get maxToques(): number { return MATCH.maxTouches; }
   get rallyVivo(): boolean { return this.estado === 'rally'; }
+  get valeOSet(): boolean { return pontoDeJogo(this.homeScore, this.awayScore, this.pontosParaVencer) !== null; }
 
   toquesDoLado(lado: Side): number {
     return lado === 'home' ? this.toquesHome : this.toquesAway;
@@ -158,6 +174,8 @@ export class Match implements EstadoDoRally {
     this.homeScore = 0;
     this.awayScore = 0;
     this.vencedor = null;
+    this.numeros.zerar();
+    this.ultimoPonto = null;
     this.sacador = 'home';
     this.home.aoComecarAPartida?.();
     this.away.aoComecarAPartida?.();
@@ -168,6 +186,20 @@ export class Match implements EstadoDoRally {
 
     this.avisarPlacar();
     this.iniciarSaque();
+  }
+
+  /**
+   * Para a partida aqui, com um vencedor: alguem desistiu no meio.
+   *
+   * Sem evento nenhum: quem chama ja' sabe que acabou. O que nao pode sobrar e' a
+   * bola na mao de um sacador que nao vai mais sacar.
+   */
+  encerrar(vencedor: Side): void {
+    this.vencedor = vencedor;
+    this.home.aoComecarORally();
+    this.away.aoComecarORally();
+    this.ball.soltar();
+    this.mudarEstado('acabou');
   }
 
   update(dt: number): void {
@@ -246,14 +278,17 @@ export class Match implements EstadoDoRally {
    *
    * O BLOQUEIO nao conta toque, e zera a contagem dos dois: quem atacou e levou
    * a bola de volta tem tres toques de novo, e quem bloqueou tambem.
+   *
+   * `qualidade` so' entra nos numeros do fim. A velocidade tambem, e essa sai da
+   * bola: quem chama ja' bateu nela.
    */
-  registrarToque(lado: Side, acao: Acao | null = null): void {
+  registrarToque(lado: Side, acao: Acao | null = null, qualidade = 1): void {
     if (this.estado === 'esperandoSaque') {
       // So' o lado que saca inicia o rally. Um toque do outro lado antes disso
       // e' ruido, nao jogada.
       if (lado !== this.sacador) return;
 
-      this.anotar(lado, acao);
+      this.anotar(lado, acao, qualidade);
       this.ladoDaBola = this.sacador;
       this.toquesHome = 0;
       this.toquesAway = 0;
@@ -266,7 +301,7 @@ export class Match implements EstadoDoRally {
 
     if (this.estado !== 'rally') return;
 
-    this.anotar(lado, acao);
+    this.anotar(lado, acao, qualidade);
     if (acao === 'bloqueio') {
       this.toquesHome = 0;
       this.toquesAway = 0;
@@ -277,7 +312,8 @@ export class Match implements EstadoDoRally {
     if (toques > MATCH.maxTouches) this.darPonto(oposto(lado), 'QUATRO TOQUES');
   }
 
-  private anotar(lado: Side, acao: Acao | null): void {
+  private anotar(lado: Side, acao: Acao | null, qualidade: number): void {
+    this.numeros.toque(lado, acao, qualidade, this.ball.velocidade.length());
     this.ultimaAcao[lado] = acao;
     this.respostas[lado] = 0;
     this.respostas[oposto(lado)]++;
@@ -305,10 +341,14 @@ export class Match implements EstadoDoRally {
     if (lado === 'home') this.homeScore++;
     else this.awayScore++;
 
+    const lance = { acao: this.ultimaAcao[lado], respostas: this.respostas[lado], travessias: this.travessias };
+    this.ultimoPonto = {
+      lado, motivo, destaque: destaqueDoPonto(lance),
+      virada: this.numeros.ponto(lado, golpeQueMatou(lance), this.venceu(lado)),
+    };
+
     this.avisarPlacar();
-    this.eventos.pontoFeito?.(lado, motivo, destaqueDoPonto({
-      acao: this.ultimaAcao[lado], respostas: this.respostas[lado], travessias: this.travessias,
-    }));
+    this.eventos.pontoFeito?.(this.ultimoPonto);
 
     // Rally point: quem faz o ponto passa a sacar.
     this.sacador = lado;
@@ -360,4 +400,5 @@ export class LigacaoDoRally implements EstadoDoRally {
 
   get maxToques(): number { return MATCH.maxTouches; }
   get rallyVivo(): boolean { return this.match?.rallyVivo ?? false; }
+  get valeOSet(): boolean { return this.match?.valeOSet ?? false; }
 }

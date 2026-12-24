@@ -76,8 +76,11 @@ export interface TorcidaConstruida {
   readonly quantidade: number;
   /** Um quadro de balanco. `dt` e' o do JOGO — em camera lenta a torcida acompanha. */
   update(dt: number): void;
-  /** Um ponto saiu: quem torce pro `grupo` se levanta e pula. Sem grupo, todo mundo. */
-  comemorar(grupo?: number): void;
+  /**
+   * Um ponto saiu: quem torce pro `grupo` se levanta e pula. Sem grupo, todo mundo.
+   * `forca` abaixo de 1 e' um pedaco disso — a palma do ponto de jogo.
+   */
+  comemorar(grupo?: number, forca?: number): void;
   dispose(): void;
 }
 
@@ -96,6 +99,9 @@ export interface JeitoDaTorcida {
   grupos?: number;
   semente?: number;
 }
+
+/** Quao depressa se levanta, por segundo: uns 0,1 s. Num quadro so', a pose troca e ninguem se mexe. */
+const SUBIDA = 16;
 
 /** O teto de quadras numa torcida so': tamanho de uma lista no shader. */
 const MAX_GRUPOS = 4;
@@ -285,9 +291,12 @@ export function sentarTorcida(lugares: readonly LugarNaTorcida[], jeito: JeitoDa
        * indo a zero aos poucos, o pulo vai virando balanco, que e' como uma
        * arquibancada volta ao normal depois de um ponto.
        */
+      const sobe = 1 - Math.exp(-dt * SUBIDA);
       for (let g = 0; g < grupos; g++) {
         festas[g] = Math.max(0, festas[g]! - dt);
-        doShader.festaDaTorcida.value[g] = duracaoDaFesta > 0 ? festas[g]! / duracaoDaFesta : 0;
+        const vai = duracaoDaFesta > 0 ? festas[g]! / duracaoDaFesta : 0;
+        const visto = doShader.festaDaTorcida.value[g]!;
+        doShader.festaDaTorcida.value[g] = vai > visto ? visto + (vai - visto) * sobe : vai;
       }
 
       for (let i = 0; i < lugares.length; i++) {
@@ -306,9 +315,11 @@ export function sentarTorcida(lugares: readonly LugarNaTorcida[], jeito: JeitoDa
       }
       gente.instanceMatrix.needsUpdate = true;
     },
-    comemorar(grupo?: number): void {
-      if (grupo === undefined) festas.fill(duracaoDaFesta);
-      else if (grupo < grupos) festas[grupo] = duracaoDaFesta;
+    comemorar(grupo?: number, forca = 1): void {
+      for (let g = 0; g < grupos; g++) {
+        // O maior dos dois: a palma nao pode mandar sentar quem ainda festeja.
+        if (grupo === undefined || g === grupo) festas[g] = Math.max(festas[g]!, duracaoDaFesta * forca);
+      }
     },
     dispose(): void {
       geo.dispose();

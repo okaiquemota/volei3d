@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-import { CAMADAS, medirPerna, montarClipes, RECEITAS } from '../src/players/poses';
+import { CAMADAS, DE_UMA_VEZ, fecharPunhos, medirPerna, montarClipes, RECEITAS } from '../src/players/poses';
 import { FAMILIAS, type Familia } from '../src/players/corpos';
 import { BOLA_NA_MAO } from '../src/players/buildAthlete';
 import { COURT, MERGULHO } from '../src/config';
@@ -332,6 +332,71 @@ test(`${familia}: a mao do levantamento para na testa; a do pulo passa da cabeca
   assert.ok(pula.maoAlta > 1.75, `mao do pulo baixa: ${pula.maoAlta.toFixed(2)}`);
   assert.ok(pula.maoAlta - levanta.maoAlta > 0.18,
     `pulo e levantamento a ${(pula.maoAlta - levanta.maoAlta).toFixed(2)} m um do outro: pouco pra distinguir`);
+});
+
+test(`${familia}: cada humor tem a silhueta dele, e nenhum e um gesto de jogo`, async () => {
+  const feitos = await clipes(familia);
+  const raiz = await carregar(familia);
+  const ao_longo = (nome: string) => {
+    const clipe = feitos.get(nome)!;
+    return Array.from({ length: 9 }, (_, i) => silhueta(raiz, clipe, (clipe.duration * i) / 8.001));
+  };
+
+  // Bracos em V: o pulo tambem tem as duas maos no alto, e o que separa e' a ABERTURA.
+  const pulo = silhueta(raiz, feitos.get('Pulo')!, 0.6);
+  const comemora = ao_longo('Comemora');
+  assert.ok(Math.max(...comemora.map((s) => s.maoAlta)) > 1.72, `comemora de mao baixa: ${comemora.map((s) => s.maoAlta.toFixed(2)).join(' ')}`);
+  for (const s of comemora) {
+    // Ele balanca nos joelhos: no fundo do balanco as maos ainda passam da cabeca, que desceu junto.
+    assert.ok(s.maoAlta > 1.6 && s.desnivel < 0.12, `comemora: mao a ${s.maoAlta.toFixed(2)}, desnivel ${s.desnivel.toFixed(2)}`);
+    assert.ok(s.separacao > 0.6 && s.separacao > pulo.separacao + 0.3, `V fechado: ${s.separacao.toFixed(2)} (pulo ${pulo.separacao.toFixed(2)})`);
+  }
+
+  // O soco vai do alto ate' a cintura, e no alto ele esta' do LADO da cabeca: na
+  // frente dela, a camera de jogo (atras) nao ve' punho nenhum.
+  const vibra = ao_longo('Vibra');
+  const alturas = vibra.map((s) => s.maoAlta);
+  assert.ok(Math.max(...alturas) - Math.min(...alturas) > 0.45, `o punho so anda ${(Math.max(...alturas) - Math.min(...alturas)).toFixed(2)} m: de longe e uma estatua`);
+  const { onde, soltar } = posar(raiz, feitos.get('Vibra')!, 0);
+  const longe = Math.abs(onde('WristR').x - onde('Head').x);
+  soltar();
+  assert.ok(longe > 0.3, `punho a ${longe.toFixed(2)} m do lado da cabeca`);
+
+  // Mao na cabeca: as duas juntas dela, e nao acima.
+  const lamenta = silhueta(raiz, feitos.get('Lamenta')!, 0.8);
+  assert.ok(lamenta.maoAlta > 1.45 && lamenta.maoAlta < 1.75 && lamenta.desnivel < 0.1, `lamenta: ${lamenta.maoAlta.toFixed(2)}`);
+  assert.ok(lamenta.separacao < 0.5, `maos longe da cabeca: ${lamenta.separacao.toFixed(2)}`);
+});
+
+test(`${familia}: quem vibra fecha o punho; quem abre os bracos abre a mao`, async () => {
+  const { scene, animations } = await lerBase(familia);
+  const feitos = fecharPunhos(montarClipes(scene, RECEITAS, await referencia(familia)), animations);
+  const mao = (nome: string, lado: 'R' | 'L'): number => {
+    const { onde, soltar } = posar(scene, feitos.find((c) => c.name === nome)!, 0.1);
+    const d = onde(`Middle4${lado}`).distanceTo(onde(`Wrist${lado}`));
+    soltar();
+    return d;
+  };
+  for (const lado of ['R', 'L'] as const) {
+    assert.ok(mao('Vibra', lado) < 0.14, `mao ${lado} aberta no soco: dedo a ${mao('Vibra', lado).toFixed(2)} m do punho`);
+    assert.ok(mao('Comemora', lado) > 0.18, `mao ${lado} fechada na comemoracao: ${mao('Comemora', lado).toFixed(2)}`);
+  }
+});
+
+test(`${familia}: o que toca em ciclo fecha no quadro em que comecou`, async () => {
+  const feitos = await clipes(familia);
+  const ciclos = RECEITAS.filter((r) => r.ciclo).map((r) => r.nome);
+  assert.deepEqual(ciclos.sort(), ['Comemora', 'Vibra']);
+  for (const nome of ciclos) {
+    assert.ok(!DE_UMA_VEZ.has(nome), `${nome} tem que repetir`);
+    for (const trilha of feitos.get(nome)!.tracks) {
+      const n = trilha.getValueSize();
+      const v = trilha.values;
+      for (let i = 0; i < n; i++) {
+        assert.ok(Math.abs(v[i]! - v[v.length - n + i]!) < 1e-4, `${nome}: ${trilha.name} da' um tranco na volta`);
+      }
+    }
+  }
 });
 
 test(`${familia}: a manchete e o unico gesto com as maos abaixo do peito`, async () => {

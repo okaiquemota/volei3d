@@ -1,34 +1,15 @@
 import { ATAQUE, MATCH, STORAGE_KEY, TEMPO } from '../config';
 import { clamp, clamp01 } from '../core/math';
-import type { Destaque } from '../match/jogadas';
-import type { MotivoDoPonto } from '../match/Match';
+import { textosDoPonto } from '../match/estatisticas';
+import type { Ponto } from '../match/Match';
 import { chaveDoVisual, type Visual } from '../players/corpos';
 import type { Side } from '../world/Court';
 import { avisoDoToque, type Aviso, type Tom, type ToqueVisto } from './avisoDoToque';
-import { corCss, el, tintaSobre } from './dom';
+import { corCss, elemento, reanimar, tintaSobre } from './dom';
+import { Pontuacao } from './Folha';
 import { desenharRetrato } from './retratos';
 
 const CHAVE_DO_MANUAL = `${STORAGE_KEY}.manual-escondido`;
-
-/** Pega um elemento por id, ou explode. Erro cedo e claro vale mais que null. */
-function elemento<T extends Element = HTMLElement>(id: string): T {
-  const e = document.getElementById(id);
-  if (!e) throw new Error(`elemento #${id} nao encontrado`);
-  return e as unknown as T;
-}
-
-/**
- * Religa uma animacao de CSS que ja' tocou.
- *
- * Tirar e por a classe no mesmo quadro nao faz nada: o navegador junta as duas
- * mudancas e nada recomeca. Ler `offsetWidth` no meio forca ele a aplicar a
- * primeira, e a segunda vira uma animacao nova.
- */
-function reanimar(e: HTMLElement, classe: string): void {
-  e.classList.remove(classe);
-  void e.offsetWidth;
-  e.classList.add(classe);
-}
 
 /** Quem esta' de um lado da rede, como o placar mostra. */
 export interface LadoDoPlacar {
@@ -38,58 +19,13 @@ export interface LadoDoPlacar {
   cor: number;
 }
 
-/** Quanto a folha leva pra virar. A mesma conta das duas animacoes do CSS. */
-const VIRADA_MS = 480;
-
-/**
- * Um cartao do placar de folhinha: duas metades paradas e duas abas que viram.
- *
- * A de cima cai mostrando o numero velho; a de baixo assenta com o novo. As
- * paradas ficam por tras: a de cima ja' com o novo, a de baixo com o velho ate'
- * a aba cobrir.
- */
-class Folha {
-  readonly raiz = el('span', 'folha');
-  private readonly cima = el('i', 'cima');
-  private readonly baixo = el('i', 'baixo');
-  private readonly abaCima = el('i', 'aba-cima');
-  private readonly abaBaixo = el('i', 'aba-baixo');
-  private numero = '';
-  private relogio = 0;
-
-  constructor() {
-    this.raiz.append(this.cima, this.baixo, this.abaCima, this.abaBaixo);
-  }
-
-  mostrar(numero: string, virando: boolean): void {
-    if (numero === this.numero) return;
-    const antes = this.numero;
-    this.numero = numero;
-    // Uma virada ainda no ar termina agora: senao ela assentaria por cima desta.
-    this.assentar();
-    if (!virando) return;
-
-    this.baixo.dataset.n = antes;
-    this.abaCima.dataset.n = antes;
-    reanimar(this.raiz, 'virando');
-    this.relogio = window.setTimeout(() => this.assentar(), VIRADA_MS);
-  }
-
-  private assentar(): void {
-    clearTimeout(this.relogio);
-    this.raiz.classList.remove('virando');
-    for (const parte of [this.cima, this.baixo, this.abaCima, this.abaBaixo]) parte.dataset.n = this.numero;
-  }
-}
-
 /** Uma linha do placar: retrato, placa e os dois cartoes. */
 class LinhaDoPlacar {
   private readonly raiz: HTMLElement;
   private readonly foto: HTMLElement;
   private readonly nome: HTMLElement;
   private readonly tracos: HTMLElement[];
-  private readonly dezena = new Folha();
-  private readonly unidade = new Folha();
+  private readonly pontuacao: Pontuacao;
   private retratoVisto = '';
   private toquesVistos = -2;
   private energiaVista = -1;
@@ -100,8 +36,7 @@ class LinhaDoPlacar {
     this.foto = elemento(`foto-${lado}`);
     this.nome = elemento(`${lado}-name`);
     this.tracos = [...this.raiz.querySelectorAll<HTMLElement>('.time-toques i')];
-    elemento(`${lado}-score`).append(this.dezena.raiz, this.unidade.raiz);
-    this.numero(0, false);
+    this.pontuacao = new Pontuacao(elemento(`${lado}-score`));
   }
 
   vestir(quem: LadoDoPlacar): void {
@@ -117,9 +52,7 @@ class LinhaDoPlacar {
 
   numero(pontos: number, virando: boolean): void {
     this.pontos = pontos;
-    this.dezena.mostrar(String(Math.floor(pontos / 10) % 10), virando);
-    this.unidade.mostrar(String(pontos % 10), virando);
-    this.dezena.raiz.classList.toggle('zero', pontos < 10);
+    this.pontuacao.mostrar(pontos, virando);
   }
 
   /** O anel em volta do retrato: o medidor da SUPER. So' fecha quando ela esta' pronta de verdade. */
@@ -445,12 +378,14 @@ export class HUD {
 
   /**
    * O ponto: a onda do calcadao na cor de quem fez, entrando pelo lado dele.
-   * Ponto com nome (ACE!) se apresenta por ele, e de quem foi vira a linha de baixo.
+   * O que se escreve nela e' de `textosDoPonto`.
    */
-  ponto(lado: Side, motivo: MotivoDoPonto, chamada: string, destaque: Destaque | null): void {
-    this.avisoTexto.textContent = destaque ?? chamada;
-    this.avisoMotivo.textContent = destaque ? chamada : motivo;
-    this.aviso.classList.toggle('destaque', destaque !== null);
+  ponto(ponto: Ponto, chamada: string): void {
+    const { lado, destaque, virada } = ponto;
+    const [grande, pequeno] = textosDoPonto(ponto, chamada);
+    this.avisoTexto.textContent = grande;
+    this.avisoMotivo.textContent = pequeno;
+    this.aviso.classList.toggle('destaque', destaque !== null || virada === 'FIM DE JOGO');
     this.aviso.style.setProperty('--cor', corCss(this.cores[lado]));
     this.aviso.style.setProperty('--sobre', corCss(tintaSobre(this.cores[lado])));
     this.aviso.classList.toggle('away', lado === 'away');

@@ -93,6 +93,14 @@ export class Human extends Athlete {
     this.sincronizarVisual(dt);
   }
 
+  /** O dedo que estava na barra na ultima bola do set passado nao saca a primeira deste. */
+  override aoComecarAPartida(): void {
+    super.aoComecarAPartida();
+    this.esquecerAtaque();
+    this.carregando = false;
+    this.bufferDeToque = 0;
+  }
+
   private atualizarMovimento(): void {
     const input = this.input;
     if (!input) return;

@@ -130,7 +130,7 @@ export class AIPlayer extends Athlete {
 
   override prepararSaque(): void {
     super.prepararSaque();
-    this.esperaDoSaque = this.habilidade.serveDelay;
+    this.esperaDoSaque = this.habilidade.serveDelay + (this.rally.valeOSet ? AI.respiroNoPontoDeJogo : 0);
     this.deViagem = Math.random() < this.habilidade.chanceDeViagem;
     this.alvoDeCorrida.copy(this.motor.posicao);
     this.esquecerAJogada();
@@ -157,6 +157,7 @@ export class AIPlayer extends Athlete {
     this.hitter.estendido = this.motor.mergulhando;
 
     if (this.sacando) this.atualizarSaque(dt);
+    else if (this.humor && !this.rally.rallyVivo) this.mostrarOHumor(dt);
     else {
       this.atualizarAlvoDeCorrida(dt);
       this.atualizarMovimento();
@@ -166,6 +167,13 @@ export class AIPlayer extends Athlete {
 
     this.motor.update(dt);
     this.sincronizarVisual(dt);
+  }
+
+  /** Comemorando ou lamentando, ele fica onde esta', de frente pro outro lado. */
+  private mostrarOHumor(dt: number): void {
+    this.motor.moverPara(_direcao.set(0, 0, 0));
+    this.motor.encarar(this.direcaoParaRede(_direcao));
+    this.festejar(dt);
   }
 
   private atualizarSaque(dt: number): void {

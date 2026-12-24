@@ -17,12 +17,12 @@ const _direcao = new THREE.Vector3();
 /** Parado, pro criador: de pe', sem andar, sem gesto. */
 const PARADO: Readonly<EstadoDoCorpo> = {
   noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false,
-  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0,
+  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, humor: null,
 };
 // Sem gesto, sempre: quem passeia pela praia nao toca em bola.
 const _estado: EstadoDoCorpo = {
   noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false,
-  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0,
+  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, humor: null,
 };
 
 /**

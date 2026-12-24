@@ -1,6 +1,7 @@
 import { CONTROLE_DE_TOQUE } from '../config';
 import type { Input } from '../core/Input';
 import { lerJoystick, type Eixo } from '../core/joystick';
+import { elemento } from './dom';
 
 /**
  * O controle de TOQUE: joystick no polegar esquerdo, botoes no direito.
@@ -20,12 +21,6 @@ import { lerJoystick, type Eixo } from '../core/joystick';
  * `opacity: 0` nao impede clique: por isso o CSS tira os botoes do lugar com
  * `body.tela-aberta`, e nao so' deixa eles invisiveis.
  */
-
-function elemento<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`elemento #${id} nao encontrado`);
-  return el as T;
-}
 
 type Contexto = 'quadra' | 'areia';
 

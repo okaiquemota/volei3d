@@ -17,7 +17,8 @@
 /* Registrada pra poder deslizar: sem tipo, variavel de CSS so' salta. */
 @property --energia { syntax: '<number>'; inherits: true; initial-value: 0; }
 
-#hud {
+/* A tela do fim usa as mesmas folhas e o mesmo cartao. */
+#hud, .tela-fim {
   --papel: #ffffff;
   --papel-2: #e8eaf2;
   --lapis: #10131f;
@@ -30,6 +31,9 @@
   /* O cartao pousa na cena por um degrau escuro, e nao por uma sombra solta: e'
      o que segura a borda dele contra a areia clara e contra as placas acesas. */
   --degrau: 0 0 0 1px rgba(16, 19, 31, 0.22), 0 0.18em 0 rgba(16, 19, 31, 0.6), 0 0.5em 1.1em rgba(16, 19, 31, 0.28);
+}
+
+#hud {
   --borda-x: calc(1.5em + env(safe-area-inset-left));
   --borda-y: calc(1.3em + env(safe-area-inset-top));
 
@@ -346,7 +350,9 @@ body.tela-aberta #hud { opacity: 0; }
   --lado-de-fora: inset(-1.2em 100% -1.2em 0);
   --lado-de-la: inset(-1.2em 0 -1.2em 100%);
   position: absolute;
-  top: 21%;
+  /* No terco de baixo, como a legenda de uma transmissao: ali ha' so' areia. No alto
+     ela passava por cima da rede, e tapava os dois reagindo ao ponto. */
+  bottom: 5.5%;
   left: 0;
   right: 0;
   color: var(--sobre);
@@ -669,3 +675,12 @@ body.toque .bilhete {
   font-size: 1.2em;
 }
 body.toque #dica-aprendiz { top: calc(10px + env(safe-area-inset-top)); max-width: min(42vw, 30em); font-size: 1.15em; }
+
+/*
+ * O fim do set (`Game.comecarAFesta`): ninguem joga mais, entao some tudo que ajuda
+ * a jogar. Ficam o placar e a faixa, que sao a noticia.
+ */
+body.festa :is(
+  #lento, #medidor, #golpe, #bola-fora, #tempo, #dica-aprendiz, #action-hint, #saque-anel,
+  #dica-praia, #manual, #manual-aviso, #toque-controles
+) { display: none; }

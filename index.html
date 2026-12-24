@@ -623,20 +623,30 @@
     </section>
 
     <!-- ----------------------------------------------------- fim de jogo -->
+    <!-- O calcadao visto de cima: duas pistas e o painel, com a mesma onda. -->
     <section id="gameover" class="tela tela-fim hidden">
-      <div class="fim-faixa">
-        <p id="go-rotulo" class="fim-rotulo">AMISTOSO</p>
-        <h2 id="go-titulo" class="fim-titulo">VITORIA</h2>
-      </div>
-      <div id="go-placar" class="fim-placar"></div>
-      <!-- So' no circuito: o que a partida rendeu, e o que ela abriu. -->
-      <div id="go-extra" class="fim-extra hidden"></div>
-      <div class="fim-acoes">
-        <button id="btn-denovo" class="botao botao-principal" type="button" data-principal>
-          <svg><use href="#i-play" /></svg>JOGAR DE NOVO<kbd>R</kbd>
-        </button>
-        <button id="btn-go-circuito" class="botao botao-principal hidden" type="button">CONTINUAR</button>
-        <button id="btn-fim-menu" class="botao" type="button">MENU PRINCIPAL</button>
+      <div class="fim-pista do-time"></div>
+      <div class="fim-pista"></div>
+      <div class="fim-painel">
+        <div class="fim-miolo">
+          <header class="fim-cabeca">
+            <p id="go-rotulo" class="fim-rotulo">AMISTOSO</p>
+            <h2 id="go-titulo" class="fim-titulo">VITORIA</h2>
+          </header>
+          <div class="fim-meio">
+            <div id="go-placar" class="fim-placar"></div>
+            <div id="go-numeros" class="fim-numeros"></div>
+            <!-- No circuito, o que a partida rendeu e o que ela abriu. -->
+            <div id="go-extra" class="fim-extra hidden"></div>
+          </div>
+          <div class="fim-acoes">
+            <button id="btn-denovo" class="botao botao-principal" type="button" data-principal>
+              <svg><use href="#i-play" /></svg>JOGAR DE NOVO<kbd>R</kbd>
+            </button>
+            <button id="btn-go-circuito" class="botao botao-principal hidden" type="button">CONTINUAR</button>
+            <button id="btn-fim-menu" class="botao" type="button">MENU PRINCIPAL</button>
+          </div>
+        </div>
       </div>
     </section>
   </div>

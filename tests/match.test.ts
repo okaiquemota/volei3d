@@ -34,16 +34,18 @@ function montar() {
 
   const bola = {
     posicao: new THREE.Vector3(0, 1, -4),
+    velocidade: new THREE.Vector3(),
     ultimoTocador: null as { side: Side } | null,
     aoTocarOChao: null as ((tipo: 'chao' | 'fora', ponto: THREE.Vector3) => void) | null,
     prender(): void {},
+    soltar(): void {},
     esquecerToques(): void { this.ultimoTocador = null; },
   };
 
   const pontos: Array<{ lado: Side; motivo: MotivoDoPonto }> = [];
   // O dublê da bola tem so' o que o Match usa; o cast reconhece isso.
   const match = new Match(court, bola as never, home, away, {
-    pontoFeito: (lado, motivo) => pontos.push({ lado, motivo }),
+    pontoFeito: ({ lado, motivo }) => pontos.push({ lado, motivo }),
   });
 
   return { match, court, bola, home, away, pontos };

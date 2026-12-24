@@ -897,6 +897,11 @@ export const ATRIBUTO = {
 export const AI = {
   /** Distancia ate' o alvo em que a IA para de correr. */
   arriveThreshold: 0.2,
+  /**
+   * Segundos a mais com a bola na mao quando o ponto pode fechar o set. E' o que
+   * qualquer um faz, e e' o tempo das palmas (`SOM.palmas`) apertarem.
+   */
+  respiroNoPontoDeJogo: 1.6,
   /** Profundidade minima e maxima do ataque no campo adversario. */
   attackDepthMin: 0.35,
   attackDepthMax: 0.9,
@@ -1667,6 +1672,15 @@ export const SOM = {
   fundo: { praia: 0.075, publico: 0.05, publicoCheio: 0.16 },
   /** Ultimos segundos do relogio de saque em que um bip avisa. */
   bipDoSaque: 3,
+  /**
+   * As palmas do PONTO DE JOGO, enquanto alguem segura a bola: o compasso comeca
+   * em `devagar` e aperta ate' `depressa` ao longo de `aperta` segundos. Os 8 s do
+   * relogio de saque passam disso; a CPU saca antes, e pega o meio do aperto.
+   *
+   * `corpo` e' quanto da festa de um ponto cada palma vale: da' pra ver a
+   * arquibancada pulsar junta sem ninguem se levantar de vez.
+   */
+  palmas: { primeira: 0.35, devagar: 0.6, depressa: 0.3, aperta: 4.5, corpo: 0.22 },
 } as const;
 
 /**
@@ -1760,6 +1774,63 @@ export const IMPACTO = {
   tempoDoAmassado: 0.07,
 } as const;
 
+/**
+ * O FIM DO SET: da ultima bola na areia ate' a tela do resultado, e a camera que
+ * fica em volta de quem jogou enquanto ela esta' aberta. Ver `core/festa.ts`.
+ *
+ * Segundos de RELOGIO, contados da bola na areia: o mundo esta' em camera lenta
+ * nessa hora (`IMPACTO.ultimoPonto`), e em tempo de jogo tudo isto duraria o triplo.
+ */
+export const FESTA = {
+  /** A camera so' sai daqui: antes, o assunto ainda e' a bola. */
+  camera: 0.85,
+  /** Quanto ela leva pra chegar. */
+  viagem: 1.7,
+  /** A tela do resultado: a camera ja' parou, e da' pra ver a pessoa antes de ler numero. */
+  tela: 3.2,
+  /**
+   * A partir de quando um botao pula pro resultado. Mais cedo que isso, o clique
+   * ainda e' o de quem tentava salvar a ultima bola.
+   */
+  daPraPular: 1.1,
+
+  /** A altura da camera (m): na do peito quem ganhou fica grande. */
+  altura: 1.15,
+  /**
+   * O enquadramento: a quantos metros do corpo, pra que altura ela olha, e onde o
+   * corpo fica de lado a lado, de -1 (esquerda) a 1.
+   *
+   * Deitada, o resultado mora na metade da esquerda e a pessoa na da direita. Em pe'
+   * ele mora na metade de baixo: ela se afasta e olha pro chao, e a pessoa sobe.
+   */
+  deitado: { distancia: 4.3, olhar: 1.28, noQuadro: 0.45 },
+  emPe: { distancia: 5.6, olhar: -0.1, noQuadro: 0 },
+  /** Quanto o outro aparece ao lado de quem jogou (rad): menos que isto ele some atras do corpo. */
+  doOutro: 0.19,
+  /** Ate' onde ela vai, do centro da quadra (m): por dentro das placas do estadio (8,5 e 12,5). */
+  limiteX: 7.3,
+  limiteZ: 11.5,
+  /** O menor vao entre ela e a rede (m): do outro lado da malha a pessoa apareceria quadriculada. */
+  daRede: 1.2,
+  /** A volta lenta com a tela aberta: quanto (rad) e em que ritmo (rad/s). */
+  balanco: 0.08,
+  ritmo: 0.3,
+
+  /** Os pulos de alegria de quem ganhou o set: o primeiro, e de quanto em quanto (s de jogo). */
+  primeiroPulo: 0.2,
+  entrePulos: 1.1,
+
+  /** O papel picado: quantos de uma vez, e os que seguem caindo com a tela aberta (de quanto em quanto, s). */
+  papeis: 150,
+  papeisDepois: 9,
+  entrePapeis: 0.45,
+  /** Metade da area onde ele cai, em volta de quem ganhou (m). */
+  chuva: 4.5,
+
+  /** O publico no fim: a parte do `animo` cheio que ele mantem com a tela aberta. */
+  animo: 0.7,
+} as const;
+
 /** A cauda da bola: um risco curto atras dela, so' quando ela vem rapida. */
 export const CAUDA = {
   /** Pontos guardados. A 60 qps, 16 sao pouco mais de um quarto de segundo. */
@@ -1792,8 +1863,6 @@ export const PARTICULAS = {
   marca: 6,
   /** De quanto em quanto tempo (s) sobe uma faisca de quem esta' com a SUPER pronta. */
   faisca: 0.05,
-  /** Quantos papeis caem quando a partida e' ganha. */
-  papeis: 150,
 } as const;
 
 /**

@@ -23,7 +23,7 @@ import { criarPlacarDoGinasio } from './textures';
 export interface GinasioConstruido {
   raiz: THREE.Group;
   atualizar(dt: number): void;
-  comemorar(): void;
+  comemorar(forca?: number): void;
   /** Escreve o placar da parede. So' redesenha quando algo mudou. */
   placar(home: LadoNaParede, away: LadoNaParede): void;
   dispose(): void;
@@ -248,7 +248,7 @@ export function construirGinasio(): GinasioConstruido {
   return {
     raiz,
     atualizar(dt: number): void { torcida.update(dt); },
-    comemorar(): void { torcida.comemorar(); },
+    comemorar(forca?: number): void { torcida.comemorar(undefined, forca); },
     placar(home: LadoNaParede, away: LadoNaParede): void {
       const chave = JSON.stringify([home, away]);
       if (chave === escrito) return;

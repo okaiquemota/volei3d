@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { ESTADIO, COLORS, COURT, MATCH, REDE, SUPER } from '../config';
 import { Ball } from '../ball/Ball';
-import { lerBloqueio } from '../match/jogadas';
-import { LigacaoDoRally, Match, type EventosDaPartida } from '../match/Match';
+import { lerBloqueio, reacoesAoPonto } from '../match/jogadas';
+import { LigacaoDoRally, Match, type EventosDaPartida, type Ponto } from '../match/Match';
 import { AIPlayer } from '../players/AI';
 import type { Corpos } from '../players/montarCorpo';
 import type { Athlete } from '../players/Athlete';
@@ -79,10 +79,10 @@ export class Arena {
   /** O placar do quadro passado, so' pra saber que ele andou. Ver `contarOsPontos`. */
   private readonly pontosVistos = { home: 0, away: 0 };
   /**
-   * Quem mais comemora um ponto desta quadra: o publico da praia, que e' do
-   * mundo e nao dela. O `Game` liga uma vez e ninguem mais escreve aqui.
+   * O resto do publico desta quadra: o da praia e' do mundo, e o do ginasio e'
+   * da casca. O `Game` liga uma vez e ninguem mais escreve aqui.
    */
-  aoPontuar: (() => void) | null = null;
+  publicoDeFora: ((forca: number) => void) | null = null;
 
   /** Segundos ate' os bots comecarem a partida seguinte. */
   private descanso = MATCH.descansoEntrePartidas;
@@ -137,7 +137,7 @@ export class Arena {
     this.ball.aoTocar = (por) => {
       const quem = por.side === 'home' ? this.home : this.away;
       quem.contarOToque();
-      this.match.registrarToque(por.side, quem.hitter.ultimaAcao);
+      this.match.registrarToque(por.side, quem.hitter.ultimaAcao, quem.hitter.ultimaQualidade);
     };
     this.apresentar();
   }
@@ -490,8 +490,8 @@ export class Arena {
       const g = SUPER.ganho;
       this.home.ganharEnergia(home > vistos.home ? g.ponto : g.pontoPerdido);
       this.away.ganharEnergia(away > vistos.away ? g.ponto : g.pontoPerdido);
-      this.torcida?.comemorar();
-      this.aoPontuar?.();
+      const ponto = this.match.ultimoPonto;
+      if (ponto) this.reagirAoPonto(ponto, this.match.estadoAtual === 'acabou');
     }
     vistos.home = home;
     vistos.away = away;
@@ -500,6 +500,37 @@ export class Arena {
     // O `dt` e' o do JOGO: em camera lenta a arquibancada arrasta junto com o
     // resto do mundo, senao ela denuncia que o tempo la' fora continua normal.
     this.torcida.update(dt);
+  }
+
+  /**
+   * O ponto visto da quadra: os dois corpos reagem, e o publico dela se levanta.
+   *
+   * O visitante do online chama daqui tambem, quando a noticia chega: la' o
+   * `update` nao roda, e ninguem conta os pontos.
+   */
+  reagirAoPonto({ lado, motivo, destaque }: Ponto, acabou: boolean): void {
+    const [quemFez, quemLevou] = lado === 'home' ? [this.home, this.away] : [this.away, this.home];
+    const { fez, levou } = reacoesAoPonto({ destaque, erro: motivo !== 'BOLA NO CHAO', acabou });
+    quemFez.reagir(fez, acabou);
+    quemLevou.reagir(levou);
+    this.animarOPublico(1);
+  }
+
+  /** O publico inteiro desta quadra: 1 e' a festa do ponto, menos que isso e' uma palma. */
+  animarOPublico(forca: number): void {
+    this.torcida?.comemorar(undefined, forca);
+    this.publicoDeFora?.(forca);
+  }
+
+  /** Cada um no seu lugar, de pe' e com a pose assentada: e' como a quadra fica atras do menu. */
+  recompor(): void {
+    for (const a of [this.home, this.away]) {
+      a.aoTerminarOPonto();
+      // De uma vez: atras do menu o mundo nao anda, e a mistura entre os clipes
+      // ficaria parada no meio.
+      a.sincronizarVisual(1);
+    }
+    this.esconderMarcadores();
   }
 
   /**
@@ -530,10 +561,12 @@ export class Arena {
    * ruido, e com dez quadras na tela ruido vira sujeira.
    */
   private atualizarMarcadores(): void {
-    this.marcarQueda(this.ball.presa || this.ball.parada);
+    // Acabou o set: a bola que ainda quica nao e' de ninguem.
+    const acabou = this.match.vencedor !== null;
+    this.marcarQueda(acabou || this.ball.presa || this.ball.parada);
 
     const humano = this.humano;
-    const vale = humano !== null
+    const vale = !acabou && humano !== null
       && (humano.sacando || this.court.ladoDe(this.ball.posicao) === humano.side);
 
     if (vale && humano) this.markers.mostrarMira(humano.pontoDeMira, humano.forcaDoAtaque);

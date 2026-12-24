@@ -12,9 +12,10 @@ import {
   type Carreira, type Desfecho, type Etapa, type Torneio,
 } from '../match/Circuito';
 import type { Personagem } from '../match/personagens';
-import { chip, el, icone } from './dom';
+import { chip, el, elemento, icone } from './dom';
 import { EVENTO_DE_PASSO, Navegacao, type Passo } from './navegacao';
 import { desenharCarreira, desenharChave, desenharEtapas } from './TelaCircuito';
+import { TelaDoFim, type ResultadoDoFim } from './TelaDoFim';
 import { TelaElenco } from './TelaElenco';
 import { TelaJogador } from './TelaJogador';
 import { desenharRetrato } from './retratos';
@@ -189,12 +190,6 @@ const OPCOES: readonly Opcao[] = [
   },
 ];
 
-function elemento<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`elemento #${id} nao encontrado`);
-  return el as T;
-}
-
 /**
  * Menu, sub-telas, pausa, fim de jogo e as opcoes.
  *
@@ -211,10 +206,7 @@ export class Screens {
   private menu = elemento('menu');
   private pausa = elemento('pause');
   private fim = elemento('gameover');
-  private tituloDoFim = elemento('go-titulo');
-  private rotuloDoFim = elemento('go-rotulo');
-  private placarDoFim = elemento('go-placar');
-  private extraDoFim = elemento('go-extra');
+  private telaDoFim = new TelaDoFim();
   private botaoDeNovo = elemento('btn-denovo');
   private botaoDoCircuito = elemento('btn-go-circuito');
   private botaoDoMenu = elemento('btn-fim-menu');
@@ -730,8 +722,9 @@ export class Screens {
     const aberta = this.telaAberta();
     document.body.classList.toggle('tela-aberta', aberta !== null);
     // No criador o veu sai: o boneco e' o assunto da tela, e o escuro por cima
-    // dele escondia justamente a cor que se esta' escolhendo.
-    document.body.classList.toggle('veu-livre', aberta === this.jogador);
+    // dele escondia justamente a cor que se esta' escolhendo. No fim tambem: a
+    // metade da direita e' de quem jogou, e o painel ja' e' opaco.
+    document.body.classList.toggle('veu-livre', aberta === this.jogador || aberta === this.fim);
     if (this.abertaAntes && this.abertaAntes !== aberta) this.nav.aoFechar(this.abertaAntes);
     this.abertaAntes = aberta;
 
@@ -792,42 +785,16 @@ export class Screens {
     elemento('btn-sair').textContent = noCircuito ? 'DESISTIR (CONTA COMO DERROTA)' : 'SAIR PRO MENU';
   }
 
-  /** O placar grande do fim: VOCE x ELE, o vencedor aceso. */
-  private desenharPlacarDoFim(voce: number, ele: number, adversario: string): void {
-    const venci = voce > ele;
-    this.placarDoFim.replaceChildren(
-      el('span', 'fim-nome home', 'VOCE'),
-      el('span', `fim-num ${venci ? '' : 'perdeu'}`, String(voce)),
-      el('span', 'fim-traco'),
-      el('span', `fim-num ${venci ? 'perdeu' : ''}`, String(ele)),
-      el('span', 'fim-nome away', adversario),
-    );
-  }
-
-  private abrirFim(tipo: 'vitoria' | 'derrota' | 'campeao'): void {
-    this.fim.classList.toggle('derrota', tipo === 'derrota');
-    this.fim.classList.toggle('campeao', tipo === 'campeao');
-    this.fim.querySelector('.confete')?.remove();
-    if (tipo === 'campeao') this.fim.prepend(confete());
-    this.fim.classList.remove('hidden');
-    this.sincronizarVeu(700);
-  }
-
-  /** O fim de um amistoso. O placar vem do SEU lado: voce pode jogar fora de casa. */
-  mostrarFim(vencedorEhVoce: boolean, voce: number, ele: number, adversario = 'CPU', rotulo = 'AMISTOSO', podeRepetir = true): void {
-    this.rotuloDoFim.textContent = `${rotulo} CONTRA ${adversario}`;
-    this.tituloDoFim.textContent = vencedorEhVoce ? 'VITORIA' : 'DERROTA';
-    this.desenharPlacarDoFim(voce, ele, adversario);
-    this.extraDoFim.classList.add('hidden');
-    // No online, so' quem criou a sala recomeca: a partida mora no computador dele.
-    this.botaoDeNovo.classList.toggle('hidden', !podeRepetir);
-    if (!podeRepetir) {
-      this.extraDoFim.replaceChildren(el('span', 'fim-aviso', 'Quem criou a sala pode comecar outra partida. Fique aqui pra jogar de novo.'));
-      this.extraDoFim.classList.remove('hidden');
-    }
+  /** O fim de um amistoso, ou de uma partida online. */
+  mostrarFim(r: ResultadoDoFim): void {
+    const extras = r.podeRepetir ? [] : [
+      el('span', 'fim-aviso', 'Quem criou a sala pode comecar outra partida. Fique aqui pra jogar de novo.'),
+    ];
+    this.telaDoFim.mostrar(r, r.venceu ? 'vitoria' : 'derrota', r.rotulo, r.venceu ? 'VITORIA' : 'DERROTA', extras);
+    this.botaoDeNovo.classList.toggle('hidden', !r.podeRepetir);
     this.botaoDoMenu.classList.remove('hidden');
     this.botaoDoCircuito.classList.add('hidden');
-    this.abrirFim(vencedorEhVoce ? 'vitoria' : 'derrota');
+    this.sincronizarVeu(700);
   }
 
   /**
@@ -838,31 +805,19 @@ export class Screens {
    * custa nada nao e' torneio. Nem MENU: o unico caminho e' seguir — pra
    * proxima rodada, ou pra fora dela.
    */
-  mostrarFimDoCircuito(
-    adversario: string,
-    voce: number,
-    ele: number,
-    desfecho: Desfecho,
-    etapa: Etapa,
-  ): void {
+  mostrarFimDoCircuito(r: ResultadoDoFim, desfecho: Desfecho, etapa: Etapa): void {
     const titulos = { avancou: 'VITORIA', eliminado: 'ELIMINADO', campeao: 'CAMPEAO!' } as const;
-    this.rotuloDoFim.textContent = `CIRCUITO · ${DEFINICAO[etapa].nome}`;
-    this.tituloDoFim.textContent = titulos[desfecho.tipo];
-    this.desenharPlacarDoFim(voce, ele, adversario);
-
-    const chips: HTMLElement[] = [];
-    if (desfecho.pontosGanhos > 0) chips.push(chip(`+${desfecho.pontosGanhos} PONTOS DE RANKING`, 'ouro', 'estrela'));
-    if (desfecho.tipo === 'campeao') chips.push(chip(`CAMPEAO DO ${DEFINICAO[etapa].nome}`, '', 'trofeu'));
-    if (desfecho.liberou) chips.push(chip(`${DEFINICAO[desfecho.liberou].nome} LIBERADO`, '', 'play'));
-    chips.forEach((c, i) => c.style.setProperty('--i', String(i)));
-    this.extraDoFim.replaceChildren(...chips);
-    this.extraDoFim.classList.toggle('hidden', chips.length === 0);
+    const extras: HTMLElement[] = [];
+    if (desfecho.pontosGanhos > 0) extras.push(chip(`+${desfecho.pontosGanhos} PONTOS DE RANKING`, 'ouro', 'estrela'));
+    if (desfecho.liberou) extras.push(chip(`${DEFINICAO[desfecho.liberou].nome} LIBERADO`, '', 'play'));
+    const tom = desfecho.tipo === 'eliminado' ? 'derrota' : desfecho.tipo === 'campeao' ? 'campeao' : 'vitoria';
+    this.telaDoFim.mostrar(r, tom, `CIRCUITO ${DEFINICAO[etapa].nome}`, titulos[desfecho.tipo], extras);
 
     this.botaoDoCircuito.textContent = desfecho.tipo === 'avancou' ? 'PROXIMA RODADA' : 'VOLTAR AO CIRCUITO';
     this.botaoDeNovo.classList.add('hidden');
     this.botaoDoMenu.classList.add('hidden');
     this.botaoDoCircuito.classList.remove('hidden');
-    this.abrirFim(desfecho.tipo === 'eliminado' ? 'derrota' : desfecho.tipo === 'campeao' ? 'campeao' : 'vitoria');
+    this.sincronizarVeu(700);
   }
 
   mostrarCircuito(visivel: boolean, carreira?: Carreira, torneio?: Torneio | null): void {
@@ -924,31 +879,7 @@ export class Screens {
   }
 
   esconderFim(): void {
-    this.fim.classList.add('hidden');
-    this.fim.querySelector('.confete')?.remove();
+    this.telaDoFim.esconder();
     this.sincronizarVeu();
   }
-}
-
-/**
- * O confete do campeao: tirinhas nas cores do festival, caindo em loop.
- *
- * Atraso NEGATIVO em cada uma: a tela abre com o ar ja' cheio, e nao com todas
- * nascendo juntas no alto como uma cortina.
- */
-function confete(): HTMLElement {
-  const cores = ['#ff2e88', '#ff9e1f', '#ffcf3f', '#29e7ff', '#ffffff', '#8a5cff'];
-  const caixa = el('div', 'confete');
-  for (let i = 0; i < 44; i++) {
-    const t = el('i');
-    const d = 2.6 + Math.random() * 2.2;
-    t.style.left = `${Math.random() * 100}%`;
-    t.style.setProperty('--c', cores[i % cores.length]!);
-    t.style.setProperty('--d', `${d.toFixed(2)}s`);
-    t.style.setProperty('--atraso', `${(-Math.random() * d).toFixed(2)}s`);
-    t.style.setProperty('--x', `${((Math.random() - 0.5) * 24).toFixed(1)}vw`);
-    t.style.setProperty('--r', `${Math.round(360 + Math.random() * 720)}deg`);
-    caixa.append(t);
-  }
-  return caixa;
 }

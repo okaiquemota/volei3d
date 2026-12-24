@@ -35,7 +35,7 @@ export interface OrlaConstruida {
   /** Pinta a hora do dia no mar, e acende o varal e os refletores. */
   aplicar(ambiente: Ambiente): void;
   /** O publico de uma quadra (indice em `PRAIA`) comemora um ponto. */
-  comemorar(quadra: number): void;
+  comemorar(quadra: number, forca?: number): void;
   /** O que quem passeia pela areia tem que contornar. */
   readonly obstaculos: readonly Retangulo[];
 }

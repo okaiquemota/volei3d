@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI, BALL, COURT, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
+import { AI, BALL, COURT, FESTA, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
 import { aberturaDoAnel, tempoAteOAlcance } from '../core/contato';
 import { clamp, clamp01 } from '../core/math';
 import { energiaDoToque, type Bloqueio } from '../match/jogadas';
@@ -9,7 +9,7 @@ import { BOLA_NA_MAO, construirAtleta, type AtletaVisual } from './buildAthlete'
 import { Corpos } from './montarCorpo';
 import { VISUAL_PADRAO, chaveDoVisual, type Visual } from './corpos';
 import { Animador, estadoDoMotor } from './Animador';
-import type { EstadoDoCorpo } from './animacoes';
+import type { EstadoDoCorpo, Humor } from './animacoes';
 import { Hitter, type Acao } from './Hitter';
 import { duracaoDoToque } from './poses';
 import { Motor } from './Motor';
@@ -26,7 +26,7 @@ const _ALTO_DA_VIAGEM = new THREE.Vector3(VIAGEM.lado, VIAGEM.acima, VIAGEM.fren
 const MEIA_MAO = 0.02;
 const _estado: EstadoDoCorpo = {
   noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false,
-  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0,
+  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, humor: null,
 };
 
 /** O que o atleta precisa saber sobre o rally, sem conhecer o Match inteiro. */
@@ -36,6 +36,8 @@ export interface EstadoDoRally {
   readonly maxToques: number;
   /** A bola esta' em jogo? (nao e' intervalo nem fim de partida) */
   readonly rallyVivo: boolean;
+  /** O proximo ponto pode acabar com o set, pra qualquer um dos lados? */
+  readonly valeOSet: boolean;
 }
 
 /**
@@ -98,6 +100,11 @@ export abstract class Athlete implements Tocador {
   private tempoDoGesto = 0;
   private toquesVistos = 0;
 
+  /** Comemorando ou lamentando o ultimo ponto. Dura ate' a partida recomecar. */
+  protected humor: Humor | null = null;
+  /** Segundos ate' o proximo pulo de alegria, ou null pra quem nao pula. */
+  private ateOPulo: number | null = null;
+
   constructor(
     /**
      * Mutavel por um motivo so': o CIRCUITO da' nome ao adversario. Os avisos
@@ -137,6 +144,7 @@ export abstract class Athlete implements Tocador {
 
   /** Chamado pelo Match quando este atleta vai sacar. */
   prepararSaque(): void {
+    this.reagir(null);
     this.sacando = true;
     this.hitter.zerarEspera();
     this.motor.colocarEm(
@@ -153,6 +161,28 @@ export abstract class Athlete implements Tocador {
 
   aoComecarAPartida(): void {
     this.energia = 0;
+    this.reagir(null);
+  }
+
+  /**
+   * O que o corpo mostra do ultimo ponto. Null: volta ao normal.
+   *
+   * E' so' desenho, e por isso nao tira o controle de ninguem: quem sai andando
+   * no intervalo anda, e a comemoracao aparece quando ele para. `pulando` e' de
+   * quem ganhou o SET (`festejar`).
+   */
+  reagir(humor: Humor | null, pulando = false): void {
+    this.humor = humor;
+    this.ateOPulo = pulando ? FESTA.primeiroPulo : null;
+  }
+
+  /** Os pulos de alegria. Quem chama e' quem nao esta' mandando no corpo: a CPU, e o jogador na festa. */
+  festejar(dt: number): void {
+    if (this.ateOPulo === null) return;
+    this.ateOPulo -= dt;
+    if (this.ateOPulo > 0 || !this.motor.noChao) return;
+    this.motor.pular();
+    this.ateOPulo = FESTA.entrePulos;
   }
 
   ganharEnergia(quanto: number): void {
@@ -187,6 +217,7 @@ export abstract class Athlete implements Tocador {
 
   /** Chamado quando o ponto termina: hora de voltar pra base. */
   aoTerminarOPonto(): void {
+    this.reagir(null);
     this.sacando = false;
     this.hitter.zerarEspera();
     this.voltarParaOSpawn();
@@ -259,7 +290,7 @@ export abstract class Athlete implements Tocador {
   }
 
   /** Leva a posicao do motor pro objeto da cena. Chamar no fim do update. */
-  protected sincronizarVisual(dt = 0): void {
+  sincronizarVisual(dt = 0): void {
     this.visual.root.position.copy(this.motor.posicao);
     if (dt > 0) {
       this.motor.aplicarRotacao(this.visual.root, dt);
@@ -284,11 +315,20 @@ export abstract class Athlete implements Tocador {
     estado.gesto = this.gesto;
     estado.marcaDoGesto = this.toquesVistos;
     estado.segurandoBola = this.sacando;
+    estado.humor = this.humor;
 
     this.olhar?.antesDoClipe();
     this.animador.update(estado, dt);
+    this.olhar?.depoisDoClipe(this.paraOndeOlha(), dt);
+  }
+
+  /** O ponto que a cabeca segue. Null e' "pra frente". */
+  private paraOndeOlha(): THREE.Vector3 | null {
     // Quem vai sacar olha pra frente, e nao pra bola na propria mao.
-    this.olhar?.depoisDoClipe(this.sacando ? null : this.ball.posicao, dt);
+    if (this.sacando) return null;
+    // Quem levou o ponto olha a areia na frente do pe'; quem fez, levanta o rosto.
+    if (this.humor === 'lamenta') return _ponto.copy(this.motor.posicao).addScaledVector(this.motor.frente, 0.7);
+    return this.humor ? null : this.ball.posicao;
   }
 
   /**

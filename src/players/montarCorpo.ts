@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CATALOGO, FAMILIAS, PECAS, parteDe, type Familia, type Peca, type Visual } from './corpos';
 import { medirPassos } from './Animador';
-import { montarClipes, RECEITAS } from './poses';
+import { fecharPunhos, montarClipes, RECEITAS } from './poses';
 import { porPocaDeLuz } from '../world/luzDaHora';
 
 /**
@@ -208,7 +208,7 @@ export class Corpos {
       // As receitas foram afinadas no homem; a mulher e' posada com ele de
       // referencia (ver `apontar`, em poses.ts). O homem vem primeiro em FAMILIAS.
       const referencia = familia === 'masculino' ? undefined : prontas.masculino?.esqueleto;
-      const animacoes = [...base.animations, ...montarClipes(esqueleto, RECEITAS, referencia)];
+      const animacoes = [...base.animations, ...fecharPunhos(montarClipes(esqueleto, RECEITAS, referencia), base.animations)];
       medirPassos(esqueleto, animacoes);
       prontas[familia] = {
         esqueleto, animacoes, partes, repouso, prontas: new Map(), ossos: [], inversas: [], conferida: [],

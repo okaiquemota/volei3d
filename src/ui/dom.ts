@@ -14,6 +14,26 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
+/** Pega um elemento por id, ou explode. Erro cedo e claro vale mais que null. */
+export function elemento<T extends Element = HTMLElement>(id: string): T {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`elemento #${id} nao encontrado`);
+  return e as unknown as T;
+}
+
+/**
+ * Religa uma animacao de CSS que ja' tocou.
+ *
+ * Tirar e por a classe no mesmo quadro nao faz nada: o navegador junta as duas
+ * mudancas e nada recomeca. Ler `offsetWidth` no meio forca ele a aplicar a
+ * primeira, e a segunda vira uma animacao nova.
+ */
+export function reanimar(e: HTMLElement, classe: string): void {
+  e.classList.remove(classe);
+  void e.offsetWidth;
+  e.classList.add(classe);
+}
+
 /** Cor de numero (0xRRGGBB) pra CSS. */
 export function corCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;

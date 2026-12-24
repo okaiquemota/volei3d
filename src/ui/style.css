@@ -1,5 +1,6 @@
 /*
- * O 2D do jogo: tokens, componentes e telas. O HUD mora em `hud.css`.
+ * O 2D do jogo: tokens, componentes e telas. O HUD mora em `hud.css`, e
+ * a tela do resultado em `fim.css`.
  *
  * O idioma e' o de jogo de verdade — Forza Horizon mais que planilha: titulo
  * condensado em italico, blocos grandes, a praia viva atras do menu, e o
@@ -8,6 +9,7 @@
  */
 @import './fontes.css';
 @import './hud.css';
+@import './fim.css';
 
 :root {
   /* ---- tinta ---- */
@@ -1104,74 +1106,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .item-menu.perigo:hover, .item-menu.perigo:focus { box-shadow: inset 0.35rem 0 var(--away); }
 
 /* =========================================================================
-   FIM DE JOGO
-   ========================================================================= */
-
-.tela-fim {
-  /* `safe`: centra enquanto cabe e encosta no topo quando nao cabe. Centro puro
-     num container que rola transborda pros DOIS lados, e o topo — a faixa com
-     o resultado — ficaria inalcancavel numa janela baixa. */
-  align-content: safe center;
-  justify-items: center;
-  gap: 3.4vh;
-  padding: 5vh 0;
-  overflow-x: hidden;
-  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(5, 6, 14, 0.35), rgba(5, 6, 14, 0.9));
-}
-
-/* A faixa do resultado, atravessando a tela inteira e torta. */
-.fim-faixa {
-  width: 100%;
-  padding: 2.2vh 0 2.6vh;
-  text-align: center;
-  background: var(--sol);
-  transform: skewY(-3deg);
-  box-shadow: 0 1.5em 3em rgba(0, 0, 0, 0.45);
-  animation: faixa 0.7s var(--entrada) backwards;
-}
-@keyframes faixa { from { transform: skewY(-3deg) scaleX(0); } }
-.fim-rotulo { margin: 0; font: 800 italic 1.15rem/1 var(--titulo); letter-spacing: 0.4em; color: rgba(255, 255, 255, 0.9); }
-.fim-titulo {
-  margin: 0.2em 0 0;
-  font: 900 italic clamp(4.2rem, 11vw, 10.5rem)/0.85 var(--titulo);
-  letter-spacing: 0.01em;
-  text-shadow: 0 0.06em 0.25em rgba(0, 0, 0, 0.3);
-  animation: sobe 0.6s var(--entrada) 0.25s backwards;
-}
-.tela-fim.derrota .fim-faixa { background: linear-gradient(90deg, #2a0a14, #b8222f 50%, #2a0a14); }
-.tela-fim.campeao .fim-faixa { background: linear-gradient(90deg, #a8740a, #ffd24a 45%, #fff1b0 50%, #ffd24a 55%, #a8740a); color: #2a1a02; }
-.tela-fim.campeao .fim-rotulo { color: rgba(42, 26, 2, 0.8); }
-
-.fim-placar { display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; gap: 1.4rem; width: min(90vw, 50rem); animation: aparece 0.5s ease-out 0.45s backwards; }
-.fim-nome { font: 900 italic 1.8rem/1 var(--titulo); letter-spacing: 0.03em; }
-.fim-nome.home { text-align: right; color: #8fb8ff; }
-.fim-nome.away { color: #ff9d94; }
-.fim-num { font: 900 italic 5rem/0.9 var(--titulo); font-variant-numeric: tabular-nums; }
-.fim-num.perdeu { color: var(--tinta-3); }
-.fim-traco { width: 1.4rem; height: 0.35rem; background: var(--tinta-3); transform: skewX(-24deg); }
-
-.fim-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
-.fim-extra .chip { font-size: 1.15rem; animation: sobe 0.45s var(--entrada) backwards; animation-delay: calc(var(--i, 0) * 120ms + 600ms); }
-.fim-extra .chip b { font-weight: 900; }
-.fim-extra .fim-aviso { max-width: 32rem; text-align: center; font-size: 1rem; opacity: 0.85; animation: sobe 0.45s var(--entrada) backwards; animation-delay: 600ms; }
-
-.fim-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; animation: aparece 0.5s ease-out 0.7s backwards; }
-
-/* O confete do campeao: quarenta tirinhas, CSS puro, so' nessa tela. */
-.confete { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.confete i {
-  position: absolute;
-  top: -4vh;
-  width: 0.55rem;
-  height: 1.1rem;
-  background: var(--c);
-  animation: cai var(--d) linear var(--atraso) infinite;
-}
-@keyframes cai {
-  to { transform: translate3d(var(--x), 110vh, 0) rotate(var(--r)); }
-}
-
-/* =========================================================================
    TELAS PEQUENAS
    ========================================================================= */
 
@@ -1199,9 +1133,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   .par::after, .rodada + .rodada .vaga::before { display: none; }
   .tela-pausa { grid-template-columns: 1fr; }
   .ficha-notas { grid-template-columns: 1fr; }
-  .fim-placar { grid-template-columns: 1fr auto auto auto 1fr; gap: 0.6rem; }
-  .fim-num { font-size: 3.2rem; }
-  .fim-nome { font-size: 1.2rem; }
 }
 
 /*
@@ -1210,7 +1141,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
  * ficam, perdendo so' a tecla desenhada.
  */
 body.toque span.prompt { display: none; }
-body.toque .prompt kbd { display: none; }
+body.toque .prompt kbd, body.toque .botao kbd { display: none; }
 
 /* ------- AJUSTES: as teclas ------- */
 .teclas-ajuste { margin-top: 1.6rem; display: grid; gap: 0.7rem; }

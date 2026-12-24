@@ -61,6 +61,19 @@ test('o nome do lance viaja com o ponto, e nome inventado nao entra', () => {
   assert.ok(inventado === null || (inventado.tipo === 'ponto' && inventado.destaque === null));
 });
 
+test('o fim traz os numeros dos dois, e a virada do ponto chega conferida', () => {
+  const n = [15, 2, 9, 1, 24.6, 60, 41, 5];
+  const fim = (numeros: unknown) => lerMensagem(JSON.stringify({ tipo: 'fim', vencedor: 'home', placar: [15, 9], numeros }));
+  assert.deepEqual(fim([n, n]), { tipo: 'fim', vencedor: 'home', placar: [15, 9], numeros: [n, n] });
+  for (const torto of [undefined, [n], [n, n.slice(1)], [n, [...n.slice(1), 'x']]]) assert.equal(fim(torto), null);
+
+  const ponto = (virada: unknown) => lerMensagem(JSON.stringify({ tipo: 'ponto', lado: 'home', motivo: 'BOLA FORA', destaque: null, virada }));
+  const certo = ponto('EMPATOU');
+  assert.ok(certo && certo.tipo === 'ponto' && certo.virada === 'EMPATOU');
+  const torto = ponto('<b>oi</b>');
+  assert.ok(torto && torto.tipo === 'ponto' && torto.virada === null, 'o ponto vale; o texto inventado, nao');
+});
+
 test('comando de fora nao corre mais rapido que o jogo deixa', () => {
   const m = lerMensagem(JSON.stringify({ tipo: 'comando', comando: comando({ d: [3, 4], k: 9 }) }));
   assert.ok(m && m.tipo === 'comando');

@@ -29,8 +29,8 @@ export interface EventoConstruido {
   atualizar(dt: number): void;
   /** `refletores`: 0 apagado, 1 noite fechada. */
   acender(refletores: number): void;
-  /** A torcida daquela quadra (indice em `PRAIA`) comemora. */
-  comemorar(quadra: number): void;
+  /** A torcida daquela quadra (indice em `PRAIA`) comemora. Ver `buildTorcida`. */
+  comemorar(quadra: number, forca?: number): void;
   dispose(): void;
 }
 
@@ -179,8 +179,8 @@ export function construirEvento(): EventoConstruido {
     acender(refletores: number): void {
       paineis.acender(0.16 + 0.24 * refletores);
     },
-    comemorar(quadra: number): void {
-      torcida.comemorar(quadra);
+    comemorar(quadra: number, forca?: number): void {
+      torcida.comemorar(quadra, forca);
     },
     dispose(): void {
       paineis.dispose();

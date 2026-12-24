@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 import { ATHLETE, BALL, BLOQUEIO, COURT, LARGADA, SUPER, VIAGEM } from '../src/config';
 import {
-  DESTAQUES, RALLY_LONGO, destaqueDoPonto, energiaDoToque, lerBloqueio, voltaDoBloqueio,
+  DESTAQUES, RALLY_LONGO, destaqueDoPonto, energiaDoToque, golpeQueMatou, lerBloqueio, reacoesAoPonto, voltaDoBloqueio,
 } from '../src/match/jogadas';
 import { Hitter, type Acao } from '../src/players/Hitter';
 import { Motor } from '../src/players/Motor';
@@ -298,6 +298,76 @@ test('o ponto leva o nome do golpe que matou, e so se ele matou', () => {
   assert.equal(p('cortada', 0, RALLY_LONGO), 'QUE RALLY!');
   assert.equal(p('bloqueio', 0, RALLY_LONGO), 'BLOQUEIO!', 'o golpe raro ganha do rally');
   for (const nome of ['ACE!', 'BLOQUEIO!', 'SUPER CORTADA!', 'LARGADA!', 'QUE RALLY!', 'CORTADA!'] as const) assert.ok(DESTAQUES.includes(nome));
+});
+
+test('quem reage a que: mao na cabeca so com motivo, bracos abertos so no ponto grande', () => {
+  const r = (destaque: string | null, erro = false, acabou = false) =>
+    reacoesAoPonto({ destaque: destaque as never, erro, acabou });
+  assert.deepEqual(r(null), { fez: 'vibra', levou: null });
+  assert.deepEqual(r('CORTADA!'), { fez: 'vibra', levou: null });
+  assert.deepEqual(r(null, true), { fez: 'vibra', levou: 'lamenta' }, 'errou sozinho');
+  assert.deepEqual(r('ACE!'), { fez: 'comemora', levou: 'lamenta' });
+  assert.deepEqual(r(null, false, true), { fez: 'comemora', levou: 'lamenta' }, 'o ultimo ponto e sempre grande');
+  assert.equal(golpeQueMatou({ acao: 'cortada', respostas: 1 }), 'cortada');
+  assert.equal(golpeQueMatou({ acao: 'cortada', respostas: 2 }), null);
+});
+
+/** Leva a partida ate' `placar` e poe a bola pra morrer no campo do away. */
+function ultimaBola(arena: Arena, home: number, away: number): void {
+  arena.match.comecar();
+  Object.assign(arena.match, { homeScore: home, awayScore: away });
+  arena.match.registrarToque('home', 'saque');
+  arena.home.aoComecarORally();
+  arena.away.aoComecarORally();
+  arena.ball.soltar();
+  // Longe da CPU, e rapida: ela nao pode chegar.
+  arena.away.motor.posicao.copy(arena.court.paraMundo(v(3.5, 0, 7), v(0, 0, 0)));
+  arena.ball.teleportar(arena.court.paraMundo(v(-3, 0.6, 2), v(0, 0, 0)));
+  arena.ball.velocidade.set(0, -9, 0);
+  for (let i = 0; i < 12; i++) arena.update(QUADRO);
+}
+const humorDe = (a: Arena['home']): unknown => (a as unknown as { humor: unknown }).humor;
+
+test('no ultimo ponto um comemora e o outro lamenta, parados; na partida seguinte ninguem lembra', () => {
+  const arena = new Arena('teste', v(26, 0, 0), Math.PI / 2);
+  ultimaBola(arena, 14, 9);
+  assert.equal(arena.match.estadoAtual, 'acabou');
+  assert.deepEqual([humorDe(arena.home), humorDe(arena.away)], ['comemora', 'lamenta']);
+  assert.equal(arena.match.ultimoPonto?.virada, 'FIM DE JOGO');
+
+  const parou = arena.away.motor.posicao.clone();
+  let pulou = false;
+  for (let i = 0; i < 90; i++) {
+    arena.update(QUADRO);
+    pulou ||= !arena.home.motor.noChao;
+  }
+  assert.ok(pulou, 'quem ganha o set pula');
+  assert.ok(arena.away.motor.posicao.distanceTo(parou) < 1.5, 'quem perde nao sai correndo atras da bola morta');
+
+  arena.match.comecar();
+  assert.deepEqual([humorDe(arena.home), humorDe(arena.away)], [null, null]);
+});
+
+test('desistir encerra: o outro vence, ninguem fica com a bola na mao, e nenhum evento toca', () => {
+  const arena = new Arena('teste', v(0, 0, 0), 0);
+  let eventos = 0;
+  arena.match.eventos.partidaAcabou = () => { eventos++; };
+  arena.match.comecar();
+  assert.ok(arena.home.sacando && arena.ball.presa);
+  arena.match.encerrar('away');
+  assert.deepEqual([arena.match.estadoAtual, arena.match.vencedor, eventos], ['acabou', 'away', 0]);
+  assert.ok(!arena.home.sacando && !arena.away.sacando && !arena.ball.presa);
+});
+
+test('recompor devolve cada um ao lugar dele, no chao e sem humor', () => {
+  const arena = new Arena('teste', v(26, 0, 0), Math.PI / 2);
+  ultimaBola(arena, 14, 9);
+  while (arena.home.motor.noChao) arena.update(QUADRO);
+  arena.recompor();
+  for (const a of [arena.home, arena.away]) {
+    assert.ok(a.motor.noChao && a.objeto.position.y < 0.01, `${a.side} pendurado a ${a.objeto.position.y.toFixed(2)} m`);
+    assert.equal(humorDe(a), null);
+  }
 });
 
 test('duas CPUs jogam uma partida inteira com as jogadas todas, e ninguem trava', () => {

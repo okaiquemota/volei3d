@@ -63,6 +63,16 @@ export function bipDoSaque(antes: number | null, agora: number | null): number |
 }
 
 /**
+ * O compasso das palmas do ponto de jogo: quanto falta pra proxima, com a bola na
+ * mao de quem saca ha' `espera` segundos. Comeca arrastado e aperta, que e' como
+ * uma arquibancada empurra quem vai sacar.
+ */
+export function compassoDasPalmas(espera: number): number {
+  const { devagar, depressa, aperta } = SOM.palmas;
+  return devagar + (depressa - devagar) * entre01(espera / aperta);
+}
+
+/**
  * Quantos sons do mesmo tipo podem sair em seguida. Ver `SOM.intervaloMinimo`.
  *
  * O relogio entra por parametro (segundos), e nao `performance.now()` direto,

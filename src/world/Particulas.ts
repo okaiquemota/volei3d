@@ -114,7 +114,9 @@ export class Particulas {
           vec2 q = mat2(c, s, -s, c) * p * lugar.w;
           float deitado = step(4.5, jeito.x);
           vec4 centro = viewMatrix * vec4(lugar.xyz + vec3(q.x, 0.0, q.y) * deitado, 1.0);
-          centro.xy += q * (1.0 - deitado);
+          // Papel que passa rente a' lente vira um retangulo do tamanho da tela.
+          float perto = smoothstep(0.7, 2.2, -centro.z);
+          centro.xy += q * (1.0 - deitado) * mix(1.0, perto, papel);
           gl_Position = projectionMatrix * centro;
           vec3 luz = luzEmVolta + luzDireta * claroDaPoca(lugar.xz);
           luz *= mix(1.0, 0.65 + 0.5 * abs(jeito.w), papel);

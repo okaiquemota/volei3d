@@ -1,4 +1,5 @@
 import { ATAQUE } from '../config';
+import { TAMANHO_DOS_NUMEROS, lerVirada } from '../match/estatisticas';
 import { DESTAQUES } from '../match/jogadas';
 
 /**
@@ -165,8 +166,9 @@ export type Mensagem =
   | { tipo: 'ola'; versao: number; visual: unknown; cenario?: string }
   | { tipo: 'foto'; foto: Foto }
   | { tipo: 'comando'; comando: Comando }
-  | { tipo: 'ponto'; lado: LadoNoFio; motivo: string; destaque: string | null }
-  | { tipo: 'fim'; vencedor: LadoNoFio; placar: [number, number] }
+  | { tipo: 'ponto'; lado: LadoNoFio; motivo: string; destaque: string | null; virada: string | null }
+  /** `numeros`: os da partida, casa e fora (`numerosParaFio`). Quem conta e' o anfitriao. */
+  | { tipo: 'fim'; vencedor: LadoNoFio; placar: [number, number]; numeros: [number[], number[]] }
   | { tipo: 'recomecar' }
   // Do servidor:
   | { tipo: 'chegou' }
@@ -229,10 +231,15 @@ export function lerMensagem(texto: string): Mensagem | null {
     case 'ponto': {
       if (!lado(o.lado) || typeof o.motivo !== 'string') return null;
       const destaque = (DESTAQUES as readonly unknown[]).includes(o.destaque) ? o.destaque as string : null;
-      return { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40), destaque };
+      return { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40), destaque, virada: lerVirada(o.virada) };
     }
-    // O placar vai junto: a ultima foto pode ter saido antes do ponto final.
-    case 'fim': return lado(o.vencedor) && vetor(o.placar, 2) ? { tipo: 'fim', vencedor: o.vencedor, placar: [o.placar[0]!, o.placar[1]!] } : null;
+    case 'fim': {
+      // O placar vai junto: a ultima foto pode ter saido antes do ponto final.
+      if (!lado(o.vencedor) || !vetor(o.placar, 2) || !Array.isArray(o.numeros)) return null;
+      const [casa, fora] = o.numeros as unknown[];
+      if (!vetor(casa, TAMANHO_DOS_NUMEROS) || !vetor(fora, TAMANHO_DOS_NUMEROS)) return null;
+      return { tipo: 'fim', vencedor: o.vencedor, placar: [o.placar[0]!, o.placar[1]!], numeros: [casa, fora] };
+    }
     case 'recomecar': case 'chegou': case 'saiu': case 'cheia': case 'semSala': return { tipo: o.tipo };
     default: return null;
   }
