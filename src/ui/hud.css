@@ -417,6 +417,11 @@ body.tela-aberta #hud { opacity: 0; }
 }
 @keyframes so-aparece { 0% { opacity: 0; } 1%, 99% { opacity: 1; } 100% { opacity: 0; } }
 
+/* Celular deitado: no tamanho cheio a faixa cobria 40% da altura, e quem reage nela. */
+@media (max-height: 480px) {
+  #announcement { bottom: 3%; font-size: 0.74em; }
+}
+
 /* ------- o que fazer agora ------- */
 
 .bilhete, #dica-aprendiz {
@@ -674,7 +679,30 @@ body.toque .bilhete {
   text-align: center;
   font-size: 1.2em;
 }
-body.toque #dica-aprendiz { top: calc(10px + env(safe-area-inset-top)); max-width: min(42vw, 30em); font-size: 1.15em; }
+/* No vao entre o placar e os botoes do alto: centrada na tela ela tapava os numeros. */
+body.toque #dica-aprendiz {
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(20.6em + env(safe-area-inset-left));
+  right: calc(186px + env(safe-area-inset-right));
+  width: fit-content;
+  max-width: 30em;
+  margin-inline: auto;
+  font-size: 1.15em;
+  transform: translateY(-0.5em);
+}
+body.toque #dica-aprendiz.visivel { transform: none; }
+
+/*
+ * O celular EM PE'. O placar toma a largura do alto, entao os botoes de la' descem
+ * pra linha do pe' dele; e o que se le' no rodape' sobe pra cima dos polegares. A
+ * dica vai pra baixo dos dois, no ceu que a tela em pe' tem de sobra.
+ */
+@media (max-aspect-ratio: 1/1) {
+  body.toque .toque-topo { top: calc(9.4em + env(safe-area-inset-top)); }
+  body.toque .bilhete, body.toque #announcement { bottom: calc(232px + env(safe-area-inset-bottom)); }
+  body.toque .bilhete { width: max-content; max-width: 94vw; }
+  body.toque #dica-aprendiz { top: calc(9.4em + 66px + env(safe-area-inset-top)); left: 0; right: 0; max-width: 88vw; }
+}
 
 /*
  * O fim do set (`Game.comecarAFesta`): ninguem joga mais, entao some tudo que ajuda

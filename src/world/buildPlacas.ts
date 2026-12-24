@@ -92,6 +92,20 @@ export interface PaineisConstruidos {
   dispose(): void;
 }
 
+/** Um uniforme so', de todas as placas: a camera tambem e' uma so'. */
+const semAsDePerto = { value: 0 };
+
+/**
+ * Some com o pedaco de placa a menos de tantos metros da camera (0: nenhum).
+ *
+ * A camera de ombro fica logo atras das placas do seu fundo. Numa tela deitada elas
+ * passam por baixo do quadro; numa em pe', que ve' ate' os pes da camera, elas
+ * apareciam de costas, como uma faixa atravessada embaixo dos botoes.
+ */
+export function esconderPlacasPerto(metros: number): void {
+  semAsDePerto.value = metros;
+}
+
 export function construirPaineis(placas: readonly Painel[], bandeiras: readonly Painel[] = []): PaineisConstruidos {
   const partes = [...placas.flatMap(placa), ...bandeiras.flatMap(bandeira)];
   const geo = mergeGeometries(partes)!;
@@ -110,6 +124,10 @@ export function construirPaineis(placas: readonly Painel[], bandeiras: readonly 
   material.onBeforeCompile = (shader) => {
     porPocaDeLuz(shader);
     shader.uniforms.relogioDoVento = relogio;
+    shader.uniforms.semAsDePerto = semAsDePerto;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float semAsDePerto;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (length(vViewPosition) < semAsDePerto) discard;');
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 vento;\nuniform float relogioDoVento;')
       .replace('#include <begin_vertex>', `

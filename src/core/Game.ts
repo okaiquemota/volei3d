@@ -15,11 +15,13 @@ import type { OuvinteDaBola, Tocador } from '../ball/Ball';
 import { NOME_NO_CONTROLE } from './controleDeJogo';
 import { anguloDaFesta, cameraDaFesta, vooDaFesta } from './festa';
 import { Impacto, novoTremor } from './impacto';
+import { campoVertical } from './lente';
 import { clamp01 } from './math';
 import { GravadorDoLance } from './rastro';
 import { RastroDoLance } from '../world/RastroDoLance';
 import { CaudaDaBola } from '../world/CaudaDaBola';
 import { Particulas } from '../world/Particulas';
+import { esconderPlacasPerto } from '../world/buildPlacas';
 import { nomeDaTecla, teclaDa } from './teclas';
 import { Conexao, type Papel } from '../online/Conexao';
 import { EntradaRemota } from '../online/EntradaRemota';
@@ -51,6 +53,8 @@ import {
   carregarMeuVisual, guardarMeuVisual, lerVisual, parecidas, uniformeDeVisitante, type Visual,
 } from '../players/corpos';
 import { Corpos } from '../players/montarCorpo';
+import { poucoMovimento } from '../ui/dom';
+import { deitarATela } from '../ui/telaDeitada';
 import { usarCorposNosRetratos } from '../ui/retratos';
 import { AIPlayer } from '../players/AI';
 import type { Athlete } from '../players/Athlete';
@@ -227,6 +231,9 @@ const proximoQuadro = (): Promise<void> => new Promise((pronto) => requestAnimat
 
 /** Segundos do voo da camera, do menu ate' atras do jogador. */
 const VOO_DO_MENU = 1.3;
+
+/** A camera corta em vez de voar, e a do menu para. */
+const POUCO_MOVIMENTO = poucoMovimento();
 
 /**
  * A camera do menu: um vai e vem lento do lado de terra, olhando pro mar.
@@ -536,6 +543,8 @@ export class Game {
   /** A escala de resolucao escolhida nos ajustes. `null` e' o AUTO. */
   private resolucaoFixa: number | null = 1;
   private readonly resolucaoAutomatica = new ResolucaoAutomatica();
+  /** O AUTO trocou de escala: vale no proximo quadro, logo antes do desenho. */
+  private escalaMudou = false;
 
   constructor(canvas: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
@@ -992,6 +1001,7 @@ export class Game {
   }
 
   private comecarPartida(): void {
+    deitarATela();
     this.sairDaFesta();
     this.screens.mostrarMenu(false);
     this.screens.esconderFim();
@@ -1208,10 +1218,10 @@ export class Game {
       this.soltarPapel(dono, FESTA.papeisDepois);
     }
 
-    const vai = Math.sin((f.t - FESTA.camera) * FESTA.ritmo) * FESTA.balanco;
+    const vai = POUCO_MOVIMENTO ? 0 : Math.sin((f.t - FESTA.camera) * FESTA.ritmo) * FESTA.balanco;
     c.paraMundo(this.enquadrarAFesta(f, f.voo.angulo + vai), this.camera.position);
     this.camera.lookAt(c.paraMundo(_alvoDaFesta, _alvoDaFesta));
-    const e = vooDaFesta(f.t);
+    const e = POUCO_MOVIMENTO ? 1 : vooDaFesta(f.t);
     if (e < 1) {
       _giroDoVoo.copy(this.camera.quaternion);
       this.camera.position.lerpVectors(f.voo.posicao, _destinoDoVoo.copy(this.camera.position), e);
@@ -1327,6 +1337,8 @@ export class Game {
   }
 
   private abrirSala(papel: Papel, codigo: string): void {
+    // Ja' aqui: a partida comeca quando o outro chega, e ai' nao ha' toque nenhum.
+    deitarATela();
     this.fecharOnline();
     const conexao = new Conexao(this.servidorDeSalas, codigo, papel);
     this.online = {
@@ -2225,8 +2237,16 @@ export class Game {
     this.som.fundo(
       this.quadraUnica ? 'publico' : 'praia', this.festa ? FESTA.animo : this.state === 'playing' ? this.animo : 0,
     );
+    this.acertarLente();
     this.posicionarHud();
     this.hud.update(dt);
+    // Trocar o tamanho do canvas APAGA a imagem. Feita depois do desenho, cada
+    // ajuste da resolucao automatica mostrava um quadro preto; aqui, quem apaga
+    // desenha por cima no mesmo quadro.
+    if (this.escalaMudou) {
+      this.escalaMudou = false;
+      this.aplicarEscala();
+    }
     this.render();
     this.input.endFrame();
 
@@ -2236,7 +2256,7 @@ export class Game {
      * trabalho e' a placa de video atrasando — o caso em que menos pixel ajuda.
      */
     if (this.resolucaoFixa === null && this.resolucaoAutomatica.amostrar(cru, (performance.now() - inicio) / 1000)) {
-      this.aplicarEscala();
+      this.escalaMudou = true;
     }
   };
 
@@ -2928,7 +2948,7 @@ export class Game {
    */
   private cameraDoMenu(dt: number): void {
     const c = MENU_CAMERA;
-    this.faseDoMenu += Math.min(dt, 0.1) * c.velocidade;
+    if (!POUCO_MOVIMENTO) this.faseDoMenu += Math.min(dt, 0.1) * c.velocidade;
     const giro = c.meio + Math.sin(this.faseDoMenu) * c.abertura;
     this.arenaEmFoco.court.paraMundo(_centroDoMenu.set(0, 0, 0), _centroDoMenu);
     this.camera.position.set(
@@ -2942,7 +2962,7 @@ export class Game {
     // Voltando do criador: da pose de la' ate' a volta, sem corte seco.
     const v = this.voltaAoMenu;
     if (v) {
-      v.t = Math.min(1, v.t + Math.min(dt, 0.1) / CRIADOR.voo);
+      v.t = POUCO_MOVIMENTO ? 1 : Math.min(1, v.t + Math.min(dt, 0.1) / CRIADOR.voo);
       const e = suave(v.t);
       _destinoDoVoo.copy(this.camera.position);
       _giroDoVoo.copy(this.camera.quaternion);
@@ -2972,7 +2992,7 @@ export class Game {
     const pose = this.poseDoMenu;
     this.poseDoMenu = null;
     if (!pose || this.rig.modoAtual === 'passeio') return;
-    this.voo = { posicao: pose.posicao, giro: pose.giro, t: 0 };
+    this.voo = { posicao: pose.posicao, giro: pose.giro, t: POUCO_MOVIMENTO ? 1 : 0 };
     this.aplicarVoo(0);
   }
 
@@ -3028,6 +3048,24 @@ export class Game {
     c.quaternion.copy(_giroSemTremor);
     c.fov = fov;
     c.updateProjectionMatrix();
+  }
+
+  /**
+   * A lente deste quadro. So' muda numa tela em pe' (`campoVertical`), e so' em
+   * jogo: no menu e na festa o assunto esta' no meio, e vale a de sempre. Nos voos
+   * entre um e outro ela vai junto com a camera.
+   */
+  private acertarLente(): void {
+    const c = this.camera;
+    let jogo = 1;
+    if (this.state === 'menu') jogo = 0;
+    else if (this.festa) jogo = 1 - (POUCO_MOVIMENTO && this.festa.voo ? 1 : vooDaFesta(this.festa.t));
+    else if (this.voo) jogo = suave(this.voo.t);
+    const fov = CAMERA.fov + (campoVertical(c.aspect) - CAMERA.fov) * jogo;
+    if (fov === c.fov) return;
+    c.fov = fov;
+    c.updateProjectionMatrix();
+    esconderPlacasPerto(fov > CAMERA.fov ? CAMERA.placaPerto : 0);
   }
 
   private get escalaDeResolucao(): number {

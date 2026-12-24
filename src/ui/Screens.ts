@@ -12,7 +12,7 @@ import {
   type Carreira, type Desfecho, type Etapa, type Torneio,
 } from '../match/Circuito';
 import type { Personagem } from '../match/personagens';
-import { chip, el, elemento, icone } from './dom';
+import { chip, el, elemento, icone, poucoMovimento } from './dom';
 import { EVENTO_DE_PASSO, Navegacao, type Passo } from './navegacao';
 import { desenharCarreira, desenharChave, desenharEtapas } from './TelaCircuito';
 import { TelaDoFim, type ResultadoDoFim } from './TelaDoFim';
@@ -59,7 +59,7 @@ export interface Ajustes {
 const PADRAO: Ajustes = {
   dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15,
   // Quem pediu menos movimento ao sistema nao tem que pedir de novo aqui.
-  tremor: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'nao' : 'sim',
+  tremor: poucoMovimento() ? 'nao' : 'sim',
   vibracao: 'sim', dicas: 'sim',
 };
 
@@ -101,6 +101,7 @@ interface Opcao {
 
 const NOME_DA_DIFICULDADE: Record<Dificuldade, string> = { facil: 'FACIL', normal: 'NORMAL', dificil: 'DIFICIL' };
 const NOME_DO_CENARIO: Record<Cenario, string> = { areia: 'AREIA', quadra: 'GINASIO', estadio: 'ESTADIO' };
+const ONDE_SE_JOGA: Record<Cenario, string> = { areia: 'na areia', quadra: 'no ginasio', estadio: 'no estadio' };
 
 const OPCOES: readonly Opcao[] = [
   {
@@ -237,7 +238,6 @@ export class Screens {
 
   private perfil = elemento('perfil');
   private descDoAmistoso = elemento('tile-amistoso-desc');
-  private descDosAjustes = elemento('tile-ajustes-desc');
   private statusDoCircuito = elemento('tile-circuito-status');
   private ajudaDasOpcoes = elemento('opcoes-ajuda');
   private linhasDasOpcoes = new Map<keyof Ajustes, () => void>();
@@ -636,11 +636,9 @@ export class Screens {
    * aparece: a carreira mudou no torneio, os ajustes mudaram na sub-tela.
    */
   private atualizarMenu(): void {
-    const { dificuldade, cenario, resolucao, pontos } = this.ajustes;
+    const { dificuldade, cenario, pontos } = this.ajustes;
     this.descDoAmistoso.textContent =
-      `Contra a CPU · ${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]} · ATE ${pontos}`;
-    this.descDosAjustes.textContent =
-      `${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]} · ${rotuloDaResolucao(resolucao)}`;
+      `Contra a CPU ${NOME_DA_DIFICULDADE[dificuldade].toLowerCase()}, ${ONDE_SE_JOGA[cenario]}, ate ${pontos}.`;
     this.retratoDoBloco.replaceChildren(desenharRetrato(this.meuVisual(), 'carta'));
 
     const p = this.progresso?.();

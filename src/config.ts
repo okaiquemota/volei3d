@@ -1035,6 +1035,14 @@ export const CAMERA = {
    * as duas mudancas sao a mesma decisao.
    */
   fov: 45,
+  /**
+   * Daqui pra baixo (largura / altura) a lente abre, pra a quadra nao sair pelos
+   * lados (`core/lente.ts`). Em 4:3 as quinas de perto da quadra encostam na borda
+   * na camera de ombro: e' o mais estreito que a lente de 45 aguenta.
+   */
+  aspectoMinimo: 4 / 3,
+  /** Numa tela em pe', a placa mais perto que isto (m) some: ver `esconderPlacasPerto`. */
+  placaPerto: 4.6,
   near: 0.1,
   far: 400,
   /**

@@ -34,6 +34,16 @@ export function reanimar(e: HTMLElement, classe: string): void {
   e.classList.add(classe);
 }
 
+/**
+ * Quem joga pediu menos movimento ao sistema?
+ *
+ * O CSS resolve o dele sozinho (`style.css`). Isto e' pra quem o CSS nao alcanca:
+ * a camera, que voa do menu pra quadra e do lance pra quem ganhou.
+ */
+export function poucoMovimento(): boolean {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 /** Cor de numero (0xRRGGBB) pra CSS. */
 export function corCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;

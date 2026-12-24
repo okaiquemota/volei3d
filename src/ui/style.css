@@ -208,9 +208,10 @@ button.prompt:focus-visible kbd { box-shadow: 0 0.14em 0 #7e8496, 0 0 0 0.18em v
    ========================================================================= */
 
 #perf {
+  /* A direita: o canto da esquerda e' do placar. */
   position: fixed;
   top: 10px;
-  left: 10px;
+  right: 10px;
   padding: 8px 12px;
   background: var(--painel);
   border-left: 3px solid var(--ciano);
@@ -471,7 +472,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .tile-titulo { font: 900 italic clamp(1.9rem, 2.7vw, 3.1rem)/0.9 var(--titulo); letter-spacing: 0.01em; }
 .tile-hero .tile-titulo { font-size: clamp(3rem, 5vw, 5.6rem); }
 .tile-menor .tile-titulo { font-size: clamp(1.5rem, 1.9vw, 2.2rem); }
-.tile-desc { max-width: 26rem; font: 500 0.95rem/1.3 var(--texto); color: var(--tinta-2); }
+.tile-desc { max-width: 26rem; font: 500 0.95rem/1.3 var(--texto); color: var(--tinta-2); text-wrap: pretty; }
 .tile-status:empty { display: none; }
 .tile-status { margin-top: 0.5rem; }
 
@@ -1122,10 +1123,12 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 @media (max-width: 760px) {
   .tela { padding: 3vh 4vw; }
   .topo { flex-direction: column; }
-  .mosaico { grid-template-columns: 1fr 1fr; grid-template-rows: auto; height: auto; }
-  .tile-hero { grid-row: auto; grid-column: 1 / 3; min-height: 12rem; }
-  #btn-jogar, #btn-adversarios { grid-column: 1 / 3; }
-  .tile { min-height: 8rem; }
+  /* `min-height: auto`: com `height: auto`, um piso em rem vira o piso da LINHA da
+     grade, e o que passa dele transborda por cima do perfil e do rodape. */
+  .mosaico { grid-template-columns: 1fr 1fr; grid-template-rows: auto; height: auto; min-height: auto; }
+  .tile-hero { grid-row: auto; min-height: 11rem; }
+  .tile, #btn-jogar { grid-column: auto; min-height: 8rem; }
+  .tile.tile-hero { grid-column: 1 / 3; }
   .etapas { grid-template-columns: 1fr; max-height: none; }
   .etapa { min-height: 12rem; }
   .elenco-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); }
