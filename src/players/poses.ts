@@ -565,7 +565,7 @@ const ATERRISSAGEM: Receita = {
  * O sacador ficava de braco caido com a bola boiando ao lado do corpo. E' como
  * se saca destro: a esquerda segura (e depois larga, que e' o braco esticado do
  * `Saque`), a direita bate. No jogo a bola vai em cima do osso desta palma
- * (`Athlete.levarBolaNaMao`), entao a palma tem que ficar virada pra CIMA — ha'
+ * (`Athlete.levarABola`), entao a palma tem que ficar virada pra CIMA — ha'
  * teste pra isso, com o `Idle` por baixo como no jogo.
  *
  * E' CAMADA: o sacador pode andar pela linha de fundo escolhendo o lugar, e a

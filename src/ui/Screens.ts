@@ -167,7 +167,7 @@ const OPCOES: readonly Opcao[] = [
     nome: 'SOM',
     valores: ['desligado', 'baixo', 'medio', 'alto'],
     rotulo: (v) => NOME_DO_SOM[v as NivelDeSom],
-    ajuda: () => 'Toque na bola, quique, rede, apito e torcida. O toque soa mais forte quanto mais forte a bola sai, e abafado quando queima.',
+    ajuda: () => 'Toque na bola, quique, rede, apito, mar e torcida. O toque soa mais forte quanto mais forte a bola sai, e abafado quando queima.',
   },
   {
     chave: 'tremor',
@@ -188,7 +188,7 @@ const OPCOES: readonly Opcao[] = [
     nome: 'DICAS',
     valores: ['sim', 'nao'],
     rotulo: (v) => (v === 'sim' ? 'LIGADAS' : 'DESLIGADAS'),
-    ajuda: () => 'Dicas curtas na hora em que a coisa acontece — a barra apareceu, a bola queimou — uma vez cada. Desligar e ligar de novo faz elas voltarem do comeco.',
+    ajuda: () => 'Dicas curtas na hora em que a coisa acontece — a bola vem chegando, a bola queimou — uma vez cada. Desligar e ligar de novo faz elas voltarem do comeco.',
   },
 ];
 

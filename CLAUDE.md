@@ -44,22 +44,41 @@ está ligado, junto com `noUnusedLocals` e `noUnusedParameters`.
   GERADO por `scripts/preparar-corpos.mjs` — não editar à mão. A montagem em
   three: `players/montarCorpo.ts`. A tela: `ui/TelaJogador.ts`; as fotos das
   cartas: `ui/retratos.ts`.
-- Como um toque é resolvido: `players/Hitter.ts`.
+- Como um toque é resolvido: `players/Hitter.ts`. As jogadas (bloqueio, largada,
+  saque viagem, SUPER) e o nome que um ponto merece: `match/jogadas.ts`, puro; os
+  números em `BLOQUEIO`, `LARGADA`, `VIAGEM` e `SUPER`.
+- O que se sente num golpe (tremor, congelada, poeira, risco da bola):
+  `core/impacto.ts` (puro), `world/Particulas.ts` e `world/CaudaDaBola.ts`.
 - Regras: `match/Match.ts`. É lógica pura, tem teste, mexa com teste.
 - "Lógica pura" aqui quer dizer **sem nada de render** — sem `Mesh`,
   `Material`, `Scene` ou geometria. O `Vector3` do Three entra à vontade: é
   biblioteca de vetores e roda no Node. Confundir os dois leva a reimplementar
   matemática de vetor à mão por nada.
-- HUD: markup em `index.html`, setters em `ui/HUD.ts`, estilo em `ui/style.css`.
+- HUD: markup em `index.html`, setters em `ui/HUD.ts`, estilo em `ui/hud.css`.
+  Quando bater (o anel na bola): `core/contato.ts`. A palavra que sai do toque:
+  `ui/avisoDoToque.ts`.
+- O fim do set: a câmera e os tempos em `core/festa.ts` (puro) e `FESTA`, os
+  números da partida em `match/estatisticas.ts`, a tela em `ui/TelaDoFim.ts` e
+  `ui/fim.css`. Quem conduz é o `Game`.
+- Celular em pé: a lente em `core/lente.ts`, o pedido de tela deitada em
+  `ui/telaDeitada.ts`, os menus em TELAS PEQUENAS, no fim do `ui/style.css`.
 - Menu, pausa e fim de jogo: `ui/Screens.ts`. Ele é o único dono da classe
   `body.tela-aberta` — é ela que apaga o HUD atrás das telas e que decide
   quando soltar o foco do botão clicado.
 - Uma partida numa quadra num lugar do mundo: `world/Arena.ts`. Onde ficam as
   quadras da praia: `world/praia.ts` — é só dado, mexer ali não mexe em código.
 - O chão da praia: `world/buildBeach.ts`. Um só, pro mundo inteiro.
-- O mar, os coqueiros, guarda-sóis, barracas, morros, ilha e nuvens: ONDE
-  cada um fica em `world/orla.ts` (puro, com teste), o desenho em
-  `world/buildOrla.ts`, os números em `ORLA` no config. Só no cenário AREIA.
+- O mar, os coqueiros, guarda-sóis, barracas, morros e ilha: ONDE cada um fica em
+  `world/orla.ts` (puro, com teste), o desenho em `world/buildOrla.ts`, os
+  números em `ORLA` no config. Só no cenário AREIA. O campeonato em volta das
+  quadras (arquibancada, bandeiras, varal): `world/evento.ts` e `buildEvento.ts`.
+- O ginásio: `world/ginasio.ts` (puro) e `world/buildGinasio.ts`. Dos três
+  cenários: placas em `buildPlacas.ts`, torcida em `buildTorcida.ts`, o que
+  acende em `lampadas.ts`, peça parada com cor por triângulo em `pecas.ts`.
+- A hora do dia: as receitas em `AMBIENTES` no config, a conta em
+  `world/ambiente.ts` (pura). `world/Iluminacao.ts` é o ÚNICO que escreve cor de
+  luz, céu, névoa e mar. A poça do refletor, de noite: `world/luzDaHora.ts`.
+  Brilho, curva de cor e vinheta: `core/Imagem.ts`.
 - Quem anda pela areia: `players/Banhista.ts`. **Não** é um `Athlete`, e não
   deve virar um: `Athlete` nasce preso a um `Court` e a um `Side`, e quem passeia
   não tem nenhum dos dois. Entrar numa quadra cria um `Human`; sair descarta ele
@@ -215,15 +234,20 @@ Duas coisas resolveram, e as duas são geometria, não balanceamento:
 - o ataque forçado passou a usar o solver de TEMPO. Antes, com os pés no chão,
   `escolherAcao` devolvia "levantamento" — solver de ápice, arco de 6 m.
 
-O resultado medido, e é a forma que o jogo deve ter:
+O resultado medido (m/s, com carga 0,3 / 0,7 / 1), e é a forma que o jogo deve ter:
 
-| de onde | carga leve | carga cheia |
-|---|---|---|
-| de pé, fundo | 10,3 m/s | 10,2 m/s |
-| de pé, na rede | 10,6 m/s | 10,3 m/s |
-| **pulando, na rede** | **14,5 m/s** | **24,2 m/s** |
+| de onde | 0,3 | 0,7 | 1 |
+|---|---|---|---|
+| de pé, fundo | 13,2 | 14,0 | 14,1 |
+| de pé, na rede | 11,0 | 11,4 | 11,4 |
+| pulando, a 4 m da rede | 14,6 | 15,0 | 14,9 |
+| **pulando, na rede** | **18,3** | **22,9** | **26,3** |
 
-De pé a carga não faz nada, e isso é **correto**: não se crava uma bola com os
+A folga sobre a fita se mede SIMULANDO o voo com o arrasto (`folgaSobreARede`).
+A fórmula ali de cima não tem arrasto: ela jurava que passava, e 97% dos ataques
+de pé, do fundo, raspavam a fita.
+
+De pé a carga quase não faz nada, e isso é **correto**: não se crava uma bola com os
 pés no chão. Se alguém "consertar" isso um dia, vai estar lutando contra a
 altura da rede, não contra um número.
 
@@ -345,10 +369,11 @@ praia inteira de quadras congeladas.
 
 O conserto não foi deixar a IA errar mais, foi fazer ela **armar**: primeiro
 toque fica em casa, perto da rede (`chanceDeArmar`), segundo é ataque de
-verdade. Com isso o `normal` faz um set de 15 em ~5,5 minutos e o `facil` em
-~5,6. O `dificil` ainda estica (dois bots quase perfeitos), mas pontua — e a
-quadra reinicia sozinha quando alguém chega a 15 (`Arena.recomecarSeAcabou`),
-que é o que impede uma quadra de virar cenário depois do primeiro set.
+verdade. O `dificil` ainda esticava (dois bots quase perfeitos: 18 pontos em 10
+minutos); quem destravou ele foram as jogadas que ACABAM o ponto — bloqueio,
+largada e SUPER. E a quadra reinicia sozinha quando alguém chega a 15
+(`Arena.recomecarSeAcabou`), que é o que impede uma quadra de virar cenário
+depois do primeiro set.
 
 Se for mexer nisso de novo: o sintoma "placar parado" tem três causas
 diferentes e elas se parecem no relatório. Instrumente `match.estadoAtual` ao
@@ -538,11 +563,11 @@ habilidade, é sorteio. Em 0,7 a parte limpa vai a 0,07 s e o "sem janela nenhum
 cai pra 4%; com o buffer esperando, o jogador clica na janela inteira e o toque
 sai no momento bom.
 
-Onde a ladeira de dificuldade parou, medido em 10 min de bots:
+Onde a ladeira de dificuldade parou, medido em 20 min de bots:
 
-  fácil    45 pontos, rally 10 s, 14% queimados, qualidade mediana 0,77
-  normal   36 pontos, rally 13 s,  4% queimados, mediana 0,84
-  difícil  14 pontos, rally 36 s,  2% queimados, mediana 0,89
+  fácil    95 pontos, rally 9,3 s, 11% queimados
+  normal   97 pontos, rally 9,4 s, 5,6% queimados
+  difícil  92 pontos, rally 10,2 s, 2,3% queimados
 
 O `defesa` da IA desconta a dificuldade da bola que chega, e o teto é baixo de
 propósito: em 0,6 a cortada de 24 m/s custava só 0,22 de qualidade, dois bots
@@ -588,6 +613,51 @@ provar o valor.
 com o atleta no chão mede um ataque de pé com nome errado — a altura do contato
 vem do pulo. Com `motor.posicao.y = 0.85` a faixa de velocidade aparece.
 
+## Jogada nova não ganha botão: ela sai do que o corpo já está fazendo
+
+Bloqueio, largada, saque viagem e SUPER entraram sem tecla nenhuma. O teclado já
+tem o que um dedo alcança, e o celular menos ainda:
+
+- **bloqueio** é estar no ar, na rede, na frente da bola. Quem lê é a `Arena`,
+  todo quadro e ANTES de a bola andar (`lerBloqueio`, pura): depois, a 24 m/s, ela
+  já estaria do outro lado;
+- **largada** é LEVANTAR no ar, perto da rede;
+- **viagem** é soltar o saque com os pés acima de `VIAGEM.alturaMinima`;
+- **SUPER** é a próxima cortada solta DENTRO da zona com o medidor cheio. Soltou
+  fora da zona, foi uma cortada comum e o medidor continua cheio.
+
+Cada uma responde a outra, e é isso que faz a rede ter jogo: o bloqueio pega a
+cortada, a largada é lenta demais pra ele (`BLOQUEIO.velocidadeMinima`), e o
+peixinho busca a largada. Mexer num número desses mexe nas três.
+
+Três cuidados:
+
+- **O bloqueio zera os toques dos dois lados.** Ele não conta como toque de
+  ninguém: a bola que volta, ou que espirra pra trás, tem três toques de novo.
+- **`Hitter.soltar` anota tudo ANTES do `ball.bater`.** Quem escuta o toque
+  (partida, som, tremor, HUD) roda dentro dele, e lê a ação dali. Anotado depois,
+  todos liam a jogada anterior.
+- **A pose sai da ação de verdade.** O `Acao` do `Hitter` é a chave do clipe, e uma
+  ação nova sem clipe não compila.
+
+## O peso do golpe roda no RELÓGIO, e fica fora do online
+
+`core/impacto.ts` congela o mundo por até 8 centésimos no contato (14 na SUPER),
+sacode a câmera e fecha a lente num soco. Em tempo de jogo, a congelada congelaria a si mesma. No
+visitante e no anfitrião ela não mexe no tempo: o mundo é dos dois, e congelar um
+lado desencontra o outro. O tremor e o som continuam.
+
+- O tremor é o QUADRADO do trauma. Numa reta todo ataque treme um pouco, e tremor
+  que está sempre lá deixa de dizer "este foi forte".
+- Ele é aplicado só em volta do DESENHO (`Impacto` devolve, o `Game` soma e
+  desfaz). Somado à câmera de verdade, a mira — um raio do cursor até o chão —
+  tremeria junto.
+- Quem pede menos movimento no sistema nasce com o tremor desligado, e a câmera do
+  menu e as viagens de câmera viram corte (`poucoMovimento`, `ui/dom.ts`).
+- Tudo que só aparece no lance (poeira, risco, anel, chama) tem que existir no
+  `aquecerShaders`. O padrão é `prepararAquecimento()`: cada um põe UMA instância
+  embaixo da areia e o jogo limpa depois.
+
 ## `preverPouso` diz ONDE a bola cai, não se aquilo é dentro
 
 A IA salvava tudo. Corria atrás de bola que ia morrer um metro depois da linha
@@ -606,8 +676,8 @@ O conserto tem duas partes, e a segunda é a que não é óbvia:
   inteira do adversário E no começo da minha. A jogada era resolvida com a bola
   ainda do outro lado, onde a queda prevista aponta pra quadra ADVERSÁRIA: a
   resposta era sempre "está dentro", e `julgouFora` ficava em **zero** em dez
-  minutos de jogo. O gatilho certo é o toque (`ball.ultimoTocador`), que é o
-  instante em que a bola passa a ser legível.
+  minutos de jogo. O gatilho certo é o toque (`Ball.toques`, um contador que só
+  cresce), que é o instante em que a bola passa a ser legível.
 
 Medido depois: mirando 1,12 do meio-campo (0,82 m fora) o bot julga e não toca;
 mirando dentro, joga normal. Em jogo de bots o julgamento é raro (3 a 7 vezes em
@@ -632,16 +702,13 @@ tiro certo. `ATAQUE.espalhamentoDaBatida` (35 cm) é o piso que nenhuma batida
 escapa — pequeno demais pra atrapalhar quem mira no meio, grande o bastante pra
 que a linha seja cara-ou-coroa.
 
-**Onde a mira alcança, na tela:** a linha de fundo adversária cai perto de
-y≈118 num quadro de 720, e o além-da-linha vive entre y≈60 e 118. É a mesma
-faixa onde as barras de FORÇA e TOQUE moram agora. Elas não bloqueiam o clique
-(`#hud` é `pointer-events: none`), mas cobrem o anel de mira no tiro mais
-arriscado que existe. Se isso incomodar, é a posição das barras que cede.
+O além-da-linha fica no alto da tela, no meio. É por isso que o placar mora no
+canto: nada do HUD tapa o tiro mais arriscado que existe.
 
 ## O HUD é reescrito a cada quadro: forçar estado nele não sobrevive à foto
 
-`Game.loop` chama `hud.carga(...)` e `hud.janelaDeToque(...)` **todo quadro**,
-com o estado real do jogador. Acender uma barra num `page.evaluate` e fotografar
+O laço chama `hud.carga(...)` e companhia **todo quadro**, com o estado real do
+jogador. Acender uma barra num `page.evaluate` e fotografar
 no `evaluate` seguinte devolve retângulo zero: entre os dois, o rAF rodou e
 escondeu a barra de novo. Dá na mesma armadilha da bola — o laço não para entre
 uma chamada e outra.
@@ -752,22 +819,29 @@ pede tirar o indicador do `D`, que é o passo que o poder existe pra dar. Foi pr
 com o atleta já posicionado, e ali a troca não custa nada. A pergunta que separa
 os dois não é "qual tecla sobrou", é **se a mão precisa continuar andando**.
 
-## Um `top: Nvmin` por elemento é uma bomba-relógio no HUD
+## O que se lê no meio do lance mora no lance
 
-Placar, barras e avisos tinham cada um o seu `top` em vmin. No dia em que a
-barra do poder entrou **entre** o placar e as barras, todas as de baixo ficaram
-erradas de uma vez — em 1024×640 a barra de FORÇA nascia 17 px *dentro* da
-barra do poder. O número mágico não sabia que o bloco acima tinha crescido.
+O HUD antigo tinha três barras no alto, o placar no meio e uma parede de teclas no
+rodapé. O veredito foi "horrível", e o defeito não era a cor: a barra TOQUE
+valia por 0,18 s, menos que o tempo de um olho ir até ela e voltar. Quem joga olha
+pra BOLA. Então:
 
-Agora tudo que mora no alto está dentro de `#hud-top`, empilhado em **fluxo**:
-cada um começa onde o anterior acaba e some sem deixar buraco (`.hidden` é
-`display: none`). O cluster das barras é o último filho, com `height: 0` — ele
-marca onde começa, e os três filhos continuam pendurados nele em posições fixas,
-porque esconder a FORÇA não pode puxar o TOQUE pra cima.
+- QUANDO bater é um anel em volta da bola (`core/contato.ts`, `Markers`): abre
+  antes de ela chegar no braço, fecha com ela, e dourado é a hora. É o número que
+  o `Hitter` usa no toque de verdade.
+- A força e a câmera lenta são dois arcos em volta do atleta
+  (`Game.posicionarHud`, depois da câmera e da lente, antes do desenho).
+- Como saiu o toque é UMA palavra do lado de quem tocou. Eram duas etiquetas, e
+  as duas chegavam juntas no golpe que mais importa.
+- Nos cantos só fica o que se consulta entre um ponto e outro. A lista de teclas
+  nasce fechada (`H`): quem ensina é a dica na hora do lance e o COMO JOGAR.
 
-Efeito colateral do enquadramento novo: as barras agora caem na altura da REDE
-na tela. Os trilhos passaram a ser quase opacos (0,92) — com 0,72 a malha preta
-aparecia por dentro da barra.
+Uma cor, um sentido, no jogo inteiro: dourado é AGORA, ciano é o tempo lento, rosa
+é a SUPER. Não reuse nenhuma delas de enfeite.
+
+E ele flutua sobre areia clara, mar, torcida e ginásio escuro: ou tem cartão
+branco embaixo, ou tem contorno de tinta cheia (`--contorno`). Sombra borrada e
+vidro translúcido só leem no fundo pra que foram ajustados.
 
 ## O mergulho é uma troca, e metade dele é o custo
 
@@ -817,12 +891,15 @@ propósito (`!this.sacando`). Um teste que entra no jogo e aperta `C` sem sacar
 antes mede o guarda, não o mergulho, e o sintoma é `mergulhando` nunca virar
 `true` — sem erro nenhum no console.
 
-**A IA não mergulha.** O gesto está no `Human`, e o `Hitter.estendido` da IA
-nunca sai de `false`. É uma vantagem do jogador, de propósito, e o dia em que a
-dificuldade pedir isso o caminho é o mesmo: `AI` chama `motor.mergulhar` quando a
-queda prevista cai fora do alcance mas dentro do alcance estendido.
+**A IA mergulha também**, pelo mesmo `motor.mergulhar`, quando a queda prevista cai
+fora do alcance e dentro do estendido (`AI.mergulho`). E no voo o toque ESPERA: só
+sai com o contato em `MERGULHO.qualidadeParaBater`, ou com a bola a `ultimaChance`
+da areia. No primeiro quadro do alcance esticado todo contato queima, e o
+peixinho salvava a bola só pra estragar a jogada.
 
-## O cenário QUADRA é uma PELE, e essa palavra é o desenho inteiro
+## O cenário GINASIO é uma PELE, e essa palavra é o desenho inteiro
+
+(No código e nos ajustes salvos ele ainda se chama `quadra`.)
 
 `Arena.usarModelo` esconde o `desenhoDaQuadra` e põe um clone do modelo no lugar.
 Os **colisores não são tocados** — eles saem de `construirQuadra` uma vez, no
@@ -897,10 +974,9 @@ bola de enfeite. Duas bolas em campo, uma parada na areia, não é decoração �
 jogador procurando qual das duas está em jogo. Os cones, os bancos e a laje
 ficam, porque não disputam leitura com nada.
 
-**O que fica pendente no cenário QUADRA**, e é de propósito: os bancos ficam
-dentro da zona livre e os atletas atravessam eles; as linhas de ataque do indoor
-aparecem e o vôlei de praia não as tem; e a laje está enterrada. As três são
-decisões de arte, pra quando o modo tiver dono.
+**O que fica pendente**, e é decisão de arte: os bancos ficam dentro da zona livre
+e os atletas atravessam eles, e as linhas de ataque do indoor aparecem (o vôlei
+de praia não as tem).
 
 ## A câmera de jogo é presa à QUADRA, não ao atleta
 
@@ -950,21 +1026,6 @@ Isso custou uma conclusão inteira aqui: a primeira medição disse que a tátic
 punha a quadra a 70% da altura, a captura de tela mostrava 40%, e eu quase fui
 "consertar" na direção errada. A regra: **`cam.updateMatrixWorld(true)` antes de
 qualquer `project` em teste**, ou medir depois de um quadro renderizado.
-
-## O painel de teclas seguiu a câmera
-
-A legenda morava de pé na lateral esquerda, com a justificativa — escrita no
-próprio CSS — de que ali ficava a maior área de areia vazia que a câmera
-enquadrava. Isso era verdade para a câmera antiga, alta e distante. Com a câmera
-de ombro a quadra passou a ocupar o meio do quadro e a ser larga, e a
-justificativa morreu sem que o código soubesse.
-
-Virou faixa deitada no rodapé: 46 px em 1366×683 (6,8% da altura), duas linhas,
-rótulo de grupo alinhado à esquerda. Detalhes que custaram uma iteração cada:
-`width: max-content` com `max-width`, senão o flex escolhe uma largura de
-encolhimento qualquer e quebra em quatro linhas com meia tela sobrando ao lado; e
-`white-space: nowrap` no rótulo, senão "EM QUADRA" quebra em duas e desalinha a
-própria linha.
 
 ## A página é um jogo: nada aqui é texto para copiar
 
@@ -1038,37 +1099,15 @@ de ser a única forma de fazer aquela jogada.
 
 ## Trocar o `map` de um material exige `needsUpdate`
 
-O chão troca entre areia e piso claro (`praia.usarPisoClaro`). Duas coisas que
-custam um sintoma cada:
-
-- **A cor da areia está na TEXTURA, não no `color`.** Tintar de branco por cima
-  do mapa devolve areia lavada, não um piso claro. O mapa tem que sair para a
-  cor do material valer.
-- **Tirar ou pôr um mapa muda o PROGRAMA do shader.** Sem `material.needsUpdate
-  = true` o three reaproveita o programa anterior e a troca simplesmente não
-  aparece — nada quebra, nada avisa, o chão só não muda.
-
-O relevo (`normalMap`) fica, com força reduzida: sem ele a laje de 400 m vira um
-plano sem nenhuma informação de superfície e o olho perde a referência de onde o
-chão está.
-
-**E branco de verdade num chão só sai desligando a iluminação dele.** A primeira
-tentativa deu ao chão um branco de material iluminado (`0xf2f2ef`) e ao céu um
-branco puro; o resultado foi chão cinza contra céu branco — um horizonte sujo,
-exatamente o que o cenário tenta não ter. A luz de céu aqui é azulada
-(`skyLight`), então *qualquer* cor de material sai puxando para o cinza-azulado.
-
-O branco sai do `emissive`, com `color` zerado: cor que o material EMITE, não cor
-que ele reflete. Chapada, igual em todo ponto, e o mesmo valor do fundo e da
-névoa — é assim que chão e céu viram uma coisa só. O `normalMap` sai junto,
-porque relevo só existe para modular luz e não há mais luz ali.
-
-O que se perde é a sombra *nesse* chão, e não custa nada: o atleta joga dentro da
-quadra, e ali a sombra cai na laje do modelo, que continua iluminada.
+O chão do mundo é um material só nos três cenários (`praia.usarPiso`): areia com
+mapa, ou cor lisa no ginásio e na arena. Tirar ou pôr um mapa muda o PROGRAMA do
+shader, e sem `material.needsUpdate = true` o three reaproveita o anterior: nada
+quebra, nada avisa, o chão só não muda. O que muda por número (manchas, taco,
+relevo) é uniforme e não pede nada.
 
 ## "Só existe esta quadra" é parar de simular, não esconder
 
-No cenário QUADRA sobra uma arena. `arenasVivas` é a lista que o laço percorre, e
+No GINASIO e no ESTADIO sobra uma arena. `arenasVivas` é a lista que o laço percorre, e
 as outras duas saem dela — não só de `visible`. Escondidas e ainda atualizando,
 elas continuariam gastando quadro e **mudando placar pelas costas**: o jogador
 voltaria para a areia e encontraria dois sets decididos que ele nunca viu.
@@ -1082,27 +1121,11 @@ Duas armadilhas de ordem em `aplicarCenario`:
   jogador andando na praia, ela é `null`, nenhuma arena seria a viva e o cenário
   abriria num mundo vazio.
 - **Fundo e névoa andam juntos.** A névoa que destoa do fundo recorta a borda do
-  chão como adesivo — é a mesma lição que fez os dois nascerem com a mesma cor
-  lá no construtor. Trocar um e esquecer o outro dá um horizonte com contorno.
+  chão como adesivo. Por isso só a `Iluminacao` escreve as duas cores.
 
 As quatro teclas de lugar (`Q`, `E`, `[`, `]`, `Tab`) morrem num `if` só. Deixar
 cada uma falhar em silêncio dentro do próprio método seriam quatro jeitos
 diferentes de não acontecer nada, e nenhum deles apareceria na tela.
-
-## Um painel de HUD tem que ler sobre QUALQUER coisa
-
-`--painel` era `rgba(8,11,15,0.66)`, um alfa escolhido contra areia dourada.
-Quando o cenário QUADRA trocou o mundo por branco, esse alfa passou a dar cinza
-médio: o azul de "VOCE" no placar perdeu o contraste e a faixa de teclas lavou.
-Foi para 0,85.
-
-O mesmo vale para o que flutua **sem** painel: a tecla `SHIFT` da barra do poder
-é um `kbd`, e o `kbd` comum é um branco translúcido — invisível sobre branco. Ali
-ela virou pastilha escura.
-
-A regra que sai disso: um alfa de HUD ajustado olhando para *um* fundo é um alfa
-ajustado para aquele fundo. Se o jogo pode desenhar outra coisa atrás, o painel
-precisa ser quase opaco.
 
 ## Cor morre no CLARO, e o culpado era o tone mapping
 
@@ -1117,24 +1140,25 @@ framebuffer, a saturação subiu em tudo: céu 0,51 → 0,67, areia 0,57 → 0,6
 atleta 0,75 → 0,82. ACES escurece os médios, então a exposição sobe junto — **os
 dois números são um ajuste só**, nunca dois.
 
-**E isso reintroduziu o horizonte sujo do cenário QUADRA, por outra porta.**
-`scene.background` **não** passa pela curva; um material passa. O mesmo
-`0xffffff` saiu 255 no fundo e 231 no chão. O chão branco não é uma superfície
-iluminada — ele *é* o fundo continuado para baixo do horizonte — então leva
-`toneMapped = false` e volta a 255. Vale a regra: **se um material tem que casar
-com o `background`, ele precisa da mesma regra de tone mapping que o
-`background`.**
+Hoje a curva mora em dois lugares. Com GRAFICOS ALTO quem aplica é o passe final do
+`Imagem`: a cena é desenhada em HDR, e o que passa de 1 (sol, refletor, chama)
+transborda em volta em vez de ser cortado. No BAIXO, é cada material. Ligar e
+desligar troca o programa de TODO material, e por isso só muda no menu. Se duas
+superfícies têm que casar de cor, as duas precisam da mesma regra.
 
 ## Luz igual de todo lado é a definição de chapado
 
-O sol era quase branco (`0xfff7e6`) e a luz de céu um cinza-azulado morno, com o
-hemisférico em 1.1. Com as duas quase da mesma cor e o preenchimento forte, a
-face iluminada e a face na sombra saíam do mesmo tom: não faltava luz, faltava
-**diferença** entre as duas.
+O sol era quase branco e a luz de céu um cinza-azulado morno e forte. Com as duas
+quase da mesma cor, a face iluminada e a face na sombra saíam do mesmo tom: não
+faltava luz, faltava **diferença** entre as duas.
 
-Agora o sol é âmbar e a luz de céu é azul de verdade, com menos preenchimento
-(1.1 → 0.85) e mais sol (2.6 → 3.4). A sombra deixou de ser "o mesmo, mais
-escuro" e virou outra cor, que é de onde vem o volume.
+Os números moram nas receitas de `AMBIENTES` (`luz`, `doCeu`, `forcaDaLuz`,
+`preenchimento`), uma por hora do dia, e a regra é a mesma em todas: a luz é
+quente, o céu que preenche é azul, e o preenchimento é a parte menor. A sombra
+deixa de ser "o mesmo, mais escuro" e vira outra cor, que é de onde vem o volume.
+
+De tarde o sol do CÉU fica em cima do mar, na frente da câmera, e a LUZ vem do
+lado. Vindo de onde o sol está, o adversário inteiro ficava na sombra.
 
 ## Uma cor chapada não é céu, e o teste é a distância
 
@@ -1145,7 +1169,7 @@ jogo.
 
 Duas correções, e as duas são sobre distância:
 
-- **Névoa de 22 m**, não de 60. Ela não existe para simular bruma numa praia ao
+- **Névoa perto** (`nevoaPerto`, uns 30 m), não a 60. Ela não existe para simular bruma numa praia ao
   sol; existe para o chão ter gradiente.
 - **Cúpula de céu** com degradê em três paradas (horizonte, meio, zênite), no
   lugar de `scene.background` chapado. É uma cúpula e **não** um fundo de tela:
@@ -1155,6 +1179,14 @@ Duas correções, e as duas são sobre distância:
 
 A cor do horizonte é **a mesma** da névoa. É nela que o chão se dissolve, e
 névoa que destoa do que está atrás recorta a borda do chão como adesivo.
+
+## Somar cor sobre areia clara dá branco
+
+O risco da SUPER, a chama e o anel dela nasceram aditivos e saíam BRANCOS de dia: a
+areia e o céu já estão perto do teto, e somar estoura os três canais juntos. De
+noite ficavam lindos, que é o que atrasou descobrir. Cobrir mais do que se soma
+(mistura própria, `CustomBlending`) dá a cor certa nos dois. Confira também com
+GRAFICOS BAIXO: sem HDR o branco chega antes.
 
 ## A orla: cinco coisas que só apareceram na tela
 
@@ -1176,8 +1208,8 @@ dela pra desenhar a beira; o plantio, pra não pôr guarda-sol com o pé na onda
 o GLSL de volta e compara ponto a ponto. Ajustar uma à mão e esquecer a outra
 não acusa nada — o guarda-sol só aparece molhado.
 
-**Névoa cheia apaga o mar e faz a ilha virar nuvem.** O mar começa a 30 m, onde
-a névoa de 22 m já comeu metade da cor: a faixa de água saía branca no alto da
+**Névoa cheia apaga o mar e faz a ilha virar nuvem.** O mar começa onde a névoa
+já comeu parte da cor: a faixa de água saía branca no alto da
 câmera de jogo. O mar e as peças da orla usam a MESMA névoa reduzida
 (`NEVOA_DA_ORLA`, 62%). Reduzida só no mar, a ilha ficava mais pálida que a água
 em volta dela e lia como nuvem pousada.
@@ -1191,7 +1223,8 @@ nesse material. Mexer na luz da cena lavaria os atletas.
 período curto; a 100 m ela vira listras. Ela some com a distância à câmera
 (`marolaPerto`), e o fresnel (o céu refletido) é que dá vida à água longe.
 
-Custo: três desenhos (peças, nuvens e mar) mais as sombras das peças. Os
+Custo: dois desenhos (peças e mar) mais as sombras das peças; o campeonato em volta
+soma quatro (painéis, torcida, lâmpadas e fios), e as nuvens são pintadas no céu. Os
 discos de sombra de contato são um quarto, e existem porque a sombra de
 verdade só cobre ±42 m: fora dela, um coqueiro sem sombra nenhuma boia na
 areia. No tempo de quadro (bancada de *Como medir o quadro*), a diferença com e
@@ -1411,7 +1444,7 @@ medido na palma da `EsperaDoSaque` — e no jogo ela boiava 5 cm acima da mão. 
 teste posava o clipe **sozinho**; no jogo ele toca por cima do `Idle`, que curva
 o tronco e desce a mão. Andando, a mão ainda sobe e desce outros 5 cm. Em vez de
 caçar o número, a âncora passou a **seguir o osso da palma** a cada quadro
-(`Athlete.levarBolaNaMao`), e o teste confere o que importa para isso: com o
+(`Athlete.levarABola`), e o teste confere o que importa para isso: com o
 `Idle` por baixo, ao longo do ciclo inteiro, a palma continua virada para cima.
 O saque sai de onde a bola estiver (`Hitter.sacar` lê a posição), então a mira
 não muda.
@@ -1455,18 +1488,10 @@ pergunta, e o código lia os dois de um `quadraUnica` só. O ESTÁDIO quebrou is
 ele é **partida de uma quadra só, como o QUADRA, mas ao ar livre e sobre areia,
 como a AREIA**.
 
-Manter o booleano teria feito o estádio nascer dentro do vazio branco do estúdio
-— e o sintoma seria "o cenário está feio", não "o código tem um eixo a menos".
-Hoje são duas perguntas separadas (`quadraUnica` e `noEstudio`), porque eram
-duas desde sempre e só um terceiro caso revelou.
-
-O chão sofreu do mesmo mal, e aí o erro chegou a ir pra tela: `usarPisoClaro`
-recebia um **booleano**, e com três cenários o chão tem três estados — areia,
-branco chapado do estúdio, e concreto de arena. Forçando o estádio a escolher
-entre os dois antigos, ele saiu sobre areia (quadra largada na praia, com
-arquibancada em volta) e depois sobre branco chapado (um vazio claro sob a
-arquibancada). Nenhum dos dois é o que ele é. Hoje é `usarPiso(tipo)`, com os
-três nomeados.
+Hoje são duas perguntas separadas (`quadraUnica` e `noGinasio`), porque eram duas
+desde sempre e só um terceiro caso revelou. O chão sofreu do mesmo mal: recebia um
+booleano, e o estádio saiu primeiro sobre areia e depois sobre branco chapado.
+Hoje é `usarPiso(tipo)`, com os três nomeados: `areia`, `ginasio` e `arena`.
 
 ## Sombra "dura" são duas coisas, e só uma é a borda
 
@@ -1571,10 +1596,11 @@ do raio, que é a ordem certa entre um filtro barato e um caro.
 
 Duas decisões que só aparecem na tela:
 
-- **Corpo e cabeça são dois `InstancedMesh`, não um.** Juntar sairia em um
-  desenho em vez de dois e custaria a cor: `instanceColor` é uma cor por
-  instância, então a pessoa inteira numa geometria só fica monocromática — mil
-  pílulas coloridas, que leem como textura e não como gente.
+- **Uma malha só, com quatro cores e DUAS poses.** `instanceColor` é uma cor por
+  instância, e a primeira versão eram dois `InstancedMesh` (corpo e cabeça) pra
+  ter duas. Agora cada vértice diz de que PARTE ele é (camisa, pele, cabelo,
+  bermuda) e carrega a posição sentada e a de braços pro alto; o shader escolhe
+  a cor e mistura. Mil pessoas se levantam sem o processador mexer em nenhuma.
 - **A altura é proporcional ao degrau, não a uma pessoa real.** Com o estádio
   em 0,55 o degrau sobe 30 cm; um corpo de 1,05 m cobria a fileira inteira de
   trás e as fileiras viravam uma parede. Em 0,78 cada fila ainda tapa parte da
@@ -1618,8 +1644,7 @@ diferença de cor para mascarar o que sobra. Na borda não há o que mascarar.
 
 O conserto não foi empurrar mais: foi notar que **a laje virou redundante**. No
 cenário ESTÁDIO ela não desenha nada que o chão já não desenhe, então some — e
-a emenda some junto. No QUADRA ela continua, porque ali o chão é branco e a
-borda azul é o que separa a quadra do vazio.
+a emenda some junto.
 
 E os nomes de malha que o código procura no `.glb` mudaram de arquivo por causa
 disso: foram parar em `encaixarQuadra.ts`, que é o módulo puro. O carregador
@@ -1877,7 +1902,9 @@ botão.** O `Input` ignora teclado quando o foco está num controle (é o que de
 o Espaço apertar botão e não pular). O R do JOGAR DE NOVO morava no laço do jogo
 e ficou mudo justamente quando o botão dele estava selecionado. Ele mudou pra
 tela de fim (`Navegacao.registrar`), e as teclas de função passam sempre — o F3
-tem que abrir com o menu aberto.
+tem que abrir com o menu aberto. O inverso também mordeu: o R que começava a
+partida nova chegava ao jogo como LEVANTAR. Tecla apertada com tela aberta é da
+tela, e o jogo nunca a vê.
 
 **Amaciar não é voar.** A primeira transição do menu pro jogo só devolvia a
 câmera pra pose do menu e deixava o amaciamento da câmera de jogo trazer ela.
@@ -1900,6 +1927,60 @@ ABANDONAR fica por cima dos dois.
 Um detalhe de ambiente: `npm install` de pacote novo apaga o que não está no
 `package.json`, e o Playwright e o sharp dos roteiros de conferência não estão.
 `npm install --no-save playwright sharp` devolve os dois sem sujar o projeto.
+
+## O fim do set é uma cena, e a tela espera por ela
+
+A última bola cai, o mundo arrasta (`IMPACTO.ultimoPonto`), a câmera sai da quadra e
+vai até quem jogou, e só então a tela abre — com a pessoa de um lado e os números
+do outro. É a única hora em que a câmera pode ir até alguém: ninguém mais mira.
+
+- **O resultado é gravado na HORA da última bola**, e não quando a tela abre. Quem
+  fecha a página no meio da festa não perde a partida.
+- **A câmera é escolhida por conta** (`anguloDaFesta`, com teste): dentro da zona
+  livre, do lado certo da rede, com o adversário aparecendo ao fundo. No ESTÁDIO,
+  dois passos a mais e ela estaria atrás das placas.
+- Os tempos são de RELÓGIO. O mundo está em câmera lenta nessa hora, e em tempo de
+  jogo a tela levaria o triplo pra abrir.
+- Qualquer botão pula, mas só depois de `FESTA.daPraPular`: antes disso o clique
+  ainda é o de quem tentava salvar a última bola.
+- Ao sair da festa, `Arena.recompor` assenta a pose dos dois de uma vez: atrás do
+  menu o mundo não anda, e a mistura entre os clipes ficaria parada no meio.
+
+## Tela em pé: a lente do three é vertical, e isso corta a quadra
+
+O `fov` do three é o da ALTURA. Num celular em pé ele deixava 21° de largura, e a
+quadra pede uns 58: o atleta saía da tela andando pro lado. Abaixo de
+`CAMERA.aspectoMinimo` quem fica parado é o campo HORIZONTAL (`core/lente.ts`), e a
+sobra vai pra cima e pra baixo, onde moram o placar e os botões.
+
+Lente mais aberta enxerga mais, inclusive o que não devia: as placas atrás da sua
+linha de fundo passaram a cruzar o pé da tela, de costas. `esconderPlacasPerto`
+descarta por distância à câmera, no shader. Esconder a malha apagaria o anel todo.
+
+No criador a conta é outra: as opções ficam embaixo e o boneco no que SOBRA, um
+tanto que muda de aparelho pra aparelho. `caberNoVao` recebe o vão medido na página
+e devolve a lente e a inclinação que põem um corpo exatamente ali.
+
+No navegador do Android, entrar numa partida pede tela cheia e deita
+(`ui/telaDeitada.ts`), dentro do gesto do botão. No iPhone não existe esse pedido, e
+por isso a tela em pé tem que funcionar.
+
+## Menu que não cabe: cinco jeitos de o CSS esconder isso
+
+- **`min-height: 0` num item de grade zera o piso da linha.** Com `auto` ou
+  `minmax(auto, 1fr)` a linha encolhe até sumir e o conteúdo passa POR CIMA do que
+  vem embaixo, em vez de a tela rolar. Só quem rola por dentro (AJUSTES) pode ter.
+- **A quebra olha a FORMA da janela.** Em pé falta largura e as colunas viram uma;
+  deitado falta altura, e uma coluna só viraria um rolo de três telas. Uma quebra
+  só por largura trata os dois igual.
+- **`position: sticky` num item de grade só anda dentro da própria área.** A carta
+  que tinha que acompanhar a lista ficava parada: a lista virou `flex`.
+- **O Chrome desconta o `padding` do container no `sticky`.** `bottom: 0` para acima
+  da borda, na altura do padding.
+- **Um seletor de id ganha da classe dentro do `@media`.** O AMISTOSO continuava na
+  coluna do computador porque `#btn-jogar` dizia a coluna.
+
+Ao mexer num menu, olhe em 412×915, 360×640 e 740×360, e no computador em 1366×768.
 
 ## Montar personagem: o que o pack escondia
 
@@ -1949,6 +2030,11 @@ stall due to ReadPixels" — esperado, é uma vez por foto, e fotos são poucas 
 guardadas. Renderizar num render target do renderer do jogo evitaria o contexto
 extra, mas o render target sai em espaço linear e sem tone mapping, e a foto
 teria que ser convertida à mão.
+
+**Duas camisas parecidas em quadra são um defeito de leitura.** Quem joga em casa
+fica com a dele, e o visitante troca (`uniformeDeVisitante`). No online as duas
+máquinas fazem essa conta com os mesmos dois corpos e chegam na mesma camisa sem
+combinar nada pela rede.
 
 E o criador não tem prévia: o boneco é o banhista posado no fundo da quadra em
 foco (`Game.cameraDoCriador`), com a câmera do jogo de frente. Ele é a única tela
@@ -2090,6 +2176,11 @@ mexeu no ajuste; quem escolheu um número fica com ele.
 
 O F3 mostra a escala do momento (`res 70% auto`).
 
+**Trocar o tamanho do canvas APAGA a imagem.** Feita depois do desenho, cada ajuste
+do AUTO mostrava um quadro preto — e o jogador via a tela piscar justo quando o
+jogo estava pesado. O ajuste só marca (`escalaMudou`); quem aplica é o laço, logo
+antes de desenhar.
+
 ## Arrancar sem tranco: o que saiu do caminho do quadro
 
 Quatro custos que caíam no meio do menu, de uma vez, quando os corpos chegavam:
@@ -2164,7 +2255,13 @@ Não há arquivo de áudio: cada som é uma receita curta de oscilador, ruído e
 filtro (`Som.ts`), pela mesma regra de "nenhum asset externo". O objetivo não é
 realismo, é DISTINÇÃO — o toque diz "saiu, e com que força" (mais claro quanto
 mais rápido, abafado quando queima), o quique diz "caiu", a rede chacoalha, o
-apito fecha o ponto. A torcida só existe no estádio, onde ela é vista.
+apito fecha o ponto. Por baixo deles há um fundo por lugar (`Som.fundo`): mar e vento
+na praia, burburinho no ginásio e no estádio, que sobe num rally comprido.
+
+No ponto de jogo a arquibancada bate palma no compasso enquanto alguém segura a
+bola, cada vez mais depressa, e cala quando ela sobe (`Game.baterPalmas`). O
+silêncio é metade do efeito — e é por ele que a CPU segura um pouco mais antes de
+sacar essa bola (`AI.respiroNoPontoDeJogo`).
 
 Quatro decisões que custam um sintoma cada:
 
@@ -2346,8 +2443,13 @@ navegador não reconhece como "standard" podem ter outra ordem de botões.
 **O som, ouvido.** Conferido que cada evento chama a receita certa na hora
 certa (toque, quique, apito, bip 3-2-1 só no próprio saque, fanfarra no fim) e
 que o contexto fica `running` depois do primeiro clique. O timbre e a mixagem
-não foram ouvidos por ninguém: aqui não há caixa de som. Se o toque estiver alto
+não foram ouvidos por ninguém, nem o fundo de cada lugar nem as palmas: aqui não há
+caixa de som. Se o toque estiver alto
 demais ou a areia surda demais, os números estão nas receitas de `Som.ts`.
+
+**A tela em pé, a tela cheia e a trava de orientação num celular de verdade.** O que
+se viu foi Chromium emulando 412×915, 360×640, 740×360 e 844×390, e o pedido de tela
+cheia conferido com as funções do navegador substituídas.
 
 **O controle de toque num celular de verdade, e o APK.** Conferido em Chromium
 emulando um Pixel 7 deitado, com toques de verdade pelo CDP: joystick anda pro
@@ -2358,6 +2460,11 @@ de quem publica. Por isso **não foram vistos**: o botão voltar, a tela cheia
 (`MainActivity`), a trava em paisagem, o recorte da câmera frontal, se o voltar
 da página de privacidade volta pro jogo, e o desempenho numa GPU de celular (os
 tetos de `CELULAR` são conta, não medida).
+
+**O acabamento (GRAFICOS ALTO) numa GPU de verdade.** No SwiftShader o ALTO custa de
+40 a 55% a mais de quadro que o BAIXO; numa placa de vídeo a proporção é outra. O AUTO
+liga o ALTO em tudo que não é celular nem renderização por software, sem medir: se
+uma placa fraca engasgar, quem segura é a resolução AUTO.
 
 **A otimização numa GPU de verdade.** O que se mediu aqui é contagem (167 → 37
 desenhos na praia, 82 → 7 malhas de pele, 28 → 7 esqueletos) e imagem (igual).
@@ -2380,7 +2487,7 @@ cobre o vão da canela, não um colarinho atravessando um queixo.
 imagem em 1920×1080, 1600×900, 1366×768, 1280×560 e 800×640, e o teclado foi
 percorrido tela a tela por roteiro (setas, Enter, Esc, Q/E, R, o Esc duplo da
 pausa). O custo do `backdrop-filter` dos blocos do menu não foi medido numa GPU
-real — aqui tudo é software. Controle de videogame não é suportado.
+real — aqui tudo é software.
 
 **O equilíbrio do elenco, jogando.** O que se mediu no navegador: a ficha entra
 inteira no bot (TITO ONDA com 6,86 m/s, 1,08 m de pulo, 0,14 s de reação, as

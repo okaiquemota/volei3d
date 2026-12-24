@@ -62,7 +62,7 @@ export function descartarGeometriasDeAtleta(): void {
  * MEDIDO: e' a palma esquerda da pose `EsperaDoSaque`, com o corpo em repouso,
  * mais o raio da bola; a altura e' o `COURT.serveBallHeight`, que a pose foi
  * ajustada pra bater. Com modelo, a bola segue o osso da palma
- * (`Athlete.levarBolaNaMao`) e este ponto so' vale ate' o primeiro quadro; na
+ * (`Athlete.levarABola`) e este ponto so' vale ate' o primeiro quadro; na
  * capsula ele e' a mao. O teste das poses confere que os dois batem.
  */
 export const BOLA_NA_MAO = { lado: 0.25, frente: 0.48 } as const;
