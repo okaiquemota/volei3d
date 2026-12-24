@@ -14,7 +14,7 @@ import { COLORS } from '../config';
  *   relevo derivado do proprio albedo — a mesma ideia da arena do rpk.fps,
  *   com ganho baixo (la' a licao foi que ganho demais vira plastico estofado).
  * - REDE: recorte por alpha. A malha nao e' desenho na caixa: e' buraco.
- * - BOLA: as seis faixas da bola de volei de praia.
+ * - BOLA: os dezoito gomos de uma bola de volei, em tres cores.
  */
 
 /** Anisotropia maxima da GPU. Precisa ser definida ANTES de criar as texturas. */
@@ -180,23 +180,56 @@ export function criarRede(): THREE.Texture {
 }
 
 /**
- * Bola de volei de praia: seis faixas verticais, branco / azul / amarelo.
+ * A bola: dezoito gomos, como a de verdade — seis faces de um cubo, tres tiras
+ * em cada, e cada face com as tiras atravessadas em relacao a' vizinha.
  *
- * A faixa e' o que deixa o giro visivel. Bola lisa some contra a areia e nao
- * da' pra ler a rotacao — que e' metade da leitura de uma cortada.
+ * Eram seis faixas verticais, como gomos de laranja: girando no proprio eixo a
+ * bola parecia parada, e de qualquer jeito parecia bola de piscina. Aqui o
+ * desenho muda pra qualquer lado que ela gire, que e' metade da leitura de uma
+ * cortada.
+ *
+ * Pintada ponto a ponto a partir da DIRECAO na esfera, e nao em cima do canvas:
+ * no mapa da esfera os polos sao uma linha inteira, e tira desenhada em 2D
+ * chega la' virada num funil.
  */
 export function criarBola(): THREE.Texture {
-  const TAM = 64;
-  const [canvas, ctx] = criarCanvas(TAM);
+  const L = 512;
+  const A = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = L;
+  canvas.height = A;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas 2d indisponivel');
+  const imagem = ctx.createImageData(L, A);
+  // Branco no meio de toda face: e' o que aparece contra a areia E contra o mar.
+  const TIRAS: ReadonlyArray<readonly [number, number, number]> = [[28, 92, 214], [252, 252, 250], [255, 201, 28]];
 
-  const cores = ['#f7f7f7', '#1a59bf', '#facc26', '#f7f7f7', '#1a59bf', '#facc26'];
-  const larguraFaixa = TAM / 6;
-  for (let i = 0; i < 6; i++) {
-    ctx.fillStyle = cores[i]!;
-    // +1 de sobreposicao: sem isso aparece uma costura clara entre as faixas.
-    ctx.fillRect(Math.floor(i * larguraFaixa), 0, Math.ceil(larguraFaixa) + 1, TAM);
+  for (let y = 0; y < A; y++) {
+    const teta = ((y + 0.5) / A) * Math.PI;
+    for (let x = 0; x < L; x++) {
+      const fi = ((x + 0.5) / L) * Math.PI * 2;
+      const dx = -Math.cos(fi) * Math.sin(teta);
+      const dy = Math.cos(teta);
+      const dz = Math.sin(fi) * Math.sin(teta);
+      const [ax, ay, az] = [Math.abs(dx), Math.abs(dy), Math.abs(dz)];
+      // A face, e as duas coordenadas nela: ao longo da tira e atravessando.
+      const [m, ao, atraves] = ax >= ay && ax >= az ? [dx, dy, dz] : ay >= az ? [dy, dz, dx] : [dz, dx, dy];
+      const k = 4 / Math.PI;
+      const s = Math.atan(ao / Math.abs(m)) * k;
+      // A tira sai um pouco curva: reta, a bola parece montada de azulejo.
+      const t = Math.atan(atraves / Math.abs(m)) * k * Math.sign(m) + 0.16 * (s * s - 0.4);
+      const tira = t < -1 / 3 ? 0 : t < 1 / 3 ? 1 : 2;
+      const costura = Math.min(Math.abs(Math.abs(t) - 1 / 3) * 1.5, 1 - Math.max(Math.abs(s), Math.abs(atraves / m)));
+      const luz = costura < 0.035 ? 0.55 : 1;
+      const i = (y * L + x) * 4;
+      const cor = TIRAS[tira]!;
+      imagem.data[i] = cor[0] * luz;
+      imagem.data[i + 1] = cor[1] * luz;
+      imagem.data[i + 2] = cor[2] * luz;
+      imagem.data[i + 3] = 255;
+    }
   }
-
+  ctx.putImageData(imagem, 0, 0);
   return texturaDe(canvas, true);
 }
 

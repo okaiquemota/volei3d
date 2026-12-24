@@ -38,7 +38,9 @@ import { Screens, type Cenario, type PlacarDaPausa } from '../ui/Screens';
 import { Human } from '../players/Human';
 import { Banhista } from '../players/Banhista';
 import { carregarCorpos } from '../players/carregarCorpos';
-import { carregarMeuVisual, guardarMeuVisual, lerVisual, type Visual } from '../players/corpos';
+import {
+  carregarMeuVisual, guardarMeuVisual, lerVisual, parecidas, uniformeDeVisitante, type Visual,
+} from '../players/corpos';
 import { Corpos } from '../players/montarCorpo';
 import { usarCorposNosRetratos } from '../ui/retratos';
 import { AIPlayer } from '../players/AI';
@@ -84,7 +86,11 @@ const NOME_DO_AMIGO = 'AMIGO';
 /** Como um atleta aparece no placar: o nome, o rosto e a cor do time dele. */
 function ladoDoPlacar(a: Athlete): LadoDoPlacar {
   const ficha = a instanceof AIPlayer ? a.personagem : null;
-  return { nome: a.nome, visual: a.visualAtual, cor: ficha?.cor ?? (a.side === 'home' ? COLORS.home : COLORS.away) };
+  const visual = a.visualAtual;
+  // Do lado de la' a placa e' da cor da camisa: e' o que liga o placar a quem
+  // esta' em quadra. Menos quando ela e' azul, que e' a cor do seu lado.
+  const daCamisa = visual.camisa !== null && !parecidas(visual.camisa, COLORS.home) ? visual.camisa : COLORS.away;
+  return { nome: a.nome, visual, cor: ficha?.cor ?? (a.side === 'home' ? COLORS.home : daCamisa) };
 }
 
 /** A faixa do ponto, por extenso: "PONTO VOCE" nao e' portugues. */
@@ -1246,7 +1252,7 @@ export class Game {
     remoto.input = entrada;
     remoto.remoto = entrada;
     remoto.folgaDoBuffer = ONLINE.folgaDoToqueRemoto;
-    remoto.vestir(o.visualDoOutro);
+    remoto.vestir(uniformeDeVisitante(o.visualDoOutro, this.meuVisual));
     arena.ocupar('away', remoto);
     o.entrada = entrada;
     o.remoto = remoto;
@@ -1333,7 +1339,7 @@ export class Game {
     const dele = new Fantoche(NOME_DO_AMIGO, 'home', COLORS.home, arena.court, arena.ball, arena.rally);
     dele.vestir(o.visualDoOutro);
     const meu = new Fantoche(MEU_NOME, 'away', COLORS.away, arena.court, arena.ball, arena.rally);
-    meu.vestir(this.meuVisual);
+    meu.vestir(uniformeDeVisitante(this.meuVisual, o.visualDoOutro));
     arena.ocupar('home', dele);
     arena.ocupar('away', meu);
     arena.ball.soltar();

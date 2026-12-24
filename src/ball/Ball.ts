@@ -85,11 +85,16 @@ export class Ball {
 
   constructor(private court: Court, private colisores: Colisores) {
     const textura = criarBola();
-    const geometria = new THREE.SphereGeometry(BALL.radius, 20, 14);
+    const geometria = new THREE.SphereGeometry(BALL.radius, 28, 20);
     const material = new THREE.MeshStandardMaterial({
       map: textura,
-      roughness: 0.65,
+      roughness: 0.42,
       metalness: 0,
+      // Um quarto da propria cor acesa: o lado da sombra e' o que se ve' de
+      // baixo, e a bola escura contra o ceu e' justamente a que se perde.
+      emissive: 0xffffff,
+      emissiveMap: textura,
+      emissiveIntensity: 0.25,
     });
     this.descartaveis.push(textura, geometria, material);
 

@@ -203,8 +203,15 @@ export function visualDaFonte(familia: Familia, id: string): Visual {
   };
 }
 
-/** Quem voce e' antes de mexer no criador: o operario do pack, de colete do time, como sempre foi. */
-export const VISUAL_PADRAO: Readonly<Visual> = { ...visualDaFonte('masculino', 'worker'), camisa: COLORS.home };
+/**
+ * Quem voce e' antes de mexer no criador: regata do time, bermuda e chinelo.
+ *
+ * Ja' foi o operario do pack, de capacete amarelo e colete — a base do arquivo,
+ * e nao uma escolha. Num jogo de praia, era a primeira coisa que se via.
+ */
+export const VISUAL_PADRAO: Readonly<Visual> = {
+  ...visualDaFonte('masculino', 'beach'), pele: 0xc68a5c, camisa: COLORS.home, calca: 0xf2c230,
+};
 
 /** Troca de familia: as pecas vao pras de mesmo nome, se houver, ou pra base. */
 export function trocarFamilia(v: Visual, familia: Familia): Visual {
@@ -278,6 +285,85 @@ export function visualSorteado(sorte: () => number): Visual {
   v.camisa = sorte() < 0.5 ? um(CORES_DE_ROUPA).cor : null;
   v.calca = sorte() < 0.25 ? um(CORES_DE_ROUPA).cor : null;
   return v;
+}
+
+/**
+ * O que se veste pra jogar na areia, por familia.
+ *
+ * O pack nao tem roupa de volei: tem regata, camiseta, bermuda e legging
+ * espalhadas em personagens de terno, armadura e traje espacial. Aqui estao as
+ * que servem, e so' as que fecham entre si em QUALQUER combinacao (tem teste).
+ */
+export const GUARDA_ROUPA_DE_PRAIA: Readonly<Record<Familia, Readonly<Record<Peca, readonly string[]>>>> = {
+  masculino: {
+    cabeca: ['beach', 'casual_2', 'casual_hoodie', 'adventurer', 'suit', 'punk', 'farmer'],
+    tronco: ['beach', 'beach', 'casual_2'],
+    pernas: ['beach', 'casual_hoodie'],
+    pes: ['beach', 'casual_hoodie'],
+  },
+  feminino: {
+    cabeca: ['casual', 'formal', 'soldier', 'scifi', 'punk', 'adventurer', 'suit'],
+    tronco: ['casual', 'punk', 'formal'],
+    pernas: ['casual', 'formal'],
+    pes: ['casual', 'formal'],
+  },
+};
+
+const corDeRoupa = (nome: string): number => CORES_DE_ROUPA.find((c) => c.nome === nome)!.cor;
+
+/** Camisa que aparece do outro lado da rede. Azul nao entra: azul e' o seu time. */
+export const CAMISAS_DE_PRAIA: readonly number[] = [
+  'VERMELHO', 'LARANJA', 'CORAL', 'AMARELO', 'LIMAO', 'VERDE', 'ROXO', 'ROSA',
+].map(corDeRoupa);
+/** So' cor clara: calca escura some atras da malha da rede. Branca duas vezes, que combina com tudo. */
+const BERMUDAS_DE_PRAIA: readonly number[] = ['BRANCO', 'BRANCO', 'AMARELO', 'CORAL', 'LIMAO'].map(corDeRoupa);
+
+/**
+ * A CPU sem nome: gente de praia, de camisa viva.
+ *
+ * Ela sorteava o pack inteiro, e o adversario de um amistoso saia soldado ou de
+ * terno preto — que atras da malha preta da rede some. Quem quer astronauta tem
+ * o circuito, onde a roupa e' de alguem.
+ */
+export function visualDePraia(sorte: () => number): Visual {
+  const um = <T>(lista: readonly T[]): T => lista[Math.min(lista.length - 1, Math.floor(sorte() * lista.length))]!;
+  const familia = um(FAMILIAS);
+  const pecas = GUARDA_ROUPA_DE_PRAIA[familia];
+  const camisa = um(CAMISAS_DE_PRAIA);
+  return {
+    familia,
+    cabeca: um(pecas.cabeca), tronco: um(pecas.tronco), pernas: um(pecas.pernas), pes: um(pecas.pes),
+    acessorio: null,
+    pele: um(PELES).cor,
+    cabelo: sorte() < 0.4 ? um(CABELOS.slice(0, 5)).cor : null,
+    camisa,
+    calca: um(BERMUDAS_DE_PRAIA.filter((c) => c !== camisa)),
+  };
+}
+
+/** Duas cores que, de longe, passam por uma so'. A conta e' em sRGB, que e' o que o olho compara. */
+export function parecidas(a: number, b: number): boolean {
+  const d = [16, 8, 0].map((n) => ((a >> n) & 255) - ((b >> n) & 255));
+  return Math.hypot(d[0]!, d[1]!, d[2]!) < 95;
+}
+
+/**
+ * Uniforme reserva: dois de camisa parecida, e o visitante troca a dele.
+ *
+ * No online os dois podem chegar com o corpo padrao, e seriam o mesmo boneco
+ * dos dois lados da rede. As duas maquinas fazem esta conta com os mesmos dois
+ * visuais, entao chegam na mesma camisa sem combinar nada pela rede.
+ */
+export function uniformeDeVisitante(visitante: Visual | null, casa: Visual | null): Visual {
+  const v = visitante ?? VISUAL_PADRAO;
+  const c = casa ?? VISUAL_PADRAO;
+  // Sem cor escolhida, a camisa e' a do pack: so' e' igual se o tronco for o mesmo.
+  const iguais = v.camisa === null || c.camisa === null
+    ? v.camisa === c.camisa && v.tronco === c.tronco && v.familia === c.familia
+    : parecidas(v.camisa, c.camisa);
+  if (!iguais) return { ...v };
+  const reserva = c.camisa !== null && parecidas(COLORS.away, c.camisa) ? corDeRoupa('AMARELO') : COLORS.away;
+  return { ...v, camisa: reserva };
 }
 
 // ------------------------------------------------------------- o seu, salvo
