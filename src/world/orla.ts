@@ -82,6 +82,41 @@ function sorteio(semente: number): () => number {
   };
 }
 
+/** Um monte: `dureza` 0 e' colina de mato, 1 e' pedra de granito, em pe' que nem uma rolha. */
+export interface Monte { x: number; z: number; raio: number; altura: number; dureza: number }
+
+/**
+ * A serra que fecha a praia dos lados.
+ *
+ * A camera de jogo so' ve' 2,5 graus acima do horizonte: na frente dela, monte
+ * alto apareceria cortado pelo alto da tela. Entao eles comecam baixinhos perto
+ * do meio e crescem pra ponta da praia, fora do quadro de jogo — e' no menu, e
+ * passeando, que os dois irmaos de pedra aparecem inteiros.
+ */
+export const SERRA: readonly Monte[] = [
+  { x: -128, z: 262, raio: 44, altura: 11, dureza: 0.1 },
+  { x: -176, z: 236, raio: 46, altura: 22, dureza: 0.3 },
+  { x: -214, z: 196, raio: 40, altura: 40, dureza: 0.4 },
+  { x: -246, z: 140, raio: 42, altura: 86, dureza: 1 },
+  { x: -226, z: 100, raio: 30, altura: 58, dureza: 0.95 },
+  { x: -252, z: 60, raio: 52, altura: 34, dureza: 0.2 },
+  { x: -262, z: -20, raio: 58, altura: 46, dureza: 0.35 },
+  { x: -240, z: -96, raio: 60, altura: 38, dureza: 0.15 },
+  { x: 172, z: 244, raio: 40, altura: 10, dureza: 0.1 },
+  { x: 228, z: 190, raio: 46, altura: 24, dureza: 0.5 },
+  { x: 262, z: 120, raio: 50, altura: 34, dureza: 0.25 },
+  { x: 268, z: 30, raio: 54, altura: 44, dureza: 0.7 },
+  { x: 250, z: -70, raio: 60, altura: 40, dureza: 0.2 },
+];
+
+/** Os veleiros ao largo. `x` e' o meio do vai e vem de cada um. */
+export const VELEIROS: ReadonlyArray<{ x: number; z: number; giro: number; vela: number }> = [
+  { x: 46, z: 104, giro: 0.35, vela: 0 },
+  { x: 8, z: 142, giro: -0.2, vela: 1 },
+  { x: -30, z: 92, giro: 0.15, vela: 2 },
+  { x: 92, z: 168, giro: -0.4, vela: 1 },
+];
+
 /**
  * O plano da orla inteira. Mesma semente, mesma praia — sempre.
  *
@@ -149,7 +184,7 @@ export function planejarOrla(semente: number = ORLA.semente): Peca[] {
   }
 
   // E uma ilha no mar, pra agua ter onde acabar.
-  pecas.push({ tipo: 'ilha', x: -58, z: 104, giro: 0.6, escala: 1, variante: rnd() });
+  pecas.push({ tipo: 'ilha', x: -84, z: 196, giro: 0.6, escala: 1, variante: rnd() });
 
   return pecas;
 }

@@ -21,8 +21,8 @@ export const COURT = {
   length: 16,
   /** Largura no eixo X. Oficial: 8 m. */
   width: 8,
-  /** Largura da fita das linhas demarcatorias. */
-  lineWidth: 0.06,
+  /** Largura da fita das linhas. O maximo oficial: com 5 cm, a linha do outro lado some na tela. */
+  lineWidth: 0.08,
   /**
    * Faixa de areia em volta da quadra.
    *
@@ -291,6 +291,8 @@ export const ESTADIO = {
    * de verdade, e atravessar ela e' o unico jeito errado de sair da quadra.
    */
   passeio: { x: 8.3, z: 12.3 },
+  /** Ate' onde vai a sombra em volta da quadra (m): a arquibancada baixa, que e' a que se ve'. */
+  meiaDaSombra: 32,
 
   /**
    * A torcida.
@@ -1047,53 +1049,11 @@ export const CAMERA = {
 const AZUL_DA_QUADRA = 0x3198b6;
 
 export const COLORS = {
-  /** Ver `AZUL_DA_QUADRA`. Borda da quadra e piso da arena, a mesma tinta. */
-  azulDaQuadra: AZUL_DA_QUADRA,
-  /**
-   * O ceu, em tres paradas: horizonte, meio e zenite.
-   *
-   * Uma cor so' era o que havia, e uma cor so' nao e' ceu. O olho le' distancia
-   * pelo degrade — e' por ele que a areia longe parece longe. `horizonte` e'
-   * tambem a cor da NEVOA: e' nele que o chao tem que se dissolver, e nevoa que
-   * destoa do que esta' atras recorta a borda do chao como adesivo.
-   */
-  horizonte: 0xc3dff2,
-  sky: 0x4a9ede,
-  zenite: 0x1d64b8,
   sand: 0xe8bf82,
   /**
-   * O branco do cenario QUADRA. UM so' numero, de proposito.
-   *
-   * Fundo, nevoa e chao usam este mesmo valor, e nao tres tons parecidos: a
-   * primeira tentativa deu ao chao um branco de material ILUMINADO (0xf2f2ef) e
-   * ao ceu um branco puro, e o resultado foi um chao cinza contra um ceu branco
-   * — um horizonte sujo, que e' exatamente o que o cenario esta' tentando nao
-   * ter.
-   *
-   * A luz do ceu aqui e' azulada (`skyLight`), entao QUALQUER cor de material
-   * sai puxando pro cinza-azulado. Branco de verdade num chao so' sai desligando
-   * a iluminacao dele — ver `usarPiso`.
-   */
-  brancoDaQuadra: 0xffffff,
-  /**
-   * O chao em volta da quadra dentro do ESTADIO.
-   *
-   * Nao pode ser areia (a quadra de modelo em cima de areia le' como quadra
-   * largada na praia) nem o branco do estudio (chapado, sem sombra, some
-   * debaixo da arquibancada).
-   *
-   * Passou por dois erros antes de chegar aqui, e os dois sao sobre CONTEXTO:
-   *
-   * Primeiro o cinza da laje do modelo, 0x3c3f45 — um buraco quase preto
-   * ocupando metade da tela ao lado de uma quadra turquesa. Cinza de concreto
-   * lido na foto de um estadio nao e' cinza de concreto lido ao lado de cor
-   * saturada. Depois um cinza claro, que resolvia o buraco e continuava sendo
-   * uma ilha: a quadra virava um tapete colorido largado num galpao.
-   *
-   * Num ginasio de verdade nao ha' piso "em volta da quadra" — a quadra e o
-   * salao sao a MESMA superficie, e a borda da quadra so' continua ate' a
-   * arquibancada. Por isso este e' o azul da propria quadra, e nao uma cor
-   * escolhida pra acompanhar ela.
+   * O chao em volta da quadra coberta (estadio e ginasio): a tinta da borda da
+   * propria quadra. Cinza de concreto lia como buraco ao lado de cor saturada, e
+   * num ginasio de verdade nao ha' piso "em volta" — e' a mesma superficie.
    */
   pisoDaArena: AZUL_DA_QUADRA,
 
@@ -1133,29 +1093,42 @@ export const COLORS = {
     laranja: 0xe2542f,
     amarelo: 0xf7c23a,
     marinho: 0x123a7a,
+    rosa: 0xe64c86,
   },
-  line: 0xf7f7f2,
-  post: 0x33383f,
+  /** O ginasio: tudo escuro e azulado, pra quadra ser a unica coisa clara. */
+  ginasio: {
+    degrau: 0x33436b,
+    assentoA: 0x2f74d6,
+    assentoB: 0xe8623a,
+    escada: 0x6d7fa8,
+    parede: 0x24315a,
+    paredeAlta: 0x18213f,
+    costela: 0x3c4d80,
+    teto: 0x0f1530,
+    viga: 0x44557f,
+    piso: [0x8a5a34, 0x6e4526],
+  },
+  /** A arquibancada da praia: madeira pintada de branco, tabuas azul e coral. */
+  arquibancadaDaPraia: {
+    corpo: 0xe8edf0,
+    assentoA: 0x2a7fd0,
+    assentoB: 0xff7a4d,
+    escada: 0xf7f2e6,
+    ferro: 0xc3ccd4,
+  },
+  /**
+   * A linha da praia e' AZUL, como a fita de verdade. Era branca, e branco em
+   * cima de areia no sol nao tem contraste nenhum: a linha do fundo do
+   * adversario — a que se mira — sumia.
+   */
+  line: 0x1f4fc4,
+  /** A espuma em volta do poste, e a cinta clara nela. */
+  post: 0xff6b3d,
+  cintaDoPoste: 0xfff3df,
+  /** A fita de cima da rede: escura, pra recortar tanto na areia quanto no mar. */
+  fitaDaRede: 0x14306e,
   home: 0x2970d1,
   away: 0xd94d38,
-  /**
-   * O par QUENTE/FRIO, que e' o que da' volume a uma cena.
-   *
-   * O sol era quase branco (0xfff7e6) e a luz de ceu um cinza-azulado morno:
-   * com os dois quase da mesma cor, a face iluminada e a face na sombra saiam
-   * do mesmo tom e o corpo ficava CHAPADO. Nao e' falta de luz, e' falta de
-   * diferenca entre as duas.
-   *
-   * Agora o sol e' ambar de fim de tarde e a luz de ceu e' azul de verdade. A
-   * mesma superficie ganha lado quente e lado frio, e e' dai que vem o relevo —
-   * a sombra deixa de ser "o mesmo, mais escuro" e passa a ser outra cor.
-   *
-   * `groundLight` e' o que a areia devolve por baixo: dourado, nao marrom, pra
-   * a sombra na areia nao virar um buraco cinza.
-   */
-  sunLight: 0xffe7b8,
-  skyLight: 0x6ba4de,
-  groundLight: 0xc49a63,
 } as const;
 
 /**
@@ -1193,9 +1166,7 @@ export const ORLA = {
   periodoDaOnda: 7.5,
   /** A faixa de areia molhada antes da agua (m): onde a onda chega e volta. */
   faixaMolhada: 4,
-  /** As cores da agua, da beira pro fundo, e a da espuma. */
-  aguaRasa: 0x35c7c2,
-  aguaFunda: 0x1477c4,
+  /** A cor da espuma. As da agua mudam com a hora: moram em `AMBIENTES`. */
   espuma: 0xf4fbff,
   /** A areia molhada: a mesma areia, mais escura e mais saturada. */
   areiaMolhada: 0xc2a679,
@@ -1204,7 +1175,225 @@ export const ORLA = {
   coqueiros: 46,
   guardaSois: 14,
   barracas: 5,
-  nuvens: 16,
+} as const;
+
+/**
+ * O CAMPEONATO montado na areia: placas, arquibancada com gente, varal de
+ * luzes, torres de refletor e bandeiras em volta das quadras.
+ *
+ * Tudo e' medido a partir da ZONA LIVRE (os 4 m em volta da quadra) e nada
+ * entra nela: nenhuma destas coisas tem colisor pro atleta, e um banco ali
+ * seria atravessado no meio de um peixinho. Quem PASSEIA pela areia e'
+ * empurrado pra fora delas (`world/evento.ts`).
+ *
+ * O que manda no tamanho e' a camera de jogo. Ela ve' so' 2,5 graus acima do
+ * horizonte: a 28 m, nada acima de 5 m aparece. Por isso o varal tem 4,6 m — no
+ * alto do quadro, atras do adversario — e so' o mastro das torres entra na tela.
+ */
+export const EVENTO = {
+  /** Metros da zona livre ate' as placas, e o tamanho de cada uma. */
+  folgaDasPlacas: 0.7,
+  placa: { largura: 3.2, altura: 0.8, porLado: 4 },
+  arquibancada: {
+    fileiras: 3,
+    /** Fundura e altura de cada degrau (m). Gente sentada tem 40 cm de coxa e 40 de canela. */
+    fundo: 0.75,
+    degrau: 0.42,
+    /** Meia largura do espinhaco, entre os dois lados. */
+    espinhaco: 0.3,
+    meioComprimento: 6.5,
+    /** Das placas ate' o primeiro degrau: por aqui se passa andando. */
+    passagem: 1.75,
+    /** Entre uma pessoa e outra (m), e quanto dos lugares fica ocupado. */
+    assento: 0.62,
+    lotacao: 0.8,
+    /** O corredor da escada, no meio: meia largura. */
+    escada: 0.45,
+  },
+  /** Do banco ao alto da cabeca de quem esta' sentado (m). */
+  alturaDoPublico: 0.92,
+  /**
+   * `z` e' onde o cabo cruza atras da linha de fundo: ATRAS da camera de ombro
+   * (14,5 m) e fora do quadro da tatica. Entre a camera e a quadra, cada lampada
+   * apagada era um losango branco do tamanho do atleta.
+   */
+  varal: { altura: 4.6, alturaNoPublico: 5, barriga: 0.75, entreLampadas: 0.95, z: 17.2 },
+  torre: { altura: 9.5, z: 9.6 },
+  bandeira: { altura: 3.3, x: 7.9, z: 13.2 },
+} as const;
+
+/**
+ * O GINASIO: o salao fechado em volta da quadra coberta.
+ *
+ * Quem manda no tamanho sao as cameras: a tatica fica a 21 m da rede e a 10,5
+ * de altura, e as duas (a sua, e a de quem entra na sala online, do outro lado)
+ * tem que caber do lado de DENTRO da parede.
+ */
+export const GINASIO = {
+  meiaX: 19,
+  meiaZ: 25,
+  altura: 13,
+  arquibancada: {
+    fileiras: 6,
+    fundo: 0.82,
+    degrau: 0.44,
+    assento: 0.62,
+    lotacao: 0.86,
+    /** Meia largura de cada escada, e quantos blocos de cadeira cada lado tem. */
+    escada: 0.5,
+    /** Onde comeca o primeiro degrau, da rede ou do eixo da quadra (m), e ate' onde vai. */
+    lado: { comeco: 10.7, meioComprimento: 13.2, blocos: 3 },
+    fundoDaQuadra: { comeco: 16.4, meioComprimento: 9.2, blocos: 2 },
+  },
+  /** Do banco ao alto da cabeca (m). */
+  alturaDoPublico: 0.92,
+  /** A fita de propaganda na parede, acima da ultima fileira. */
+  fita: { y: 4.25, altura: 0.85, largura: 3.4 },
+  /** O placar de verdade, na parede de cada fundo. */
+  placar: { largura: 7.2, altura: 1.8, y: 4 },
+  /** Os fachos de luz: raio em cima e embaixo, e o quanto aparecem no ar. */
+  facho: { raioEmCima: 0.3, raioEmbaixo: 2.7, forca: 0.05 },
+} as const;
+
+/**
+ * A HORA DO DIA: a luz, o ceu, o mar e o acabamento da imagem, tudo junto.
+ *
+ * Uma receita por hora, e nao numeros soltos em cada modulo: a nevoa tem que
+ * ser da cor do ceu, a luz tem que vir de onde o sol esta', o mar reflete o
+ * horizonte. Mexer num sem os outros e' como a praia fica feia. Quem mistura
+ * uma hora na outra e' `world/ambiente.ts`.
+ *
+ * Os angulos sao da camera de jogo: AZIMUTE 0 e' pra onde ela olha (o mar),
+ * positivo pra direita da tela; ALTURA e' em graus acima do horizonte.
+ *
+ * O ASTRO (o que se ve' no ceu) e a LUZ (o que faz sombra) tem angulos
+ * separados de proposito. Sol encostado no mar e' lindo no ceu e pessimo como
+ * luz: a 3 graus a sombra tem 35 m e tudo que olha pra camera fica no escuro.
+ */
+export const AMBIENTES = {
+  dia: {
+    cores: {
+      horizonte: 0xbfe3f7, meio: 0x5fb2ea, zenite: 0x1b5fb8, astro: 0xfff1cf, nuvem: 0xffffff,
+      luz: 0xffecc8, doCeu: 0x79b0e6, doChao: 0xcfa877,
+      aguaRasa: 0x35c7c2, aguaFunda: 0x0f6db8, reflexo: 0x9fd0ee, cintilacao: 0xffffff, contorno: 0x9dbbe6,
+      sombras: 0x20407a, luzes: 0xfff2d6,
+    },
+    valores: {
+      astroAzimute: 150, astroAltura: 52, halo: 0.5, disco: 5, estrelas: 0,
+      luzAzimute: 145, luzAltura: 50, forcaDaLuz: 3.3, preenchimento: 1.05, sombra: 0.74,
+      nevoaPerto: 30, nevoaLonge: 230, escuro: 0, refletores: 0, cintila: 0.35, pisoDeLuz: 0.2,
+      exposicao: 1.14, saturacao: 1.1, contraste: 1.08, brilho: 0.28, vinheta: 0.14,
+    },
+  },
+  /**
+   * A hora dourada. O sol do ceu fica em cima do mar, na frente da camera; a
+   * LUZ vem do lado, um pouco de tras. Vindo de onde o sol esta', tudo que olha
+   * pra camera — inclusive o adversario inteiro — ficava na sombra.
+   */
+  tarde: {
+    cores: {
+      horizonte: 0xffd08c, meio: 0xf79a70, zenite: 0x4470c4, astro: 0xffd98a, nuvem: 0xffe0c2,
+      luz: 0xffcf9a, doCeu: 0x9fb2ee, doChao: 0xd6a583,
+      aguaRasa: 0x3fb3ad, aguaFunda: 0x1b5f9e, reflexo: 0x8fb6cc, cintilacao: 0xffd58c, contorno: 0xffc78a,
+      sombras: 0x33307c, luzes: 0xffe6b8,
+    },
+    valores: {
+      astroAzimute: 20, astroAltura: 9, halo: 0.7, disco: 9, estrelas: 0,
+      luzAzimute: 108, luzAltura: 30, forcaDaLuz: 3.5, preenchimento: 1.45, sombra: 0.74,
+      nevoaPerto: 34, nevoaLonge: 260, escuro: 0, refletores: 0.15, cintila: 1, pisoDeLuz: 0.24,
+      exposicao: 1.08, saturacao: 1.06, contraste: 1.08, brilho: 0.42, vinheta: 0.26,
+    },
+  },
+  /** O sol encostado no mar. Dura pouco de proposito: e' a passagem pra noite. */
+  crepusculo: {
+    cores: {
+      horizonte: 0xff9d70, meio: 0xc06292, zenite: 0x30307a, astro: 0xffb060, nuvem: 0xf0929a,
+      luz: 0xffb894, doCeu: 0x8f8ce6, doChao: 0xc09a98,
+      aguaRasa: 0x5c86ae, aguaFunda: 0x2f3f86, reflexo: 0xc9718c, cintilacao: 0xffa45e, contorno: 0xffa07a,
+      sombras: 0x3d2a86, luzes: 0xffd0a8,
+    },
+    valores: {
+      astroAzimute: 20, astroAltura: 2.4, halo: 1.3, disco: 10, estrelas: 0.2,
+      luzAzimute: 108, luzAltura: 22, forcaDaLuz: 2.6, preenchimento: 1.6, sombra: 0.62,
+      nevoaPerto: 34, nevoaLonge: 250, escuro: 0.3, refletores: 0.6, cintila: 1.3, pisoDeLuz: 0.26,
+      exposicao: 1.18, saturacao: 1.04, contraste: 1.06, brilho: 0.5, vinheta: 0.32,
+    },
+  },
+  /** Refletor aceso: a quadra e' a ilha de luz, e o resto da praia vira fundo. */
+  noite: {
+    cores: {
+      horizonte: 0x3a5478, meio: 0x1b2c4e, zenite: 0x0a1122, astro: 0xe9f0ff, nuvem: 0x34435f,
+      luz: 0xfff0d9, doCeu: 0x6680b8, doChao: 0x5f5548,
+      aguaRasa: 0x2a5c72, aguaFunda: 0x12283f, reflexo: 0x33496b, cintilacao: 0xd4e4ff, contorno: 0x9cbcff,
+      sombras: 0x1c2f5c, luzes: 0xfff0cf,
+    },
+    valores: {
+      astroAzimute: -17, astroAltura: 6.5, halo: 0.22, disco: 2.2, estrelas: 1,
+      luzAzimute: -125, luzAltura: 56, forcaDaLuz: 3.1, preenchimento: 0.8, sombra: 0.82,
+      nevoaPerto: 34, nevoaLonge: 220, escuro: 1, refletores: 1, cintila: 0.7, pisoDeLuz: 0.16,
+      exposicao: 1.12, saturacao: 1.04, contraste: 1.1, brilho: 0.6, vinheta: 0.4,
+    },
+  },
+  /** Dentro do ginasio nao ha' hora: luz de teto, branca, igual sempre. */
+  ginasio: {
+    cores: {
+      horizonte: 0x2a3550, meio: 0x2a3550, zenite: 0x2a3550, astro: 0xffffff, nuvem: 0xffffff,
+      luz: 0xfff4e2, doCeu: 0xa9c0dd, doChao: 0xb58a66,
+      aguaRasa: 0x35c7c2, aguaFunda: 0x1477c4, reflexo: 0xffffff, cintilacao: 0xffffff, contorno: 0xbcd0f0,
+      sombras: 0x20407a, luzes: 0xfff2d6,
+    },
+    valores: {
+      astroAzimute: 150, astroAltura: 52, halo: 0, disco: 0, estrelas: 0,
+      luzAzimute: 150, luzAltura: 66, forcaDaLuz: 2.9, preenchimento: 1.2, sombra: 0.6,
+      nevoaPerto: 60, nevoaLonge: 400, escuro: 0, refletores: 1, cintila: 0, pisoDeLuz: 0.2,
+      exposicao: 1.1, saturacao: 1.08, contraste: 1.06, brilho: 0.34, vinheta: 0.25,
+    },
+  },
+} as const;
+
+export const HORA = {
+  /**
+   * Quantas "horas" (de uma receita pra outra) o ceu anda por segundo, no
+   * maximo. Quando a hora passa com o placar, cada ponto empurra o ALVO e o ceu
+   * vai atras devagar: a luz mudar num estalo no meio do rally tira o olho da
+   * bola.
+   */
+  passo: 0.03,
+  /**
+   * Em que fracao do set a noite chega. Antes do fim: os ultimos pontos, que
+   * sao os que decidem, sao jogados de refletor aceso.
+   */
+  noiteEm: 0.72,
+  /**
+   * A luz e' longe assim (m). Perto demais, com o sol baixo, um coqueiro ficava
+   * ATRAS da luz e nao fazia sombra.
+   */
+  distanciaDaLuz: 62,
+  /**
+   * O alcance de cada refletor na areia (m): o retangulo claro em volta da
+   * quadra, a partir de quantos metros PRA DENTRO dele a luz comeca a cair, e
+   * em quantos metros pra fora ela acaba. Caindo ja' de dentro, o meio da
+   * quadra e' o ponto mais claro da tela — que e' onde esta' o jogo.
+   */
+  poca: { meiaLargura: 7, meioComprimento: 11, deDentro: 9, morre: 15 },
+} as const;
+
+/**
+ * O acabamento da imagem (`core/Imagem.ts`): brilho em volta do que e' muito
+ * claro, curva de cor e vinheta. So' no grafico ALTO.
+ */
+export const IMAGEM = {
+  /**
+   * A partir de quanto uma cor transborda em brilho. Acima de 1 de proposito:
+   * a areia no sol chega perto de 1, e com limiar menor a praia inteira
+   * embaca — brilho em tudo e' o mesmo que brilho em nada.
+   */
+  limiar: 1.15,
+  joelho: 0.5,
+  /** Quantas vezes a imagem e' reduzida a' metade. Cinco: 1080p vira 34 px, um halo de tela inteira. */
+  niveis: 5,
+  /** Suavizacao do alvo de cor (MSAA). */
+  amostras: 4,
 } as const;
 
 export const STORAGE_KEY = 'volei3d.save.v1';

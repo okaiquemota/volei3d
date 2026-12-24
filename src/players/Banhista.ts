@@ -3,6 +3,7 @@ import { ATHLETE, COURT, REDE } from '../config';
 import type { Input } from '../core/Input';
 import { clamp } from '../core/math';
 import type { Court } from '../world/Court';
+import { empurrarPraFora, type Retangulo } from '../world/evento';
 import { LIMITE_DA_PRAIA } from '../world/praia';
 import { construirAtleta, type AtletaVisual } from './buildAthlete';
 import { Corpos } from './montarCorpo';
@@ -75,6 +76,9 @@ export class Banhista {
    */
   limite: { x: number; z: number } = LIMITE_DA_PRAIA;
 
+  /** O que ele contorna andando: arquibancada, placa, poste. So' na praia. */
+  obstaculos: readonly Retangulo[] = [];
+
   constructor(cor: number, quadras: readonly Court[] = []) {
     this.cor = cor;
     this.visual = construirAtleta(cor, COURT.serveBallHeight);
@@ -89,6 +93,7 @@ export class Banhista {
       // Na rede, o banhista tambem entra ate' o fundo e e' empurrado de volta
       // (`Arena.encostarNaRede`); o poste continua duro.
       for (const quadra of quadras) quadra.desviarDaRede(out, ATHLETE.radius, out, REDE.corpo.folgaMinima);
+      empurrarPraFora(out, ATHLETE.radius, this.obstaculos);
       return out;
     });
   }

@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { COLORS, ORLA } from '../config';
-import { fimDaAreiaSeca, linhaDaAguaGlsl, planejarOrla, type Peca } from './orla';
+import { ORLA } from '../config';
+import { direcaoNoCeu, type Ambiente } from './ambiente';
+import { construirEvento } from './buildEvento';
+import { LUZ_DA_HORA, porPocaDeLuz } from './luzDaHora';
+import type { Retangulo } from './evento';
+import { SERRA, VELEIROS, fimDaAreiaSeca, linhaDaAguaGlsl, planejarOrla, type Monte, type Peca } from './orla';
+import { cano, cor, lugar, peca } from './pecas';
 
 /**
- * A orla desenhada: mar, coqueiros, guarda-sois, barracas, morros e nuvens.
+ * A orla desenhada: mar, coqueiros, guarda-sois, barracas, morros e, no meio
+ * dela, o campeonato (`buildEvento`).
  *
  * O ONDE mora em `orla.ts` (puro, com teste); aqui so' se desenha. E se
  * desenha barato, porque isto aparece no menu de todo mundo, inclusive no
@@ -15,64 +21,28 @@ import { fimDaAreiaSeca, linhaDaAguaGlsl, planejarOrla, type Peca } from './orla
  *             numa geometria so' custa nada e vira um desenho (e um de sombra).
  *   sombras   UMA malha de discos: o pe' de cada coisa assentado na areia.
  *   mar       UM plano, com a onda, a espuma e a areia molhada no shader.
- *   nuvens    UMA malha, sem nevoa e sem luz, la' no fundo do ceu.
  *
- * Quatro desenhos pra uma praia inteira. Nada nasce ou morre no laco: o que
- * anda (a onda, as nuvens) anda por uniforme e por rotacao.
+ * Tres desenhos pra uma praia inteira, e mais os quatro do campeonato. Nada
+ * nasce ou morre no laco: o que anda (a onda, o pano, a torcida) anda no shader.
+ * As nuvens sao do ceu (`buildSky`): aqui elas eram bolas facetadas, e pareciam
+ * papelao na frente de um ceu pintado.
  */
 export interface OrlaConstruida {
   raiz: THREE.Group;
   descartaveis: Array<{ dispose(): void }>;
-  /** Avanca a onda e as nuvens. `dt` e' tempo de JOGO: em camera lenta o mar vai junto. */
+  /** Avanca a onda, o vento e a torcida. `dt` e' tempo de JOGO: em camera lenta o mar vai junto. */
   atualizar(dt: number): void;
+  /** Pinta a hora do dia no mar, e acende o varal e os refletores. */
+  aplicar(ambiente: Ambiente): void;
+  /** O publico de uma quadra (indice em `PRAIA`) comemora um ponto. */
+  comemorar(quadra: number): void;
+  /** O que quem passeia pela areia tem que contornar. */
+  readonly obstaculos: readonly Retangulo[];
 }
 
 // Temporarios da MONTAGEM (roda uma vez, na carga).
-const _m = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
-const _e = new THREE.Euler();
-const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
-const _c = new THREE.Color();
 const _a = new THREE.Vector3();
-const _b = new THREE.Vector3();
-const _d = new THREE.Vector3();
-
-type Pintura = (centro: THREE.Vector3, triangulo: number) => THREE.ColorRepresentation;
-
-/**
- * Prepara uma peca pra entrar na malha unica: sem indice, sem UV, com cor
- * por TRIANGULO (o visual e' facetado de proposito, como o resto do jogo) e
- * levada pro lugar dela no mundo.
- */
-function peca(geo: THREE.BufferGeometry, matriz: THREE.Matrix4, pintura: Pintura): THREE.BufferGeometry {
-  const solta = geo.index ? geo.toNonIndexed() : geo;
-  if (solta !== geo) geo.dispose();
-  solta.deleteAttribute('uv');
-  solta.deleteAttribute('normal');
-  const pos = solta.getAttribute('position') as THREE.BufferAttribute;
-  const cores = new Float32Array(pos.count * 3);
-  for (let t = 0; t < pos.count / 3; t++) {
-    _a.fromBufferAttribute(pos, t * 3);
-    _b.fromBufferAttribute(pos, t * 3 + 1);
-    _d.fromBufferAttribute(pos, t * 3 + 2);
-    _p.copy(_a).add(_b).add(_d).multiplyScalar(1 / 3);
-    _c.set(pintura(_p, t));
-    for (let k = 0; k < 3; k++) _c.toArray(cores, (t * 3 + k) * 3);
-  }
-  solta.setAttribute('color', new THREE.BufferAttribute(cores, 3));
-  solta.applyMatrix4(matriz);
-  return solta;
-}
-
-function lugar(x: number, y: number, z: number, giroY: number, escala: number, incX = 0, incZ = 0): THREE.Matrix4 {
-  _e.set(incX, giroY, incZ, 'YXZ');
-  _q.setFromEuler(_e);
-  return _m.compose(_p.set(x, y, z), _q, _s.setScalar(escala)).clone();
-}
-
-const cor = (hex: number, variacao: number): THREE.Color =>
-  new THREE.Color(hex).multiplyScalar(1 + variacao);
 
 // ------------------------------------------------------------------ coqueiro
 
@@ -184,50 +154,88 @@ function barraca(p: Peca, partes: THREE.BufferGeometry[]): void {
 
 // ------------------------------------------------------------- morro e ilha
 
-function morro(p: Peca, partes: THREE.BufferGeometry[]): void {
-  const raio = 30 * p.escala;
-  const altura = (16 + p.variante * 14) * p.escala;
-  const geo = new THREE.IcosahedronGeometry(1, 1);
-  const m = new THREE.Matrix4().compose(_p.set(p.x, -altura * 0.25, p.z), _q.setFromAxisAngle(_a.set(0, 1, 0), p.giro), _s.set(raio, altura, raio * 0.8));
-  partes.push(peca(geo, m, (c, t) => cor(c.y > 0.55 ? 0x6f9c55 : 0x557f42, ((t * 37) % 5) * 0.025)));
-}
+const MATO = [0x4c7d3c, 0x3f6d34, 0x5b8a45, 0x47743a] as const;
+const PEDRA = [0x9d8f80, 0x8a7c6e, 0xaa9c8b, 0x7d7064] as const;
 
-function ilha(p: Peca, partes: THREE.BufferGeometry[]): void {
-  morro({ ...p, escala: 0.55 }, partes);
-  // A faixa de areia em volta, um palmo acima da agua.
-  const anel = new THREE.CylinderGeometry(19, 21, 0.7, 12, 1).translate(0, 0, 0);
-  partes.push(peca(anel, lugar(p.x, 0, p.z, 0, 1), () => 0xe6d3a8));
-}
-
-// -------------------------------------------------------------------- nuvens
-
-function nuvens(): THREE.BufferGeometry {
-  const rnd = ((s: number) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; })(ORLA.semente + 1);
-  const partes: THREE.BufferGeometry[] = [];
-  for (let n = 0; n < ORLA.nuvens; n++) {
-    const angulo = (n / ORLA.nuvens) * Math.PI * 2 + rnd() * 0.3;
-    const raio = 230 + rnd() * 90;
-    const cx = Math.cos(angulo) * raio;
-    const cz = Math.sin(angulo) * raio;
-    const cy = 55 + rnd() * 60;
-    const tamanho = 14 + rnd() * 14;
-    const bolas = 4 + Math.floor(rnd() * 3);
-    for (let b = 0; b < bolas; b++) {
-      const geo = new THREE.IcosahedronGeometry(1, 1);
-      const r = tamanho * (0.55 + rnd() * 0.5);
-      const dx = (b - bolas / 2) * tamanho * 0.55;
-      // A nuvem se alinha com a tangente da volta: assim ela mostra o lado comprido.
-      const m = new THREE.Matrix4().compose(
-        _p.set(cx - Math.sin(angulo) * dx, cy + rnd() * tamanho * 0.25, cz + Math.cos(angulo) * dx),
-        _q.setFromAxisAngle(_a.set(0, 1, 0), -angulo),
-        _s.set(r, r * 0.5, r * 0.75),
-      );
-      partes.push(peca(geo, m, (c) => (c.y < -0.15 ? 0xd7e2ef : c.y < 0.25 ? 0xeef3f9 : 0xffffff)));
+/**
+ * Um monte em aneis: colina de mato ou pedra de granito.
+ *
+ * Eram icosaedros achatados, e de longe liam como almofadas. O que faz um monte
+ * parecer monte e' o PERFIL: a pedra sobe quase em pe' e arredonda em cima
+ * (`dureza` 1), a colina e' uma barriga. Onde a parede fica ingreme demais pra
+ * segurar terra, aparece a pedra.
+ */
+function monte(m: Monte, fase: number, partes: THREE.BufferGeometry[]): void {
+  const ANEIS = 9;
+  const GOMOS = 18;
+  const a = 1.7 + 1.5 * m.dureza;
+  const b = 1.25 - 0.72 * m.dureza;
+  const perfil = (r: number): number => Math.max(0, 1 - r ** a) ** b;
+  const ponto = (anel: number, gomo: number): [number, number, number] => {
+    const r = (anel / ANEIS) ** 0.8;
+    const t = (gomo / GOMOS) * Math.PI * 2;
+    // O contorno serpenteia, e o topo sai do meio: nenhum monte e' um pudim.
+    const largo = m.raio * (1 + 0.16 * Math.sin(2 * t + fase) + 0.1 * Math.sin(5 * t + fase * 2.3));
+    const y = m.altura * perfil(r) * (1 + 0.1 * Math.sin(3 * t + fase * 1.7) * Math.sin(r * 5) * r);
+    const pende = m.raio * 0.16 * (y / m.altura);
+    return [Math.cos(t) * largo * r + Math.cos(fase) * pende, y - 0.6, Math.sin(t) * largo * r + Math.sin(fase) * pende];
+  };
+  const v: number[] = [];
+  for (let k = 0; k < ANEIS; k++) {
+    for (let g = 0; g < GOMOS; g++) {
+      const p0 = ponto(k, g), p1 = ponto(k, g + 1), q0 = ponto(k + 1, g), q1 = ponto(k + 1, g + 1);
+      if (k > 0) v.push(...p0, ...p1, ...q1);
+      v.push(...p0, ...q1, ...q0);
     }
   }
-  const juntas = mergeGeometries(partes)!;
-  for (const g of partes) g.dispose();
-  return juntas;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  const arr = v;
+  partes.push(peca(geo, lugar(m.x, 0, m.z, 0, 1), (c, t) => {
+    // Inclinacao do triangulo: a altura que ele ganha pelo tanto que anda.
+    const o = t * 9;
+    _a.set(arr[o + 3]! - arr[o]!, arr[o + 4]! - arr[o + 1]!, arr[o + 5]! - arr[o + 2]!);
+    _s.set(arr[o + 6]! - arr[o]!, arr[o + 7]! - arr[o + 1]!, arr[o + 8]! - arr[o + 2]!);
+    const plano = Math.abs(_a.cross(_s).normalize().y);
+    const sorte = ((t * 37) % 11) / 11;
+    const alto = c.y / m.altura;
+    const dePedra = plano < 0.42 + 0.2 * m.dureza * sorte && alto > 0.12 && m.dureza > 0.05;
+    return dePedra ? cor(PEDRA[t % 4]!, (sorte - 0.5) * 0.14) : cor(MATO[(t * 7) % 4]!, (alto - 0.4) * 0.22 + (sorte - 0.5) * 0.1);
+  }));
+}
+
+function morro(p: Peca, partes: THREE.BufferGeometry[]): void {
+  monte({ x: p.x, z: p.z, raio: 30 * p.escala, altura: (18 + p.variante * 22) * p.escala, dureza: p.variante > 0.6 ? 0.8 : 0.2 }, p.giro, partes);
+}
+
+/**
+ * A ilha: um pao de pedra e o morro baixo que emenda nele. Baixa de proposito —
+ * ela cabe inteira na nesga de ceu que a camera de jogo enxerga.
+ */
+function ilha(p: Peca, partes: THREE.BufferGeometry[]): void {
+  monte({ x: p.x, z: p.z, raio: 11, altura: 12.6, dureza: 1 }, 0.4, partes);
+  monte({ x: p.x + 19, z: p.z + 5, raio: 15, altura: 6.4, dureza: 0.55 }, 2.1, partes);
+  monte({ x: p.x + 34, z: p.z + 2, raio: 16, altura: 3.4, dureza: 0 }, 4.4, partes);
+  monte({ x: p.x - 13, z: p.z + 4, raio: 13, altura: 3, dureza: 0.1 }, 5.2, partes);
+  partes.push(peca(new THREE.CylinderGeometry(1, 1.06, 0.7, 20, 1).scale(36, 1, 12), lugar(p.x + 10, 0, p.z - 3, 0, 1), () => 0xe6d3a8));
+}
+
+// ------------------------------------------------------------------- veleiro
+
+const VELAS = [0xfdfcf7, 0xff7a4d, 0xffd23f] as const;
+
+function veleiro(v: (typeof VELEIROS)[number], partes: THREE.BufferGeometry[]): void {
+  const base = lugar(v.x, 0, v.z, v.giro, 1, 0, 0.07);
+  const casco = new THREE.CylinderGeometry(0.95, 0.5, 0.9, 6, 1).scale(2.7, 1, 0.75).translate(0, 0.5, 0);
+  partes.push(peca(casco, base, (c) => (c.y > 0.9 ? 0xc79a62 : 0xf4f6f7)));
+  partes.push(peca(cano(0.3, 0.9, 0, 0.3, 7.4, 0, 0.07, 4), base, () => 0xe3e7ea));
+  const pano = (pontos: number[]): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pontos, 3));
+    return g;
+  };
+  partes.push(peca(pano([0.15, 1.5, 0, 0.15, 7.2, 0, -2.7, 1.6, 0.5]), base, () => VELAS[v.vela]!));
+  partes.push(peca(pano([0.5, 6.4, 0, 0.5, 1.4, 0, 2.6, 1.2, 0.35]), base, () => cor(VELAS[v.vela]!, -0.07)));
 }
 
 // -------------------------------------------------------- sombra de contato
@@ -271,7 +279,8 @@ function discos(pecas: Peca[]): THREE.BufferGeometry {
 }
 
 /**
- * A nevoa da orla, mais fraca que a do resto da cena (62%).
+ * A nevoa da orla, mais fraca que a do resto da cena: metade ate' os 150 m, e mais
+ * um pouco dali pra frente, que e' o que poe a serra atras da ilha.
  *
  * Com a nevoa inteira, a agua a 40 m ja' saia quase da cor do horizonte e o
  * mar virava uma faixa branca no alto da tela. Mar de verdade segura a cor
@@ -284,7 +293,7 @@ function discos(pecas: Peca[]): THREE.BufferGeometry {
  */
 const NEVOA_DA_ORLA = `
   #ifdef USE_FOG
-    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth) * 0.62;
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth) * (0.52 + 0.1 * smoothstep(150.0, 330.0, vFogDepth));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
   #endif`;
 
@@ -303,26 +312,39 @@ const NEVOA_DA_ORLA = `
  * transparente e escurece em 2 m por cima da seca. Sem isso o fim do plano
  * seria uma linha reta riscada na praia.
  */
-function materialDoMar(tempo: { value: number }): THREE.MeshStandardMaterial {
+interface UniformesDoMar {
+  tempoDoMar: { value: number };
+  aguaRasa: { value: THREE.Color };
+  aguaFunda: { value: THREE.Color };
+  ceuNoMar: { value: THREE.Color };
+  corDaCintilacao: { value: THREE.Color };
+  /** O quanto o caminho do astro brilha na agua, e pra onde ele esta'. */
+  cintila: { value: number };
+  praOAstro: { value: THREE.Vector3 };
+}
+
+function materialDoMar(uniformes: UniformesDoMar): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.2, metalness: 0 });
   const omega = (Math.PI * 2) / ORLA.periodoDaOnda;
   const f = (n: number): string => n.toFixed(4);
   const seco = ORLA.vaiEVem + ORLA.faixaMolhada;
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.tempoDoMar = tempo;
-    shader.uniforms.aguaRasa = { value: new THREE.Color(ORLA.aguaRasa) };
-    shader.uniforms.aguaFunda = { value: new THREE.Color(ORLA.aguaFunda) };
+    Object.assign(shader.uniforms, uniformes, { escuroDaHora: LUZ_DA_HORA.escuro });
     shader.uniforms.espumaDoMar = { value: new THREE.Color(ORLA.espuma) };
     shader.uniforms.areiaMolhada = { value: new THREE.Color(ORLA.areiaMolhada) };
-    shader.uniforms.ceuNoMar = { value: new THREE.Color(COLORS.horizonte) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vNoMar;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvNoMar = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vNoMar;
-        uniform float tempoDoMar;
-        uniform vec3 aguaRasa, aguaFunda, espumaDoMar, areiaMolhada, ceuNoMar;
+        uniform float tempoDoMar, cintila, escuroDaHora;
+        uniform vec3 aguaRasa, aguaFunda, espumaDoMar, areiaMolhada, ceuNoMar, corDaCintilacao, praOAstro;
+        float sorteDoMar(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
         ${linhaDaAguaGlsl()}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // d > 0 e' mar na mare media; a onda empurra a borda pra frente e pra tras.
@@ -357,8 +379,27 @@ function materialDoMar(tempo: { value: number }): THREE.MeshStandardMaterial {
         // rasante o olhar, mais a agua vira ceu (Fresnel). E' o que faz o mar
         // longe clarear ate' o horizonte em vez de ficar azul chapado.
         float fresnel = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0) * pesoDaAgua;
-        totalEmissiveRadiance += ceuNoMar * fresnel * 0.45;
-        diffuseColor.rgb *= 1.0 - fresnel * 0.4;`)
+        totalEmissiveRadiance += ceuNoMar * fresnel * 0.4;
+        diffuseColor.rgb *= 1.0 - fresnel * 0.45;
+        // O caminho do sol (ou da lua): uma faixa na direcao do astro, feita de
+        // faiscas perto e lisa longe, onde uma faisca e' menor que um pixel.
+        vec2 doOlho = vNoMar - cameraPosition.xz;
+        float longe = length(doOlho);
+        vec2 rumo = normalize(praOAstro.xz + vec2(1e-4));
+        float deLado = dot(doOlho / longe, vec2(-rumo.y, rumo.x));
+        float deFrente = step(0.0, dot(doOlho, rumo));
+        float largura = 0.055 + 5.0 / longe;
+        float caminho = exp(-deLado * deLado / (largura * largura)) * deFrente;
+        vec2 grade = vec2(vNoMar.x * 1.5, vNoMar.y * 0.62);
+        float faisca = sorteDoMar(floor(grade));
+        faisca = pow(0.5 + 0.5 * sin(tempoDoMar * (1.4 + 3.0 * faisca) + faisca * 60.0), 5.0);
+        faisca *= 1.0 - smoothstep(0.2, 0.5, length((fract(grade) - 0.5) * vec2(0.75, 1.0)));
+        float brilho = mix(faisca * 2.6, 0.42, smoothstep(45.0, 150.0, longe));
+        totalEmissiveRadiance += corDaCintilacao * caminho * brilho * cintila * pesoDaAgua;`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // O refletor da quadra nao chega no mar: de noite ele so' tem o ceu.
+        reflectedLight.directDiffuse *= 1.0 - escuroDaHora;
+        reflectedLight.directSpecular *= 1.0 - escuroDaHora;`)
       .replace('#include <fog_fragment>', NEVOA_DA_ORLA);
   };
   material.customProgramCacheKey = () => 'mar-da-orla';
@@ -374,7 +415,10 @@ export function construirOrla(): OrlaConstruida {
   const pecas = planejarOrla();
 
   // Cenario parado: uma geometria, um material com cor de vertice, facetado.
-  const partes: THREE.BufferGeometry[] = [];
+  const evento = construirEvento();
+  raiz.add(evento.raiz);
+  descartaveis.push(evento);
+  const partes: THREE.BufferGeometry[] = evento.partes;
   for (const p of pecas) {
     if (p.tipo === 'coqueiro') coqueiro(p, partes);
     else if (p.tipo === 'guardaSol') guardaSol(p, partes);
@@ -382,6 +426,7 @@ export function construirOrla(): OrlaConstruida {
     else if (p.tipo === 'morro') morro(p, partes);
     else ilha(p, partes);
   }
+  SERRA.forEach((m, i) => monte(m, i * 1.9 + 0.7, partes));
   const geoCenario = mergeGeometries(partes)!;
   for (const g of partes) g.dispose();
   geoCenario.computeVertexNormals();
@@ -403,8 +448,10 @@ export function construirOrla(): OrlaConstruida {
    * orla sem lavar o resto da cena.
    */
   matCenario.onBeforeCompile = (shader) => {
+    porPocaDeLuz(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.2;')
+      // De noite esse piso cai junto: ele e' a luz do dia rebatida na areia.
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(0.2, 0.035, escuroDaHora);')
       .replace('#include <fog_fragment>', NEVOA_DA_ORLA);
   };
   matCenario.customProgramCacheKey = () => 'cenario-da-orla';
@@ -413,6 +460,23 @@ export function construirOrla(): OrlaConstruida {
   cenario.receiveShadow = true;
   raiz.add(cenario);
   descartaveis.push(geoCenario, matCenario);
+
+  const geoAltos = mergeGeometries(evento.semSombra)!;
+  for (const g of evento.semSombra) g.dispose();
+  geoAltos.computeVertexNormals();
+  raiz.add(new THREE.Mesh(geoAltos, matCenario));
+  descartaveis.push(geoAltos);
+
+  // Os veleiros andam (devagar), entao sao outra malha com o mesmo material.
+  const doMarAlto: THREE.BufferGeometry[] = [];
+  for (const v of VELEIROS) veleiro(v, doMarAlto);
+  const geoVeleiros = mergeGeometries(doMarAlto)!;
+  for (const g of doMarAlto) g.dispose();
+  geoVeleiros.computeVertexNormals();
+  const veleiros = new THREE.Mesh(geoVeleiros, matCenario);
+  veleiros.name = 'veleiros';
+  raiz.add(veleiros);
+  descartaveis.push(geoVeleiros);
 
   // Discos de contato no pe' de cada coisa.
   const texSombra = texturaDaSombra();
@@ -428,20 +492,20 @@ export function construirOrla(): OrlaConstruida {
   // Alem do `far` da camera: a borda do plano nunca aparece, quem corta e' o recorte.
   const FIM = 520;
   const geoMar = new THREE.PlaneGeometry(1040, FIM - inicio).rotateX(-Math.PI / 2).translate(0, 0.04, (inicio + FIM) / 2);
-  const tempo = { value: 0 };
-  const matMar = materialDoMar(tempo);
+  const doMar: UniformesDoMar = {
+    tempoDoMar: { value: 0 },
+    aguaRasa: { value: new THREE.Color() },
+    aguaFunda: { value: new THREE.Color() },
+    ceuNoMar: { value: new THREE.Color() },
+    corDaCintilacao: { value: new THREE.Color() },
+    cintila: { value: 0 },
+    praOAstro: { value: new THREE.Vector3(0, 0, 1) },
+  };
+  const matMar = materialDoMar(doMar);
   const mar = new THREE.Mesh(geoMar, matMar);
   mar.name = 'mar';
   raiz.add(mar);
   descartaveis.push(geoMar, matMar);
-
-  // Nuvens: sem luz e sem nevoa, como a cupula — elas SAO o ceu.
-  const geoNuvens = nuvens();
-  const matNuvens = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-  const ceuDeNuvens = new THREE.Mesh(geoNuvens, matNuvens);
-  ceuDeNuvens.name = 'nuvens';
-  raiz.add(ceuDeNuvens);
-  descartaveis.push(geoNuvens, matNuvens);
 
   let relogio = 0;
   return {
@@ -451,8 +515,20 @@ export function construirOrla(): OrlaConstruida {
       // Volta a zero de hora em hora: com o float do shader, um tempo de dias
       // perde casas e a onda comeca a andar aos trancos.
       relogio = (relogio + dt) % 3600;
-      tempo.value = relogio;
-      ceuDeNuvens.rotation.y += dt * 0.0025;
+      doMar.tempoDoMar.value = relogio;
+      veleiros.position.set(Math.sin(relogio * 0.021) * 16, Math.sin(relogio * 0.8) * 0.06, 0);
+      evento.atualizar(dt);
+    },
+    comemorar: evento.comemorar,
+    obstaculos: evento.obstaculos,
+    aplicar({ cores, valores }: Ambiente): void {
+      doMar.aguaRasa.value.copy(cores.aguaRasa);
+      doMar.aguaFunda.value.copy(cores.aguaFunda);
+      doMar.ceuNoMar.value.copy(cores.reflexo);
+      doMar.corDaCintilacao.value.copy(cores.cintilacao);
+      doMar.cintila.value = valores.cintila;
+      direcaoNoCeu(valores.astroAzimute, valores.astroAltura, doMar.praOAstro.value);
+      evento.acender(valores.refletores);
     },
   };
 }

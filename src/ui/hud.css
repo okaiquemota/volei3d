@@ -20,12 +20,12 @@
   --lapis: #10131f;
   --lapis-2: rgba(16, 19, 31, 0.64);
   /* Contorno de adesivo: letra solta sobre a cena tem que ler na areia clara, no
-     mar e no branco do estudio, e sombra borrada nao segura nos tres. */
+     mar e na torcida do ginasio, e sombra borrada nao segura nos tres. */
   --contorno: 0.07em 0 var(--lapis), -0.07em 0 var(--lapis), 0 0.07em var(--lapis), 0 -0.07em var(--lapis),
     0.05em 0.05em var(--lapis), -0.05em 0.05em var(--lapis), 0.05em -0.05em var(--lapis), -0.05em -0.05em var(--lapis),
     0 0.13em 0 var(--lapis);
   /* O cartao pousa na cena por um degrau escuro, e nao por uma sombra solta: e'
-     o que segura a borda dele contra o branco do cenario QUADRA. */
+     o que segura a borda dele contra a areia clara e contra as placas acesas. */
   --degrau: 0 0 0 1px rgba(16, 19, 31, 0.22), 0 0.18em 0 rgba(16, 19, 31, 0.6), 0 0.5em 1.1em rgba(16, 19, 31, 0.28);
   --borda-x: calc(1.5em + env(safe-area-inset-left));
   --borda-y: calc(1.3em + env(safe-area-inset-top));

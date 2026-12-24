@@ -1,10 +1,17 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ESTADIO } from '../config';
+import { porPocaDeLuz } from './luzDaHora';
+import { cano, sorteio } from './pecas';
 
 /**
- * A torcida na arquibancada.
+ * A torcida: gente sentada que se levanta e joga os bracos pra cima no ponto.
  *
- * Os lugares NAO estao escritos aqui. Eles sao descobertos por raycast contra a
+ * `sentarTorcida` recebe os lugares e serve a qualquer arquibancada (a da
+ * praia vem de `evento.ts`, a do ginasio tambem); `construirTorcida` descobre
+ * os do ESTADIO.
+ *
+ * Os do estadio NAO estao escritos aqui. Eles sao descobertos por raycast contra a
  * geometria dos degraus: uma grade de raios cai de cima, e onde o raio bate numa
  * superficie HORIZONTAL acima do chao, senta uma pessoa.
  *
@@ -60,56 +67,255 @@ const CAMISAS = [
 /** Tons de pele, pra cabeca nao sair toda da mesma cor. */
 const PELES = [0xf0c8a0, 0xd9a273, 0xa9714a, 0x7a4b2a, 0x513024];
 
+/** Cabelos: quase todo mundo escuro, um pouco de tudo. */
+const CABELOS = [0x17110d, 0x17110d, 0x2b1a10, 0x2b1a10, 0x4a2f1b, 0x6e4a26, 0xb98a45, 0x8f8a86, 0xc4472e];
+
 export interface TorcidaConstruida {
   root: THREE.Group;
   /** Quantos couberam. So' pra quem esta' medindo. */
   readonly quantidade: number;
   /** Um quadro de balanco. `dt` e' o do JOGO — em camera lenta a torcida acompanha. */
   update(dt: number): void;
-  /** Um ponto saiu: todo mundo pula. Chamado pela Arena, no evento da partida. */
-  comemorar(): void;
+  /** Um ponto saiu: quem torce pro `grupo` se levanta e pula. Sem grupo, todo mundo. */
+  comemorar(grupo?: number): void;
   dispose(): void;
 }
 
-/**
- * Gerador com semente: a mesma arquibancada em toda partida.
- *
- * Sem isto, duas capturas do mesmo angulo nunca batem — e comparar antes e
- * depois de uma mudanca vira adivinhacao. E' a mesma razao da areia ter semente.
- */
-function aleatorio(semente: number): () => number {
-  let s = semente >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+/** Um lugar: onde se senta, pra onde se olha (+Z girado) e pra que quadra se torce. */
+export interface LugarNaTorcida { x: number; y: number; z: number; giro: number; grupo?: number }
+
+export interface JeitoDaTorcida {
+  /** Do banco ao alto da cabeca, em metros. */
+  altura: number;
+  /**
+   * Com pernas penduradas na beira do degrau. No estadio elas nao cabem: o
+   * degrau encolhido tem 30 cm, e a perna atravessaria quem senta embaixo.
+   */
+  pernas: boolean;
+  /** Quantas quadras diferentes tem torcida aqui. */
+  grupos?: number;
+  semente?: number;
 }
 
+/** O teto de quadras numa torcida so': tamanho de uma lista no shader. */
+const MAX_GRUPOS = 4;
+
 /**
- * Tronco e cabeca sao DUAS malhas, e nao uma so' juntada.
+ * Uma pessoa sentada, numa malha so' — e com DUAS poses.
  *
- * Juntar sairia em um desenho em vez de dois, e custaria a cor: `instanceColor`
- * e' UMA cor por instancia, entao uma pessoa inteira numa geometria so' fica
- * monocromatica — mil pilulas coloridas. Com as duas separadas, a camisa e a
- * pele andam em listas proprias, e e' isso que faz a arquibancada ler como
- * gente e nao como textura. Dois desenhos pra mil pessoas continua barato.
+ * Eram uma capsula e uma bola, duas malhas pra ter duas cores. De perto da
+ * quadra, na praia, isso e' um pino de boliche. Agora cada vertice diz de que
+ * PARTE ele e' (camisa, pele, cabelo, bermuda) e o shader escolhe a cor daquela
+ * pessoa: a gente inteira custa um desenho.
+ *
+ * A segunda pose e' a do ponto: de pe', bracos pro alto. Cada vertice carrega
+ * as duas posicoes e o shader mistura — quem se levanta e' a placa de video.
+ *
+ * Tudo em fracao da altura (1 = do banco ao alto da cabeca), olhando pra +Z,
+ * com a origem no banco.
  */
-function pecasDoCorpo(altura: number): { tronco: THREE.BufferGeometry; cabeca: THREE.BufferGeometry } {
+const PARTE = { camisa: 0, pele: 1, cabelo: 2, bermuda: 3 } as const;
+
+function pessoa(comPernas: boolean): THREE.BufferGeometry {
+  const partes: THREE.BufferGeometry[] = [];
+  /** O quanto o corpo sobe e avanca quando se levanta: o pe' fica onde estava. */
+  const sobe = comPernas ? 0.4 : 0.1;
+  const avanca = comPernas ? 0.34 : 0;
+
+  const por = (geo: THREE.BufferGeometry, parte: number, naFesta: THREE.BufferGeometry | null, mao = 0): void => {
+    const solta = geo.index ? geo.toNonIndexed() : geo;
+    const pos = solta.getAttribute('position') as THREE.BufferAttribute;
+    const outra = naFesta ? (naFesta.index ? naFesta.toNonIndexed() : naFesta) : solta.clone().translate(0, sobe, avanca);
+    solta.deleteAttribute('uv');
+    solta.deleteAttribute('normal');
+    const tipo = new Float32Array(pos.count * 2);
+    for (let v = 0; v < pos.count; v++) {
+      tipo[v * 2] = parte;
+      // So' a ponta de cima do braco levantado balanca: o ombro fica preso.
+      tipo[v * 2 + 1] = mao ? THREE.MathUtils.clamp(((outra.getAttribute('position') as THREE.BufferAttribute).getY(v) - sobe - 0.55) * 2, 0, 1) * mao : 0;
+    }
+    solta.setAttribute('tipo', new THREE.BufferAttribute(tipo, 2));
+    solta.setAttribute('naFesta', outra.getAttribute('position').clone());
+    partes.push(solta);
+  };
+
+  // Tronco: um funil de seis lados, achatado, com o ombro fechado em cima.
+  por(new THREE.CylinderGeometry(0.175, 0.15, 0.56, 6, 1, true).scale(1, 1, 0.68).translate(0, 0.3, 0), PARTE.camisa, null);
+  por(new THREE.ConeGeometry(0.175, 0.09, 6, 1, true).scale(1, 1, 0.68).translate(0, 0.625, 0), PARTE.camisa, null);
+  por(new THREE.SphereGeometry(0.125, 6, 4).translate(0, 0.79, 0.01), PARTE.pele, null);
+  por(new THREE.SphereGeometry(0.143, 6, 2, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(-0.35).translate(0, 0.8, -0.01), PARTE.cabelo, null);
+
+  for (const l of [-1, 1]) {
+    // Sentado, a mao descansa no joelho; na festa, o braco sobe em V.
+    por(cano(l * 0.19, 0.55, 0, l * 0.24, 0.3, 0.1, 0.05, 3), PARTE.camisa,
+      cano(l * 0.19, 0.55 + sobe, avanca, l * 0.28, 0.76 + sobe, avanca, 0.05, 3), 0.4);
+    por(cano(l * 0.24, 0.3, 0.1, l * 0.11, 0.18, 0.33, 0.042, 3, 0.036), PARTE.pele,
+      cano(l * 0.28, 0.76 + sobe, avanca, l * 0.24, 1.04 + sobe, avanca + 0.03, 0.042, 3, 0.036), 1);
+    if (!comPernas) continue;
+    por(cano(l * 0.085, 0.06, 0, l * 0.11, 0.06, 0.42, 0.085, 4, 0.068), PARTE.bermuda,
+      cano(l * 0.085, 0.06 + sobe, avanca, l * 0.1, 0.02, avanca + 0.07, 0.085, 4, 0.068));
+    por(cano(l * 0.11, 0.06, 0.42, l * 0.11, -0.44, 0.44, 0.058, 4, 0.045), PARTE.pele,
+      cano(l * 0.1, 0.02, avanca + 0.07, l * 0.11, -0.44, 0.44, 0.058, 4, 0.045));
+  }
+
+  const junta = mergeGeometries(partes)!;
+  for (const g of partes) g.dispose();
+  junta.computeVertexNormals();
+  return junta;
+}
+
+/** Senta uma pessoa em cada lugar. Um desenho pra torcida inteira. */
+export function sentarTorcida(lugares: readonly LugarNaTorcida[], jeito: JeitoDaTorcida): TorcidaConstruida {
+  const rnd = sorteio(jeito.semente ?? 20250921);
+  const grupos = Math.min(MAX_GRUPOS, jeito.grupos ?? 1);
+  const root = new THREE.Group();
+  root.name = 'torcida';
+
+  const quantos = Math.max(1, lugares.length);
+  const geo = pessoa(jeito.pernas);
+  const doShader = {
+    relogioDaTorcida: { value: 0 },
+    festaDaTorcida: { value: new Float32Array(MAX_GRUPOS) },
+  };
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, doShader);
+    porPocaDeLuz(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 naFesta, corDaPele, corDoCabelo;
+        attribute vec2 tipo, jeito;
+        uniform float relogioDaTorcida, festaDaTorcida[${MAX_GRUPOS}];`)
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        if (tipo.x > 2.5) vColor.rgb = mix(vec3(0.05, 0.08, 0.16), instanceColor.bgr, 0.4);
+        else if (tipo.x > 1.5) vColor.rgb = corDoCabelo;
+        else if (tipo.x > 0.5) vColor.rgb = corDaPele;`)
+      .replace('#include <begin_vertex>', `
+        // Um em cada cinco so' olha: torcida que levanta inteira e' coreografia.
+        float festa = festaDaTorcida[int(jeito.y + 0.5)] * step(0.2, fract(jeito.x * 7.31));
+        float dePe = smoothstep(0.0, 0.35, festa);
+        vec3 transformed = mix(position, naFesta, dePe);
+        transformed.x += tipo.y * dePe * 0.13 * sin(relogioDaTorcida * 8.0 + jeito.x);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(0.16, 0.13, escuroDaHora);');
+  };
+  material.customProgramCacheKey = () => 'torcida';
+
+  const gente = new THREE.InstancedMesh(geo, material, quantos);
+  gente.name = 'torcida-corpos';
+  gente.castShadow = false;
+  gente.receiveShadow = false;
+  // A caixa da torcida e' enorme e a camera chega perto da rede: sem isto a
+  // arquibancada inteira some quando o centro dela sai do frustum.
+  gente.frustumCulled = false;
+
+  const pele = new THREE.InstancedBufferAttribute(new Float32Array(quantos * 3), 3);
+  const cabelo = new THREE.InstancedBufferAttribute(new Float32Array(quantos * 3), 3);
+  const jeitos = new THREE.InstancedBufferAttribute(new Float32Array(quantos * 2), 2);
+  geo.setAttribute('corDaPele', pele);
+  geo.setAttribute('corDoCabelo', cabelo);
+  geo.setAttribute('jeito', jeitos);
+
+  const m4 = new THREE.Matrix4();
+  const giro = new THREE.Quaternion();
+  const eixoY = new THREE.Vector3(0, 1, 0);
+  const tamanho = new THREE.Vector3();
+  const onde = new THREE.Vector3();
+  const cor = new THREE.Color();
+  const deUma = (lista: readonly number[]): THREE.Color => cor.setHex(lista[Math.floor(rnd() * lista.length)]!);
+
+  const base = new Float32Array(quantos * 3);
+  const fases = new Float32Array(quantos);
+  const doGrupo = new Uint8Array(quantos);
+
+  lugares.forEach((lugar, i) => {
+    /**
+     * Um pouco de altura pra cada um, e sempre pra MENOS.
+     *
+     * Gente do mesmo tamanho na mesma fileira e' a coisa que mais denuncia
+     * copia. Encolher, e nunca crescer, e' de proposito: quem cresce acaba com
+     * a cabeca dentro do degrau de tras.
+     */
+    const escala = jeito.altura * (1 - rnd() * 0.14);
+    giro.setFromAxisAngle(eixoY, lugar.giro);
+    m4.compose(onde.set(lugar.x, lugar.y, lugar.z), giro, tamanho.setScalar(escala));
+    gente.setMatrixAt(i, m4);
+
+    const semCamisa = jeito.pernas && rnd() < 0.18;
+    deUma(PELES).toArray(pele.array, i * 3);
+    gente.setColorAt(i, semCamisa ? cor : deUma(CAMISAS));
+    deUma(CABELOS).toArray(cabelo.array, i * 3);
+
+    base[i * 3] = lugar.x;
+    base[i * 3 + 1] = lugar.y;
+    base[i * 3 + 2] = lugar.z;
+    // A fase e' o que separa uma torcida de um corpo de baile.
+    fases[i] = rnd() * Math.PI * 2;
+    doGrupo[i] = Math.min(grupos - 1, lugar.grupo ?? 0);
+    jeitos.setXY(i, fases[i]!, doGrupo[i]!);
+  });
+  gente.instanceMatrix.needsUpdate = true;
+  if (gente.instanceColor) gente.instanceColor.needsUpdate = true;
+  gente.count = lugares.length;
+  root.add(gente);
+
   /**
-   * Contagem de faces no minimo: a torcida e' MIL corpos.
+   * O movimento mexe SO' na translacao da matriz, e nao recompoe matriz nenhuma.
    *
-   * Cada segmento a mais custa 833 vezes. Com 5 lados e o polo em 3 aneis o
-   * corpo sai em ~50 triangulos e, a' distancia da arquibancada, ninguem ve' a
-   * diferenca pra uma capsula lisa. A 6 e 4 a torcida sozinha passava de 60 mil
-   * triangulos, mais da metade do estadio inteiro.
+   * Giro e escala de cada um nunca mudam, entao recompor mil matrizes por
+   * quadro seria refazer a mesma conta pra chegar no mesmo resultado. Numa
+   * `Matrix4` em ordem de coluna, os indices 12, 13 e 14 SAO a translacao —
+   * escrever dois floats por pessoa e' o quadro inteiro.
    */
-  const tronco = new THREE.CapsuleGeometry(altura * 0.19, altura * 0.34, 1, 5);
-  tronco.translate(0, altura * 0.34, 0);
+  const { balanco, pulo, festa: duracaoDaFesta } = ESTADIO.torcida;
+  const matrizes = gente.instanceMatrix.array as Float32Array;
+  const festas = new Float32Array(MAX_GRUPOS);
+  let relogio = 0;
 
-  const cabeca = new THREE.SphereGeometry(altura * 0.14, 5, 3);
-  cabeca.translate(0, altura * 0.72, 0);
+  return {
+    root,
+    quantidade: lugares.length,
+    update(dt: number): void {
+      relogio += dt;
+      doShader.relogioDaTorcida.value = relogio;
+      /**
+       * A festa nao ligou e desligou: ela DECAI.
+       *
+       * Mil pessoas caindo no mesmo quadro parece um bug de fisica. Com a forca
+       * indo a zero aos poucos, o pulo vai virando balanco, que e' como uma
+       * arquibancada volta ao normal depois de um ponto.
+       */
+      for (let g = 0; g < grupos; g++) {
+        festas[g] = Math.max(0, festas[g]! - dt);
+        doShader.festaDaTorcida.value[g] = duracaoDaFesta > 0 ? festas[g]! / duracaoDaFesta : 0;
+      }
 
-  return { tronco, cabeca };
+      for (let i = 0; i < lugares.length; i++) {
+        const fase = fases[i]!;
+        const forca = doShader.festaDaTorcida.value[doGrupo[i]!]!;
+        let y = base[i * 3 + 1]! + Math.sin(relogio * 1.7 + fase) * balanco;
+
+        /**
+         * `abs` do seno, e nao o seno: quem pula sai do banco pra CIMA e volta.
+         * Com o seno cru metade da torcida afundaria no degrau a cada ciclo.
+         */
+        if (forca > 0) y += Math.abs(Math.sin(relogio * 7 + fase * 2.5)) * pulo * forca;
+
+        matrizes[i * 16 + 12] = base[i * 3]! + Math.sin(relogio * 1.1 + fase * 1.7) * balanco * 0.6;
+        matrizes[i * 16 + 13] = y;
+      }
+      gente.instanceMatrix.needsUpdate = true;
+    },
+    comemorar(grupo?: number): void {
+      if (grupo === undefined) festas.fill(duracaoDaFesta);
+      else if (grupo < grupos) festas[grupo] = duracaoDaFesta;
+    },
+    dispose(): void {
+      geo.dispose();
+      material.dispose();
+      gente.dispose();
+    },
+  };
 }
 
 /**
@@ -129,8 +335,6 @@ export function construirTorcida(estadio: THREE.Object3D): TorcidaConstruida {
     }
   });
 
-  const root = new THREE.Group();
-  root.name = 'torcida';
   const { passo, densidade, altura } = ESTADIO.torcida;
 
   const caixa = new THREE.Box3().setFromObject(estadio);
@@ -138,9 +342,9 @@ export function construirTorcida(estadio: THREE.Object3D): TorcidaConstruida {
   const deCima = new THREE.Vector3(0, -1, 0);
   const origem = new THREE.Vector3();
   const normal = new THREE.Vector3();
-  const rnd = aleatorio(20250921);
+  const rnd = sorteio(20250921);
 
-  const lugares: Array<{ p: THREE.Vector3; giro: number }> = [];
+  const lugares: LugarNaTorcida[] = [];
 
   for (let x = caixa.min.x; x <= caixa.max.x; x += passo) {
     for (let z = caixa.min.z; z <= caixa.max.z; z += passo) {
@@ -171,132 +375,9 @@ export function construirTorcida(estadio: THREE.Object3D): TorcidaConstruida {
        * aparecer de costas pro jogo.
        */
       const paraOCentro = Math.atan2(-primeira.point.x, -primeira.point.z);
-      lugares.push({ p: primeira.point.clone(), giro: paraOCentro + (rnd() - 0.5) * 0.5 });
+      lugares.push({ x: primeira.point.x, y: primeira.point.y, z: primeira.point.z, giro: paraOCentro + (rnd() - 0.5) * 0.5 });
     }
   }
 
-  const quantos = Math.max(1, lugares.length);
-  const { tronco, cabeca } = pecasDoCorpo(altura);
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
-
-  const instanciar = (geo: THREE.BufferGeometry, nome: string): THREE.InstancedMesh => {
-    const m = new THREE.InstancedMesh(geo, material, quantos);
-    m.name = nome;
-    m.castShadow = false;
-    m.receiveShadow = false;
-    // A caixa da torcida e' enorme e a camera chega perto da rede: sem isto a
-    // arquibancada inteira some quando o centro dela sai do frustum.
-    m.frustumCulled = false;
-    return m;
-  };
-
-  const corpos = instanciar(tronco, 'torcida-corpos');
-  const cabecas = instanciar(cabeca, 'torcida-cabecas');
-
-  const m4 = new THREE.Matrix4();
-  const giro = new THREE.Quaternion();
-  const eixoY = new THREE.Vector3(0, 1, 0);
-  const tamanho = new THREE.Vector3();
-  const cor = new THREE.Color();
-
-  lugares.forEach((lugar, i) => {
-    /**
-     * Um pouco de altura pra cada um, e sempre pra MENOS.
-     *
-     * Gente do mesmo tamanho na mesma fileira e' a coisa que mais denuncia
-     * copia. Encolher, e nunca crescer, e' de proposito: quem cresce acaba com
-     * a cabeca dentro do degrau de tras.
-     */
-    const escala = 1 - rnd() * 0.18;
-    giro.setFromAxisAngle(eixoY, lugar.giro);
-    m4.compose(lugar.p, giro, tamanho.setScalar(escala));
-
-    // A MESMA matriz nas duas: a cabeca tem que andar junto com o tronco.
-    corpos.setMatrixAt(i, m4);
-    cabecas.setMatrixAt(i, m4);
-
-    corpos.setColorAt(i, cor.setHex(CAMISAS[Math.floor(rnd() * CAMISAS.length)]!));
-    cabecas.setColorAt(i, cor.setHex(PELES[Math.floor(rnd() * PELES.length)]!));
-  });
-
-  for (const m of [corpos, cabecas]) {
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.count = lugares.length;
-    root.add(m);
-  }
-
-  /**
-   * O movimento mexe SO' na translacao da matriz, e nao recompoe matriz nenhuma.
-   *
-   * Giro e escala de cada um nunca mudam, entao recompor mil matrizes por
-   * quadro seria refazer a mesma conta pra chegar no mesmo resultado. Numa
-   * `Matrix4` em ordem de coluna, os indices 12, 13 e 14 SAO a translacao —
-   * escrever tres floats por pessoa e' o quadro inteiro.
-   */
-  const base = new Float32Array(lugares.length * 3);
-  const fases = new Float32Array(lugares.length);
-  lugares.forEach((lugar, i) => {
-    base[i * 3] = lugar.p.x;
-    base[i * 3 + 1] = lugar.p.y;
-    base[i * 3 + 2] = lugar.p.z;
-    // A fase e' o que separa uma torcida de um corpo de baile.
-    fases[i] = rnd() * Math.PI * 2;
-  });
-
-  const { balanco, pulo, festa: duracaoDaFesta } = ESTADIO.torcida;
-  const aDoCorpo = corpos.instanceMatrix.array as Float32Array;
-  const aDaCabeca = cabecas.instanceMatrix.array as Float32Array;
-
-  let relogio = 0;
-  let festa = 0;
-
-  const update = (dt: number): void => {
-    relogio += dt;
-    if (festa > 0) festa = Math.max(0, festa - dt);
-
-    /**
-     * A festa nao ligou e desligou: ela DECAI.
-     *
-     * Mil pessoas caindo no mesmo quadro parece um bug de fisica. Com a forca
-     * indo a zero aos poucos, o pulo vai virando balanco, que e' como uma
-     * arquibancada volta ao normal depois de um ponto.
-     */
-    const forca = duracaoDaFesta > 0 ? festa / duracaoDaFesta : 0;
-
-    for (let i = 0; i < lugares.length; i++) {
-      const fase = fases[i]!;
-      let y = base[i * 3 + 1]! + Math.sin(relogio * 1.7 + fase) * balanco;
-      const x = base[i * 3]! + Math.sin(relogio * 1.1 + fase * 1.7) * balanco * 0.6;
-
-      /**
-       * `abs` do seno, e nao o seno: quem pula sai do banco pra CIMA e volta.
-       * Com o seno cru metade da torcida afundaria no degrau a cada ciclo.
-       */
-      if (forca > 0) y += Math.abs(Math.sin(relogio * 7 + fase * 2.5)) * pulo * forca;
-
-      const o = i * 16;
-      aDoCorpo[o + 12] = x;
-      aDoCorpo[o + 13] = y;
-      aDaCabeca[o + 12] = x;
-      aDaCabeca[o + 13] = y;
-    }
-
-    corpos.instanceMatrix.needsUpdate = true;
-    cabecas.instanceMatrix.needsUpdate = true;
-  };
-
-  return {
-    root,
-    quantidade: lugares.length,
-    update,
-    comemorar(): void { festa = duracaoDaFesta; },
-    dispose(): void {
-      tronco.dispose();
-      cabeca.dispose();
-      material.dispose();
-      corpos.dispose();
-      cabecas.dispose();
-    },
-  };
+  return sentarTorcida(lugares, { altura, pernas: false });
 }

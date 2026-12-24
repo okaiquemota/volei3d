@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CATALOGO, FAMILIAS, PECAS, parteDe, type Familia, type Peca, type Visual } from './corpos';
 import { medirPassos } from './Animador';
 import { montarClipes, RECEITAS } from './poses';
+import { porPocaDeLuz } from '../world/luzDaHora';
 
 /**
  * Monta o corpo de um `Visual` com as pecas do pack.
@@ -118,6 +119,8 @@ export const ACABAMENTO_DO_CORPO = {
 };
 
 function darAcabamento(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  // Quem anda pela praia de noite sai da poca do refletor, e o corpo escurece.
+  porPocaDeLuz(shader);
   shader.uniforms.pisoDeLuz = ACABAMENTO_DO_CORPO.piso;
   shader.uniforms.corDoContorno = ACABAMENTO_DO_CORPO.contorno;
   shader.fragmentShader = shader.fragmentShader

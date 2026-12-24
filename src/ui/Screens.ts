@@ -30,9 +30,17 @@ export type Dificuldade = 'facil' | 'normal' | 'dificil';
  */
 export type Cenario = 'areia' | 'quadra' | 'estadio';
 
+/** Que horas sao no jogo. `placar` entardece enquanto o set anda. */
+export type HoraDoDia = 'placar' | 'dia' | 'tarde' | 'noite';
+
+/** O acabamento da imagem (`core/Imagem.ts`). */
+export type Graficos = 'auto' | 'alto' | 'baixo';
+
 export interface Ajustes {
   dificuldade: Dificuldade;
   cenario: Cenario;
+  hora: HoraDoDia;
+  graficos: Graficos;
   /** Escala de resolucao, de 0.5 a 1 — ou `auto`, que o jogo ajusta sozinho. */
   resolucao: number | 'auto';
   /** Volume geral. Ver `SOM.niveis`. */
@@ -46,9 +54,11 @@ export interface Ajustes {
 }
 
 const PADRAO: Ajustes = {
-  dificuldade: 'normal', cenario: 'areia', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim', dicas: 'sim',
+  dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim', dicas: 'sim',
 };
 
+const NOME_DA_HORA: Record<HoraDoDia, string> = { placar: 'ENTARDECE', dia: 'DIA', tarde: 'TARDE', noite: 'NOITE' };
+const NOME_DOS_GRAFICOS: Record<Graficos, string> = { auto: 'AUTO', alto: 'ALTO', baixo: 'BAIXO' };
 const NOME_DO_SOM: Record<NivelDeSom, string> = { desligado: 'DESLIGADO', baixo: 'BAIXO', medio: 'MEDIO', alto: 'ALTO' };
 
 const rotuloDaResolucao = (v: number | 'auto'): string => (v === 'auto' ? 'AUTO' : `${Math.round(v * 100)}%`);
@@ -84,7 +94,7 @@ interface Opcao {
 }
 
 const NOME_DA_DIFICULDADE: Record<Dificuldade, string> = { facil: 'FACIL', normal: 'NORMAL', dificil: 'DIFICIL' };
-const NOME_DO_CENARIO: Record<Cenario, string> = { areia: 'AREIA', quadra: 'QUADRA', estadio: 'ESTADIO' };
+const NOME_DO_CENARIO: Record<Cenario, string> = { areia: 'AREIA', quadra: 'GINASIO', estadio: 'ESTADIO' };
 
 const OPCOES: readonly Opcao[] = [
   {
@@ -101,9 +111,32 @@ const OPCOES: readonly Opcao[] = [
     rotulo: (v) => NOME_DO_CENARIO[v as Cenario],
     ajuda: (v) => ({
       areia: 'A praia com tres quadras. Da\' pra sair da sua, andar pela areia e assistir as outras.',
-      quadra: 'Uma quadra so\', modelada, com piso e rede de verdade.',
+      quadra: 'Uma quadra coberta, com o salao cheio e a luz toda em cima do jogo.',
       estadio: 'A quadra no meio de um estadio, com torcida nas arquibancadas.',
     } as Record<string, string>)[v as string] + ' No circuito, cada etapa tem o seu.',
+  },
+  {
+    chave: 'hora',
+    nome: 'HORA',
+    valores: ['placar', 'dia', 'tarde', 'noite'],
+    rotulo: (v) => NOME_DA_HORA[v as HoraDoDia],
+    ajuda: (v) => ({
+      placar: 'O jogo comeca no fim da tarde e anoitece com o placar: os ultimos pontos sao de refletor aceso.',
+      dia: 'Sol alto do comeco ao fim.',
+      tarde: 'Sol baixo em cima do mar do comeco ao fim.',
+      noite: 'Refletor aceso do comeco ao fim.',
+    } as Record<string, string>)[v as string] + ' No ginasio nao faz diferenca.',
+  },
+  {
+    chave: 'graficos',
+    nome: 'GRAFICOS',
+    valores: ['auto', 'alto', 'baixo'],
+    rotulo: (v) => NOME_DOS_GRAFICOS[v as Graficos],
+    ajuda: (v) => ({
+      auto: 'Alto no computador com placa de video, baixo no celular.',
+      alto: 'Luz que brilha em volta, cor de cinema e borda da tela mais escura. Pede placa de video.',
+      baixo: 'A imagem direta, sem o acabamento. O mais leve.',
+    } as Record<string, string>)[v as string]!,
   },
   {
     chave: 'resolucao',

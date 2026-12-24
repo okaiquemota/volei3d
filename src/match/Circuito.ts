@@ -36,6 +36,11 @@ interface DefinicaoDaEtapa {
    */
   local: Local;
   onde: string;
+  /**
+   * A luz da etapa: `placar` entardece durante o set, `noite` e' de refletor
+   * aceso do comeco ao fim. O ginasio nao olha: la' dentro nao ha' hora.
+   */
+  hora: 'placar' | 'noite';
   /** Pontos de ranking por partida vencida, e o bonus de levantar a taca. */
   porVitoria: number;
   porTitulo: number;
@@ -49,9 +54,9 @@ interface DefinicaoDaEtapa {
  * quanto vale.
  */
 export const DEFINICAO: Readonly<Record<Etapa, DefinicaoDaEtapa>> = {
-  municipal: { nome: 'MUNICIPAL', local: 'areia', onde: 'NA PRAIA', porVitoria: 10, porTitulo: 30 },
-  estadual: { nome: 'ESTADUAL', local: 'quadra', onde: 'NO GINASIO', porVitoria: 25, porTitulo: 80 },
-  mundial: { nome: 'MUNDIAL', local: 'estadio', onde: 'NO ESTADIO', porVitoria: 60, porTitulo: 200 },
+  municipal: { nome: 'MUNICIPAL', local: 'areia', onde: 'NA PRAIA', hora: 'placar', porVitoria: 10, porTitulo: 30 },
+  estadual: { nome: 'ESTADUAL', local: 'quadra', onde: 'NO GINASIO', hora: 'placar', porVitoria: 25, porTitulo: 80 },
+  mundial: { nome: 'MUNDIAL', local: 'estadio', onde: 'NO ESTADIO', hora: 'noite', porVitoria: 60, porTitulo: 200 },
 };
 
 /** Vagas de CPU numa chave de oito. O elenco de cada etapa precisa de tantas. */

@@ -34,7 +34,7 @@ import { DURACAO, escolherDica, textoDaDica, type Dispositivo, type IdDaDica } f
 
 /** Onde ficam as dicas ja' vistas. Separado do save do jogo: e' do jogador, nao da partida. */
 const CHAVE_DAS_DICAS = 'volei3d.dicas';
-import { Screens, type Cenario, type PlacarDaPausa } from '../ui/Screens';
+import { Screens, type Cenario, type HoraDoDia, type PlacarDaPausa } from '../ui/Screens';
 import { Human } from '../players/Human';
 import { Banhista } from '../players/Banhista';
 import { carregarCorpos } from '../players/carregarCorpos';
@@ -48,7 +48,12 @@ import type { Athlete } from '../players/Athlete';
 import { descartarGeometriasDeAtleta } from '../players/buildAthlete';
 import { Arena } from '../world/Arena';
 import { construirPraia, type PraiaConstruida } from '../world/buildBeach';
-import { construirCeu, type CeuConstruido } from '../world/buildSky';
+import { Iluminacao } from '../world/Iluminacao';
+import { HORAS, horaDoPlacar } from '../world/ambiente';
+import { porPocas } from '../world/luzDaHora';
+import { Imagem } from './Imagem';
+import { detectRenderer } from './gpu';
+import { construirGinasio, type GinasioConstruido } from '../world/buildGinasio';
 import { construirOrla, type OrlaConstruida } from '../world/buildOrla';
 import { carregarQuadraModelo, type ModeloDaQuadra } from '../world/buildQuadraModelo';
 import { carregarEstadio, type ModeloDoEstadio } from '../world/buildEstadio';
@@ -91,6 +96,12 @@ function ladoDoPlacar(a: Athlete): LadoDoPlacar {
   // esta' em quadra. Menos quando ela e' azul, que e' a cor do seu lado.
   const daCamisa = visual.camisa !== null && !parecidas(visual.camisa, COLORS.home) ? visual.camisa : COLORS.away;
   return { nome: a.nome, visual, cor: ficha?.cor ?? (a.side === 'home' ? COLORS.home : daCamisa) };
+}
+
+/** O mesmo lado, do jeito que o placar da parede do ginasio escreve. */
+function daParede(a: Athlete): { nome: string; cor: number } {
+  const { nome, cor } = ladoDoPlacar(a);
+  return { nome, cor };
 }
 
 /** A faixa do ponto, por extenso: "PONTO VOCE" nao e' portugues. */
@@ -181,13 +192,17 @@ const proximoQuadro = (): Promise<void> => new Promise((pronto) => requestAnimat
 const VOO_DO_MENU = 1.3;
 
 /**
- * A camera do menu: uma volta lenta em volta da quadra em foco.
+ * A camera do menu: um vai e vem lento do lado de terra, olhando pro mar.
  *
- * Baixa e de longe, como a abertura de uma transmissao. O giro e' devagar de
- * proposito — ~2 minutos por volta: o menu e' pra ler, e o fundo so' tem que
- * estar vivo, nao chamar o olho.
+ * Baixa e de longe, como a abertura de uma transmissao, e devagar de proposito:
+ * o menu e' pra ler, e o fundo so' tem que estar vivo, nao chamar o olho.
+ *
+ * Era uma volta inteira em torno da quadra, e metade dela mostrava areia vazia
+ * de costas pro mar. O assunto daqui e' o ceu daquela hora em cima da agua.
  */
-const MENU_CAMERA = { raio: 17, altura: 4.2, alturaDoOlhar: 1.3, velocidade: 0.05,
+const MENU_CAMERA = { raio: 16.2, altura: 4.2, alturaDoOlhar: 1.5,
+  /** Meio do arco (pi = de costas pra terra), quanto ele abre pra cada lado, e o passo. */
+  meio: Math.PI, abertura: 0.72, velocidade: 0.075,
   /** Quanto o olhar vira pra esquerda: joga a quadra pra direita da tela, onde o veu abre. */
   desvio: 0.3 };
 
@@ -235,7 +250,7 @@ export class Game {
    *
    * Carrega uma vez e em segundo plano: sao 136 kB, mas e' rede, e travar a
    * primeira pintura por causa de um cenario que talvez nao seja escolhido
-   * seria pagar caro por nada. Ate' chegar, o cenario QUADRA mostra o desenho
+   * seria pagar caro por nada. Ate' chegar, o ginasio mostra a quadra desenhada
    * por codigo — o jogo nunca fica sem quadra.
    */
   private modeloDaQuadra: ModeloDaQuadra | null = null;
@@ -250,6 +265,8 @@ export class Game {
    * vai abrir.
    */
   private modeloDoEstadio: ModeloDoEstadio | null = null;
+  /** O salao do cenario coberto. So' existe depois da primeira vez que alguem o escolhe. */
+  private ginasio: GinasioConstruido | null = null;
   /** Ja' pedimos o estadio? Impede de pedir de novo a cada troca de cenario. */
   private buscandoEstadio = false;
 
@@ -269,6 +286,8 @@ export class Game {
   private meuVisual: Visual = carregarMeuVisual(this.armazem);
 
   private cenarioForcado: Cenario | null = null;
+  /** A hora da etapa do circuito, por cima da do menu. Mesma ideia do cenario. */
+  private horaForcada: HoraDoDia | null = null;
   /** O adversario da partida do circuito em curso. Null no amistoso. */
   private adversario: Jogador | null = null;
 
@@ -283,8 +302,10 @@ export class Game {
   /** O chao do mundo. Guardado porque o cenario troca a cara dele. */
   private praia!: PraiaConstruida;
 
-  /** A cupula do ceu. Some no cenario QUADRA, onde nao ha' ceu. */
-  private ceu!: CeuConstruido;
+  /** A hora do dia: as duas luzes, o ceu, a nevoa. */
+  private iluminacao!: Iluminacao;
+  /** O caminho da cena ate' a tela: direto, ou em HDR com brilho e cor. */
+  private readonly imagem: Imagem;
   /** Mar, coqueiros, guarda-sois, morros e nuvens. So' no cenario AREIA. */
   private orla!: OrlaConstruida;
 
@@ -301,7 +322,7 @@ export class Game {
    * As quadras que estao VIVAS: desenhadas e simuladas.
    *
    * No cenario AREIA sao as tres — e' o que faz a praia ter jogo acontecendo
-   * onde voce nao esta'. No QUADRA e' uma so': aquele cenario e' uma partida, e
+   * onde voce nao esta'. No ginasio e no estadio e' uma so': sao uma partida, e
    * nao um lugar. As outras duas somem da cena e param de ser atualizadas, que
    * e' o unico jeito honesto de "so' existe esta quadra" — escondidas e ainda
    * jogando, elas continuariam gastando quadro e mudando placar pelas costas.
@@ -311,15 +332,15 @@ export class Game {
   /**
    * O cenario e' de uma quadra so'?
    *
-   * QUADRA e ESTADIO sao os dois uma PARTIDA, e nao um lugar: em ambos a praia
+   * GINASIO (`quadra`, o nome que os saves guardam) e ESTADIO sao uma PARTIDA, e nao um lugar: em ambos a praia
    * com tres jogos acontecendo ao mesmo tempo nao faz sentido nenhum.
    */
   private get quadraUnica(): boolean {
     return this.cenarioAtivo !== 'areia';
   }
 
-  /** O cenario e' o branco do estudio, sem ceu e sem areia? */
-  private get noEstudio(): boolean {
+  /** O cenario e' o salao fechado, sem ceu e sem hora do dia? */
+  private get noGinasio(): boolean {
     return this.cenarioAtivo === 'quadra';
   }
 
@@ -431,8 +452,10 @@ export class Game {
   private descartaveis: Array<{ dispose(): void }> = [];
 
   private state: GameState = 'menu';
+  /** O que o placar esta' mostrando. A hora do dia sai daqui. */
+  private readonly placarNaTela: { home: number; away: number; alvo: number } = { home: 0, away: 0, alvo: MATCH.pointsToWin };
   /** O angulo da volta da camera do menu, e onde ela estava no ultimo quadro. */
-  private giroDoMenu = 0.9;
+  private faseDoMenu = -0.5;
   private poseDoMenu: { posicao: THREE.Vector3; giro: THREE.Quaternion } | null = null;
   /** O voo em andamento: de onde saiu, e quanto ja' andou (0 a 1). */
   private voo: { posicao: THREE.Vector3; giro: THREE.Quaternion; t: number } | null = null;
@@ -449,8 +472,6 @@ export class Game {
   } | null = null;
   /** A camera voltando do criador pra volta do menu. */
   private voltaDoCriador: { posicao: THREE.Vector3; giro: THREE.Quaternion; t: number } | null = null;
-  /** De onde vem a luz do sol (unitario, apontando pro sol). O criador fotografa a favor dela. */
-  private readonly paraOSol = new THREE.Vector3(0, 1, 0);
   private lastTime = 0;
   private lastFrameDt = 0;
   /** A escala de resolucao escolhida nos ajustes. `null` e' o AUTO. */
@@ -483,23 +504,8 @@ export class Game {
     // nascem em construirQuadra, logo abaixo.
     setMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
 
-    /**
-     * O fundo so' aparece onde a cupula do ceu NAO cobre — hoje, no cenario
-     * QUADRA, onde ela some e sobra o branco.
-     */
-    this.scene.background = new THREE.Color(COLORS.sky);
-    /**
-     * A nevoa usa a cor do ceu RENTE AO HORIZONTE — se destoar do que esta'
-     * atras, a borda da areia recorta como adesivo (a licao e' do rpk.fps, onde
-     * a parede do fundo fazia isso).
-     *
-     * E ela comeca bem mais perto do que comecava. A 60 m nao havia bruma
-     * nenhuma dentro da area de jogo, e o resultado era uma areia com o MESMO
-     * tom rente aos pes e a vinte metros — medido, 172,133,74 contra
-     * 173,134,75. Isso nao e' "praia ao sol", e' falta de profundidade: e' o
-     * degrade que diz ao olho o que esta' longe.
-     */
-    this.scene.fog = new THREE.Fog(COLORS.horizonte, 22, 150);
+    this.imagem = new Imagem(this.renderer);
+    this.descartaveis.push(this.imagem);
 
     this.camera = new THREE.PerspectiveCamera(
       CAMERA.fov,
@@ -525,21 +531,28 @@ export class Game {
     this.descartaveis.push(...praia.descartaveis);
     this.praia = praia;
 
-    // A cupula cabe dentro do alcance de visao: maior que o `far`, ela seria
-    // recortada e o ceu viraria preto.
-    this.ceu = construirCeu(CAMERA.far * 0.9);
-    this.scene.add(this.ceu.malha);
-    this.descartaveis.push(...this.ceu.descartaveis);
-
     this.orla = construirOrla();
     this.scene.add(this.orla.raiz);
     this.descartaveis.push(...this.orla.descartaveis);
+
+    // A cupula do ceu cabe dentro do alcance de visao: maior que o `far`, ela
+    // seria recortada e o ceu viraria preto.
+    this.iluminacao = new Iluminacao(
+      this.scene, this.orla, this.imagem, CAMERA.far * 0.9, ehCelular() ? CELULAR.mapaDeSombra : 2048,
+    );
+    this.descartaveis.push(this.iluminacao);
 
     for (const lugar of PRAIA) {
       const arena = new Arena(lugar.id, lugar.posicao, lugar.rotacao);
       this.arenas.push(arena);
       this.scene.add(arena.raiz);
       this.descartaveis.push(arena);
+      // O publico da praia e' do mundo, entao a quadra so' avisa que pontuou.
+      const quadra = this.arenas.length - 1;
+      arena.aoPontuar = () => {
+        if (this.orla.raiz.visible) this.orla.comemorar(quadra);
+        else if (this.noGinasio) this.ginasio?.comemorar();
+      };
     }
 
     this.banhista = new Banhista(COLORS.home, this.arenas.map((a) => a.court));
@@ -559,8 +572,6 @@ export class Game {
      */
     const minha = this.arenas[0]!;
 
-    this.criarLuzes();
-
     this.rig = new CameraRig(this.camera, minha.court, 'home');
     this.entrarNaQuadra(minha, 'home');
 
@@ -577,75 +588,6 @@ export class Game {
 
     window.addEventListener('resize', this.onResize);
     requestAnimationFrame(this.loop);
-  }
-
-  /**
-   * Sol e luz do ceu.
-   *
-   * Sao DUAS, e continuam sendo duas pra sempre. No three, entrar ou sair uma
-   * luz da cena — inclusive com `visible = false` — invalida os programas de
-   * shader de todos os materiais, e a recompilacao trava o quadro. Se um dia
-   * precisar apagar alguma, use `intensity = 0`.
-   */
-  private criarLuzes(): void {
-    // Menos preenchimento e mais sol: com o hemisferico forte a cena inteira
-    // recebe luz igual de todo lado, e luz igual de todo lado e' a definicao de
-    // chapado. O contraste entre os dois e' o que desenha o volume.
-    const ceu = new THREE.HemisphereLight(COLORS.skyLight, COLORS.groundLight, 0.85);
-    this.scene.add(ceu);
-
-    const sol = new THREE.DirectionalLight(COLORS.sunLight, 3.4);
-    // Mesma direcao do prototipo: Euler(52, -35, 0) apontando pra frente.
-    const direcao = new THREE.Vector3(0, 0, 1)
-      .applyEuler(new THREE.Euler(THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(-35), 0))
-      .negate();
-    sol.position.copy(direcao).multiplyScalar(30);
-    this.paraOSol.copy(direcao);
-    this.ceu.posicionarSol(direcao);
-    sol.castShadow = true;
-
-    /**
-     * O frustum da sombra cobre a quadra e a zona livre, e mais nada.
-     *
-     * E' o ajuste que decide se a sombra tem resolucao: esticar o frustum pra
-     * cobrir area vazia gasta o mapa inteiro em areia sem nada em cima.
-     */
-    /**
-     * O frustum da sombra cobre a PRAIA inteira, nao uma quadra.
-     *
-     * Com varias arenas lado a lado, apertar o frustum na quadra do jogador
-     * deixaria as outras sem sombra nenhuma — e quadra sem sombra ao lado de
-     * quadra com sombra le' como bug, nao como distancia.
-     */
-    const extremo = this.arenas.reduce((max, a) => Math.max(max, Math.abs(a.court.matrix.elements[12]!)), 0);
-    const alcance = extremo + this.arenas[0]!.court.halfLengthFree + 4;
-    sol.shadow.camera.left = -alcance;
-    sol.shadow.camera.right = alcance;
-    sol.shadow.camera.top = alcance;
-    sol.shadow.camera.bottom = -alcance;
-    sol.shadow.camera.near = 1;
-    sol.shadow.camera.far = 80;
-    const mapa = ehCelular() ? CELULAR.mapaDeSombra : 2048;
-    sol.shadow.mapSize.set(mapa, mapa);
-
-    /**
-     * O quanto a borda borra, e o quanto a sombra escurece.
-     *
-     * `radius` e' em TEXELS do mapa, e o disco do PCF tem cinco amostras: ate'
-     * 4 a borda fica lisa; em 7 ja' aparece o granulado do giro por pixel.
-     *
-     * `bias` e' o -0,0008 de sempre do PCF, que tapa o acne na areia.
-     *
-     * `intensity` e' a outra metade do "sombra dura": ela nao era so' de borda
-     * afiada, era tambem preta demais. Sol de praia tem ceu inteiro fazendo
-     * preenchimento, e nenhuma sombra ao ar livre chega a 100%.
-     */
-    sol.shadow.bias = -0.0008;
-    sol.shadow.radius = 4;
-    sol.shadow.intensity = 0.72;
-
-    this.scene.add(sol);
-    this.scene.add(sol.target);
   }
 
   /**
@@ -676,7 +618,9 @@ export class Game {
     this.orla.raiz.visible = true;
 
     this.rig.encaixar();
-    this.renderer.render(this.scene, this.camera);
+    this.iluminacao.aplicar();
+    // Pelo mesmo caminho do jogo: em HDR os materiais sao outros programas.
+    this.imagem.desenhar(this.scene, this.camera);
     this.orla.raiz.visible = orlaVisivel;
 
     for (const arena of this.arenas) arena.esconderMarcadores();
@@ -829,41 +773,20 @@ export class Game {
   private aplicarCenario(): void {
     const naQuadra = this.quadraUnica;
 
-    /**
-     * A QUADRA de modelo vale nos dois cenarios de partida.
-     *
-     * O estadio e' a vizinhanca dela, nao um substituto: dentro da arquibancada
-     * vai a mesma quadra do cenario QUADRA, e nao areia. Areia ali era a praia
-     * de novo, com arquibancada em volta — que nao e' nem uma coisa nem outra.
-     */
+    // A mesma quadra de modelo vale no estadio e no ginasio: eles sao a
+    // vizinhanca dela, nao um substituto.
     const molde = naQuadra ? this.modeloDaQuadra?.molde ?? null : null;
-    // A borda azul da laje so' aparece no estudio: no estadio o chao ja' e' ela.
-    for (const arena of this.arenas) arena.usarModelo(molde, this.noEstudio);
-
-    // O chao acompanha, e sao TRES: areia na praia, branco chapado no estudio,
-    // concreto dentro do estadio. Ver `TipoDePiso`.
-    this.praia.usarPiso(!naQuadra ? 'areia' : this.noEstudio ? 'estudio' : 'arena');
+    for (const arena of this.arenas) arena.usarModelo(molde);
+    this.praia.usarPiso(!naQuadra ? 'areia' : this.noGinasio ? 'ginasio' : 'arena');
 
     /**
-     * O ceu some so' no estudio.
-     *
-     * E' aqui que os dois cenarios de partida se separam, e e' o unico lugar:
-     * o QUADRA e' um estudio, sem ceu e sem horizonte; o ESTADIO e' ao ar
-     * livre, com a arquibancada recortada contra o ceu. Ler cenario por um
-     * booleano so' — "uma quadra so'" e "sem ceu" — era a conta que juntava
-     * duas perguntas diferentes.
-     *
-     * Fundo e nevoa tem que andar juntos: a nevoa que destoa do fundo recorta a
-     * borda do chao como adesivo — a licao e' antiga e esta' escrita la' em
-     * cima, onde os dois nasceram com a mesma cor.
+     * O ceu some so' no ginasio, e sao DUAS perguntas: "uma quadra so'" e
+     * "coberto". O estadio e' a primeira sem ser a segunda. Quem pinta fundo,
+     * nevoa e luz e' a `Iluminacao`: la' dentro nao ha' hora.
      */
-    this.ceu.malha.visible = !this.noEstudio;
-    // A orla e' da praia: no estadio ela ficaria enterrada debaixo da
-    // arquibancada, e no estudio nao ha' praia nenhuma.
+    this.iluminacao.ceu.malha.visible = !this.noGinasio;
+    this.iluminacao.fechar(this.noGinasio);
     this.orla.raiz.visible = !naQuadra;
-    const fundo = this.noEstudio ? COLORS.brancoDaQuadra : COLORS.horizonte;
-    (this.scene.background as THREE.Color).setHex(fundo);
-    (this.scene.fog as THREE.Fog).color.setHex(fundo);
 
     /**
      * E sobra UMA quadra.
@@ -886,6 +809,17 @@ export class Game {
     this.arenasVivas = unica ? [unica] : [...this.arenas];
     for (const arena of this.arenas) arena.raiz.visible = this.arenasVivas.includes(arena);
 
+    // O refletor da noite e a sombra seguem as quadras vivas: as tres na praia,
+    // e so' a sua (com o que esta' em volta) nos lugares de uma quadra so'.
+    porPocas(this.arenasVivas.map((a) => a.court.matrix.elements).map((m) => ({ x: m[12]!, z: m[14]! })));
+    if (unica) {
+      const m = unica.court.matrix.elements;
+      const meia = this.noEstadio ? ESTADIO.meiaDaSombra : COURT.length / 2 + COURT.freeZone + 2;
+      this.iluminacao.cobrir(_ponto.set(m[12]!, 1.5, m[14]!), meia, meia);
+    } else {
+      this.iluminacao.cobrir(_ponto.set(0, 1.5, 0), LIMITE_DA_PRAIA.x - 8, COURT.length / 2 + COURT.freeZone + 4);
+    }
+
     /**
      * A arquibancada vai SO' na quadra viva.
      *
@@ -899,16 +833,25 @@ export class Game {
     // Pedir o arquivo so' agora: quem nunca abrir o ESTADIO nunca baixa 1,5 MB.
     if (this.noEstadio && !this.modeloDoEstadio) void this.buscarEstadio();
 
-    /**
-     * Onde da' pra andar depois de sair da quadra, e sao tres respostas.
-     *
-     * Na praia, a caixa das tres quadras. No estadio, o anel de LED. No
-     * estudio, uma volta curta em torno da quadra — andar mais do que isso ali
-     * e' caminhar pro branco infinito, que nao e' lugar nenhum.
-     */
-    this.banhista.limite = !naQuadra ? LIMITE_DA_PRAIA
-      : this.noEstadio ? { x: ESTADIO.passeio.x, z: ESTADIO.passeio.z }
-      : { x: COURT.width / 2 + COURT.freeZone + 4, z: COURT.length / 2 + COURT.freeZone + 4 };
+    // O salao anda junto com a quadra viva. Montado na primeira vez que alguem
+    // escolhe: quem so' joga na praia nao paga por ele.
+    if (this.noGinasio && !this.ginasio) {
+      this.ginasio = construirGinasio();
+      this.scene.add(this.ginasio.raiz);
+      this.descartaveis.push(this.ginasio);
+    }
+    if (this.ginasio) {
+      this.ginasio.raiz.visible = this.noGinasio;
+      if (unica) this.ginasio.raiz.position.setFromMatrixPosition(unica.court.matrix);
+      this.escreverNaParede();
+    }
+
+    // Onde da' pra andar depois de sair da quadra: na praia, a caixa das tres;
+    // nos lugares cobertos, por dentro do anel de placas.
+    this.banhista.limite = !naQuadra ? LIMITE_DA_PRAIA : { x: ESTADIO.passeio.x, z: ESTADIO.passeio.z };
+
+    // A arquibancada e as placas da praia so' existem na praia.
+    this.banhista.obstaculos = naQuadra ? [] : this.orla.obstaculos;
 
     // A legenda esconde as teclas da praia: tecla que nao faz nada na tela e'
     // pior do que tecla nenhuma.
@@ -944,7 +887,27 @@ export class Game {
     // Ligar o AUTO parte da escala que estava valendo, e nao do zero.
     if (fixa === null && this.resolucaoFixa !== null) this.resolucaoAutomatica.reiniciar(this.resolucaoFixa);
     this.resolucaoFixa = fixa;
+    // Sem placa de video, cada passe a mais e' a tela inteira feita na mao.
+    const graficos = this.screens.ajustes.graficos;
+    this.imagem.definir(graficos === 'alto' || (graficos === 'auto' && !ehCelular() && !detectRenderer().software));
+    this.acertarAHora(true);
     this.onResize();
+  }
+
+  /**
+   * Pra que hora o ceu tem que ir: a do ajuste (ou da etapa), ou a que o placar
+   * diz. Chamado quando uma das duas coisas muda, e nao todo quadro.
+   */
+  private acertarAHora(jaAgora = false): void {
+    const pedida = this.horaForcada ?? this.screens.ajustes.hora;
+    if (pedida !== 'placar') {
+      this.iluminacao.irPara(HORAS.indexOf(pedida), true);
+      return;
+    }
+    // O placar da TELA, e nao o da partida: no visitante do online quem sabe os
+    // pontos e' a foto que chegou.
+    const { home, away, alvo } = this.placarNaTela;
+    this.iluminacao.irPara(this.state === 'menu' ? 1 : horaDoPlacar(home, away, alvo), jaAgora);
   }
 
   private comecarPartida(): void {
@@ -980,6 +943,7 @@ export class Game {
       if (arena === minha || arena.match.estadoAtual === 'parada') arena.match.comecar();
     }
     this.state = 'playing';
+    this.acertarAHora(true);
   }
 
   private pausar(): void {
@@ -1022,6 +986,7 @@ export class Game {
     this.hud.mostrar(false);
     this.screens.mostrarMenu(true);
     this.state = 'menu';
+    this.acertarAHora(true);
   }
 
   /** O placar que a pausa mostra. Quem esta' na areia nao tem placar. */
@@ -1607,6 +1572,7 @@ export class Game {
     else { arena.liberar('home'); arena.liberar('away'); }
     this.modo = 'amistoso';
     this.cenarioForcado = null;
+    this.horaForcada = null;
     this.rastro.esconder();
     this.aplicarAjustes();
   }
@@ -1620,6 +1586,7 @@ export class Game {
       this.screens.esconderFim();
       this.hud.mostrar(false);
       this.state = 'menu';
+      this.acertarAHora(true);
       this.screens.abrirOnline();
     }
     this.screens.estadoOnline('erro', '', texto);
@@ -1698,7 +1665,7 @@ export class Game {
      * atravessa a rede nem sai da zona livre.
      */
     court.paraMundo(_centroDaQuadra.set(0, 0, 0), _centroDaQuadra);
-    court.paraLocal(_paraOSolLocal.copy(_centroDaQuadra).add(this.paraOSol), _paraOSolLocal);
+    court.paraLocal(_paraOSolLocal.copy(_centroDaQuadra).add(this.iluminacao.paraALuz), _paraOSolLocal);
     _paraOSolLocal.setY(0).normalize().applyAxisAngle(_EIXO_Y, k.tresQuartos);
     const meia = _paraOSolLocal.z >= 0 ? 1 : -1;
     const metade = k.distancia / 2;
@@ -1750,6 +1717,7 @@ export class Game {
     this.modo = 'amistoso';
     this.adversario = null;
     this.cenarioForcado = null;
+    this.horaForcada = null;
     this.screens.rotuloDeSair(false);
     for (const arena of this.arenas) {
       for (const atleta of [arena.home, arena.away]) {
@@ -1764,6 +1732,7 @@ export class Game {
     this.screens.esconderFim();
     this.hud.mostrar(false);
     this.state = 'menu';
+    this.acertarAHora(true);
     this.screens.mostrarCircuito(true, this.progresso.carreira, this.progresso.torneio);
   }
 
@@ -1806,6 +1775,7 @@ export class Game {
     this.modo = 'circuito';
     this.adversario = ele;
     this.cenarioForcado = DEFINICAO[t.etapa].local;
+    this.horaForcada = DEFINICAO[t.etapa].hora;
     this.screens.mostrarChave(false);
     this.screens.rotuloDeSair(true);
 
@@ -1857,6 +1827,7 @@ export class Game {
     this.screens.esconderFim();
     this.hud.mostrar(false);
     this.state = 'menu';
+    this.acertarAHora(true);
     const t = this.progresso.torneio;
     if (t) this.screens.mostrarChave(true, t, this.progresso.carreira);
     else this.abrirCircuito();
@@ -1964,6 +1935,7 @@ export class Game {
       cameraLonge: this.rig.estaLonge,
     });
 
+    this.iluminacao.atualizar(dt);
     this.posicionarHud();
     this.hud.update(dt);
     this.render();
@@ -2007,6 +1979,7 @@ export class Game {
     // no cenario de quadra unica a lista tem um item so'.
     for (const arena of this.arenasVivas) arena.update(dtJogo);
     if (this.orla.raiz.visible) this.orla.atualizar(dtJogo);
+    else if (this.noGinasio) this.ginasio?.atualizar(dtJogo);
     if (this.online?.jogando) this.atualizarAnfitriao(dt);
 
     // O caminho da bola em foco, enquanto o rally vale.
@@ -2440,9 +2413,23 @@ export class Game {
 
   /** O placar, ate' quanto vai, e se o proximo ponto pode acabar com ele. */
   private mostrarPlacar(home: number, away: number, alvo: number): void {
+    this.placarNaTela.home = home;
+    this.placarNaTela.away = away;
+    this.placarNaTela.alvo = alvo;
+    this.acertarAHora();
     this.hud.alvoDaPartida(alvo);
     this.hud.placar(home, away);
     this.hud.pontoDeJogo(pontoDeJogo(home, away, alvo));
+    this.escreverNaParede();
+  }
+
+  /** O placar da parede do ginasio, com o que esta' na tela. */
+  private escreverNaParede(): void {
+    if (!this.ginasio || !this.noGinasio) return;
+    const { home, away } = this.arenaEmFoco;
+    this.ginasio.placar(
+      { ...daParede(home), pontos: this.placarNaTela.home }, { ...daParede(away), pontos: this.placarNaTela.away },
+    );
   }
 
   /**
@@ -2522,12 +2509,13 @@ export class Game {
    */
   private cameraDoMenu(dt: number): void {
     const c = MENU_CAMERA;
-    this.giroDoMenu += Math.min(dt, 0.1) * c.velocidade;
+    this.faseDoMenu += Math.min(dt, 0.1) * c.velocidade;
+    const giro = c.meio + Math.sin(this.faseDoMenu) * c.abertura;
     this.arenaEmFoco.court.paraMundo(_centroDoMenu.set(0, 0, 0), _centroDoMenu);
     this.camera.position.set(
-      _centroDoMenu.x + Math.sin(this.giroDoMenu) * c.raio,
+      _centroDoMenu.x + Math.sin(giro) * c.raio,
       c.altura,
-      _centroDoMenu.z + Math.cos(this.giroDoMenu) * c.raio,
+      _centroDoMenu.z + Math.cos(giro) * c.raio,
     );
     this.camera.lookAt(_centroDoMenu.x, c.alturaDoOlhar, _centroDoMenu.z);
     this.camera.rotateY(c.desvio);
@@ -2588,12 +2576,12 @@ export class Game {
   }
 
   private render(): void {
-    // O info do three zera sozinho a cada render(): ler ANTES do proximo passe.
+    // O contador do three e' zerado no comeco de cada quadro: ler ANTES.
     const alvo = this.renderer.getDrawingBufferSize(_bufSize);
     const escala = `${Math.round(this.escalaDeResolucao * 100)}%${this.resolucaoFixa === null ? ' auto' : ''}`;
     this.perf.sample(this.lastFrameDt, this.renderer.info, alvo.x, alvo.y, escala);
 
-    this.renderer.render(this.scene, this.camera);
+    this.imagem.desenhar(this.scene, this.camera);
   }
 
   private get escalaDeResolucao(): number {

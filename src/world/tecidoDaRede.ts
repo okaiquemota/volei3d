@@ -261,7 +261,11 @@ export class TecidoDaRede {
 
   /** O deslocamento da FITA na altura de `x`, interpolado entre as colunas. */
   zDaFita(x: number): number {
-    const l = this.linhas - 1;
+    return this.zNaLinha(x, this.linhas - 1);
+  }
+
+  /** O quanto uma linha do pano saiu do plano, em `x`. A 0 e' a corda de baixo. */
+  zNaLinha(x: number, l: number): number {
     const t = (x + REDE.meiaLargura) / (2 * REDE.meiaLargura) * (this.colunas - 1);
     const c = Math.max(0, Math.min(this.colunas - 2, Math.floor(t)));
     const f = Math.max(0, Math.min(1, t - c));

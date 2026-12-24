@@ -35,8 +35,8 @@
   --vidro-forte: rgba(10, 12, 22, 0.92);
   --linha: rgba(255, 255, 255, 0.12);
 
-  /* O fundo do medidor de desempenho (F3): quase opaco, porque o cenario QUADRA
-     pinta o mundo de branco e um painel translucido ali vira cinza medio. */
+  /* O fundo do medidor de desempenho (F3): quase opaco, porque a areia ao
+     sol e' quase branca e um painel translucido ali vira cinza medio. */
   --painel: rgba(8, 10, 18, 0.9);
   --alerta: #ff9d8a;
 

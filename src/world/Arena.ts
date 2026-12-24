@@ -11,9 +11,8 @@ import type { Motor } from '../players/Motor';
 import { construirQuadra, type Colisores } from './buildCourt';
 import { construirRede, type RedeConstruida } from './buildRede';
 import { TecidoDaRede, molaDoCorpo } from './tecidoDaRede';
-import { construirPlacas, type PlacasConstruidas } from './buildPlacas';
+import { construirPlacas, type PaineisConstruidos } from './buildPlacas';
 import { construirTorcida, type TorcidaConstruida } from './buildTorcida';
-import { BORDA_DA_LAJE } from './encaixarQuadra';
 import { Markers } from './Markers';
 
 /**
@@ -72,11 +71,16 @@ export class Arena {
   /** O estadio em volta, quando o cenario e' ESTADIO. Nao e' pele: e' vizinhanca. */
   private estadio: THREE.Object3D | null = null;
   /** O anel de propaganda. Anda com o estadio, mas e' medido pela quadra. */
-  private placas: PlacasConstruidas | null = null;
+  private placas: PaineisConstruidos | null = null;
   /** A torcida, sentada na arquibancada. Nasce e morre com o estadio. */
   private torcida: TorcidaConstruida | null = null;
   /** O placar do quadro passado, so' pra saber que ele andou. Ver `animarTorcida`. */
   private pontosVistos = 0;
+  /**
+   * Quem mais comemora um ponto desta quadra: o publico da praia, que e' do
+   * mundo e nao dela. O `Game` liga uma vez e ninguem mais escreve aqui.
+   */
+  aoPontuar: (() => void) | null = null;
 
   /** Segundos ate' os bots comecarem a partida seguinte. */
   private descanso = MATCH.descansoEntrePartidas;
@@ -139,7 +143,7 @@ export class Arena {
    * nos e uma copia da malha. Por isso o `dispose` do modelo e' do molde, e nao
    * das arenas: descartar a geometria de uma esvaziaria as outras duas.
    */
-  usarModelo(molde: THREE.Object3D | null, comBorda = true): void {
+  usarModelo(molde: THREE.Object3D | null): void {
     if (this.peleDeModelo) {
       this.raiz.remove(this.peleDeModelo);
       this.peleDeModelo = null;
@@ -148,22 +152,6 @@ export class Arena {
     if (molde) {
       this.peleDeModelo = molde.clone();
       this.peleDeModelo.applyMatrix4(this.court.matrix);
-
-      /**
-       * A laje azul do modelo SOME quando o chao ja' e' daquele azul.
-       *
-       * Ela e' uma caixa cujo topo fica praticamente na altura do chao do
-       * mundo, e duas superficies coplanares a essa distancia nao tem z-buffer
-       * que decida: aparecia um retangulo tracejado em volta da quadra, no meio
-       * do piso, que so' se explica olhando de perto. No cenario QUADRA ela
-       * precisa existir, porque ali o chao e' branco e a borda azul e' o que
-       * separa a quadra do vazio. No ESTADIO ela nao desenha NADA que o chao ja'
-       * nao desenhe — some, e a emenda some junto.
-       */
-      if (!comBorda) {
-        const borda = this.peleDeModelo.getObjectByName(BORDA_DA_LAJE);
-        if (borda) borda.visible = false;
-      }
 
       this.raiz.add(this.peleDeModelo);
     }
@@ -187,7 +175,7 @@ export class Arena {
       this.estadio = null;
     }
     if (this.placas) {
-      this.raiz.remove(this.placas.root);
+      this.raiz.remove(this.placas.malha);
       this.placas.dispose();
       this.placas = null;
     }
@@ -206,8 +194,8 @@ export class Arena {
        * propaganda invadir a zona livre.
        */
       this.placas = construirPlacas();
-      this.placas.root.applyMatrix4(this.court.matrix);
-      this.raiz.add(this.placas.root);
+      this.placas.malha.applyMatrix4(this.court.matrix);
+      this.raiz.add(this.placas.malha);
 
       this.estadio = molde.clone();
       // Encolhe ANTES de ir pro lugar da quadra: `applyMatrix4` multiplica por
@@ -446,13 +434,15 @@ export class Arena {
    * dita do jeito que ela e': quem comemora, comemora porque o placar andou.
    */
   private animarTorcida(dt: number): void {
-    if (!this.torcida) return;
-
     const { home, away } = this.match.placar;
     const total = home + away;
     // So' pra CIMA: fim de partida zera o placar, e ninguem comemora isso.
-    if (total > this.pontosVistos) this.torcida.comemorar();
+    if (total > this.pontosVistos) {
+      this.torcida?.comemorar();
+      this.aoPontuar?.();
+    }
     this.pontosVistos = total;
+    if (!this.torcida) return;
 
     // O `dt` e' o do JOGO: em camera lenta a arquibancada arrasta junto com o
     // resto do mundo, senao ela denuncia que o tempo la' fora continua normal.
