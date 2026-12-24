@@ -15,8 +15,8 @@ import type { OuvinteDaBola, Tocador } from '../ball/Ball';
 import { NOME_NO_CONTROLE } from './controleDeJogo';
 import { anguloDaFesta, cameraDaFesta, vooDaFesta } from './festa';
 import { Impacto, novoTremor } from './impacto';
-import { campoVertical } from './lente';
-import { clamp01 } from './math';
+import { caberNoVao, campoVertical, type VaoDaTela } from './lente';
+import { clamp01, lerp } from './math';
 import { GravadorDoLance } from './rastro';
 import { RastroDoLance } from '../world/RastroDoLance';
 import { CaudaDaBola } from '../world/CaudaDaBola';
@@ -94,6 +94,8 @@ const _centroDoMenu = new THREE.Vector3();
 const _destinoDoVoo = new THREE.Vector3();
 const _giroDoVoo = new THREE.Quaternion();
 const _cameraAlvo = new THREE.Vector3();
+const _vao: VaoDaTela = { topo: 0, base: 1 };
+const _foto = { campo: 0, inclinacao: 0 };
 const _paraOSolLocal = new THREE.Vector3();
 const _centroDaQuadra = new THREE.Vector3();
 const _EIXO_Y = new THREE.Vector3(0, 1, 0);
@@ -131,6 +133,13 @@ function chamadaDoPonto(nome: string): string {
   if (nome === MEU_NOME) return 'PONTO SEU!';
   if (nome === 'CPU') return 'PONTO DA CPU';
   return `PONTO ${nome === NOME_DO_AMIGO ? 'DO' : 'DE'} ${nome}`;
+}
+
+/** De onde a camera sai num voo do menu: o lugar, o olhar e a lente. */
+interface PoseDeSaida {
+  posicao: THREE.Vector3;
+  giro: THREE.Quaternion;
+  campo: number;
 }
 
 /** O fim do set em andamento. Ver `core/festa.ts` e `comecarAFesta`. */
@@ -223,6 +232,8 @@ const CRIADOR = {
   tresQuartos: 0.45,
   /** Vira o olhar pra esquerda: joga o boneco pra direita, longe do painel. */
   desvio: 0.3,
+  /** O alto da foto, em pe': a cabeca mais um cabelo espetado e um respiro. */
+  corpo: 2.1,
   /** Quanto a camera leva pra chegar, e pra voltar ao menu. Relogio, nao jogo. */
   voo: 0.9,
 };
@@ -532,12 +543,14 @@ export class Game {
    * saiu e quanto do voo ja' foi.
    */
   private criador: {
-    giro: number; giroVisto: number; de: { posicao: THREE.Vector3; giro: THREE.Quaternion }; t: number; visivelAntes: boolean;
+    giro: number; giroVisto: number; de: PoseDeSaida; t: number; visivelAntes: boolean;
+    /** O campo de visao da foto. So' muda numa tela em pe'. */
+    campo: number;
     /** O que o criador escondeu da quadra em foco, pra devolver ao fechar. */
     escondidos: THREE.Object3D[];
   } | null = null;
   /** A camera voltando pra volta do menu, do criador ou da festa. */
-  private voltaAoMenu: { posicao: THREE.Vector3; giro: THREE.Quaternion; t: number } | null = null;
+  private voltaAoMenu: (PoseDeSaida & { t: number }) | null = null;
   private lastTime = 0;
   private lastFrameDt = 0;
   /** A escala de resolucao escolhida nos ajustes. `null` e' o AUTO. */
@@ -1275,7 +1288,7 @@ export class Game {
     }
     // Atras do menu o mundo para: ninguem pode ficar pendurado no meio de um pulo.
     f.arena.recompor();
-    this.voltaAoMenu = { ...pose, t: 0 };
+    this.voltaAoMenu = { ...pose, campo: this.camera.fov, t: 0 };
   }
 
   // ==================================================================
@@ -1901,7 +1914,8 @@ export class Game {
     this.criador = {
       giro: 0,
       giroVisto: 0,
-      de: { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone() },
+      de: { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), campo: this.camera.fov },
+      campo: CAMERA.fov,
       t: 0,
       visivelAntes: this.banhista.objeto.visible,
       escondidos: [],
@@ -1925,7 +1939,7 @@ export class Game {
     this.banhista.objeto.visible = c.visivelAntes;
     for (const o of c.escondidos) o.visible = true;
     this.criador = null;
-    this.voltaAoMenu = { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), t: 0 };
+    this.voltaAoMenu = { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), campo: this.camera.fov, t: 0 };
     this.screens.mostrarJogador(false);
     this.screens.mostrarMenu(true);
   }
@@ -1966,8 +1980,17 @@ export class Game {
     this.banhista.posar(_ponto, Math.atan2(_olhar.x - _ponto.x, _olhar.z - _ponto.z) + c.giroVisto, Math.min(dt, 0.1));
 
     this.camera.position.copy(_olhar);
-    this.camera.lookAt(_cameraAlvo.set(_ponto.x, k.alturaDoOlhar, _ponto.z));
-    this.camera.rotateY(k.desvio);
+    if (this.camera.aspect >= 1) {
+      this.camera.lookAt(_cameraAlvo.set(_ponto.x, k.alturaDoOlhar, _ponto.z));
+      this.camera.rotateY(k.desvio);
+    } else {
+      // Em pe' nao ha' lado pra onde jogar o boneco: ele vai pro vao acima das opcoes.
+      this.screens.vaoDoCriador(_vao);
+      caberNoVao(_vao, k.altura, k.distancia, k.corpo, _foto);
+      this.camera.lookAt(_cameraAlvo.set(_ponto.x, k.altura, _ponto.z));
+      this.camera.rotateX(_foto.inclinacao);
+      c.campo = _foto.campo;
+    }
     if (c.t < 1) {
       c.t = Math.min(1, c.t + Math.min(dt, 0.1) / k.voo);
       const e = suave(c.t);
@@ -3061,7 +3084,9 @@ export class Game {
     if (this.state === 'menu') jogo = 0;
     else if (this.festa) jogo = 1 - (POUCO_MOVIMENTO && this.festa.voo ? 1 : vooDaFesta(this.festa.t));
     else if (this.voo) jogo = suave(this.voo.t);
-    const fov = CAMERA.fov + (campoVertical(c.aspect) - CAMERA.fov) * jogo;
+    let fov = CAMERA.fov + (campoVertical(c.aspect) - CAMERA.fov) * jogo;
+    if (this.criador) fov = lerp(this.criador.de.campo, this.criador.campo, suave(this.criador.t));
+    else if (this.voltaAoMenu) fov = lerp(this.voltaAoMenu.campo, fov, suave(this.voltaAoMenu.t));
     if (fov === c.fov) return;
     c.fov = fov;
     c.updateProjectionMatrix();

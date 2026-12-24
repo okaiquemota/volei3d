@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 import { CAMERA, COURT } from '../src/config';
 import { CameraRig } from '../src/core/CameraRig';
-import { campoVertical } from '../src/core/lente';
+import { caberNoVao, campoVertical } from '../src/core/lente';
 import { Court } from '../src/world/Court';
 
 /**
@@ -49,3 +49,17 @@ for (const [nome, largura, altura] of [
     }
   });
 }
+
+test('o boneco do criador ocupa exatamente o vao que a tela deixa', () => {
+  const foto = { campo: 0, inclinacao: 0 };
+  for (const vao of [{ topo: 0.1, base: 0.63 }, { topo: 0.15, base: 0.5 }, { topo: 0.4, base: 0.9 }, { topo: 0, base: 1 }]) {
+    caberNoVao(vao, 1.6, 3.7, 2.1, foto);
+    const camera = new THREE.PerspectiveCamera(foto.campo, 0.45, 0.1, 100);
+    camera.position.set(0, 1.6, 3.7);
+    camera.rotateX(foto.inclinacao);
+    camera.updateMatrixWorld(true);
+    const naTela = (y: number): number => (1 - new THREE.Vector3(0, y, 0).project(camera).y) / 2;
+    assert.ok(Math.abs(naTela(2.1) - vao.topo) < 1e-4, `cabeca em ${naTela(2.1).toFixed(3)}, queria ${vao.topo}`);
+    assert.ok(Math.abs(naTela(0) - vao.base) < 1e-4, `pes em ${naTela(0).toFixed(3)}, queria ${vao.base}`);
+  }
+});

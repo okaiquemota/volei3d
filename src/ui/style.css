@@ -488,7 +488,9 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
    AJUSTES e COMO JOGAR — as telas de painel
    ========================================================================= */
 
-.tela-painel { grid-template-rows: auto minmax(0, 1fr) auto; }
+.tela-painel { grid-template-rows: auto minmax(auto, 1fr) auto; }
+/* So' os AJUSTES rolam por dentro: ver `#ajustes .painel`. */
+#ajustes { grid-template-rows: auto minmax(0, 1fr) auto; }
 
 .painel { display: grid; align-content: start; gap: 1.2rem; width: min(46rem, 100%); margin-top: 2vh; }
 .opcoes { display: grid; gap: 0.45rem; }
@@ -653,7 +655,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
    CIRCUITO
    ========================================================================= */
 
-.tela-cheia { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.tela-cheia { grid-template-rows: auto auto minmax(auto, 1fr) auto; }
 
 /* A carreira em numeros: o numero grande, o rotulo pequeno — a ordem de
    leitura de um placar, primeiro quanto, depois do que. */
@@ -768,7 +770,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   grid-template-columns: minmax(0, 1.2fr) minmax(24rem, 0.95fr);
   gap: 2.6vw;
   align-items: start;
-  min-height: 0;
 }
 
 /*
@@ -996,13 +997,11 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .aba:hover, .aba:focus { outline: none; background: rgba(255, 255, 255, 0.2); color: var(--tinta); }
 .aba[aria-selected='true'] { background: #fff; color: var(--escuro); }
 
-.tela-cheia#elenco { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .elenco-corpo {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(26rem, 1fr);
   gap: 2.4vw;
   align-items: start;
-  min-height: 0;
 }
 
 /*
@@ -1106,46 +1105,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 }
 .item-menu.perigo:hover, .item-menu.perigo:focus { box-shadow: inset 0.35rem 0 var(--away); }
 
-/* =========================================================================
-   TELAS PEQUENAS
-   ========================================================================= */
-
-@media (max-width: 1100px) {
-  .mosaico { width: 100%; }
-  .chave-corpo, .elenco-corpo { grid-template-columns: 1fr; }
-}
-
-/* Celular deitado: tres colunas ali dariam cinco palavras por linha. */
-@media (max-width: 960px) {
-  .guia { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 760px) {
-  .tela { padding: 3vh 4vw; }
-  .topo { flex-direction: column; }
-  /* `min-height: auto`: com `height: auto`, um piso em rem vira o piso da LINHA da
-     grade, e o que passa dele transborda por cima do perfil e do rodape. */
-  .mosaico { grid-template-columns: 1fr 1fr; grid-template-rows: auto; height: auto; min-height: auto; }
-  .tile-hero { grid-row: auto; min-height: 11rem; }
-  .tile, #btn-jogar { grid-column: auto; min-height: 8rem; }
-  .tile.tile-hero { grid-column: 1 / 3; }
-  .etapas { grid-template-columns: 1fr; max-height: none; }
-  .etapa { min-height: 12rem; }
-  .elenco-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .arvore { grid-template-columns: 1fr; row-gap: 1rem; }
-  .par::after, .rodada + .rodada .vaga::before { display: none; }
-  .tela-pausa { grid-template-columns: 1fr; }
-  .ficha-notas { grid-template-columns: 1fr; }
-}
-
-/*
- * Os rodapes das telas listam atalhos (SETAS, ENTER, F3). Os que sao so'
- * texto (`span.prompt`) somem no toque; os que sao BOTAO (VOLTAR, SORTEAR)
- * ficam, perdendo so' a tecla desenhada.
- */
-body.toque span.prompt { display: none; }
-body.toque .prompt kbd, body.toque .botao kbd { display: none; }
-
 /* ------- AJUSTES: as teclas ------- */
 .teclas-ajuste { margin-top: 1.6rem; display: grid; gap: 0.7rem; }
 .teclas-titulo { margin: 0; font: 800 italic 1.1rem/1 var(--titulo); letter-spacing: 0.3em; color: var(--tinta-2); }
@@ -1190,3 +1149,172 @@ body.toque .prompt kbd, body.toque .botao kbd { display: none; }
 .online-texto { font: 600 1.05rem/1.35 var(--texto); color: var(--tinta-2); }
 .online-sala.erro { border-left-color: var(--away); }
 .online-sala.erro .online-texto { color: var(--alerta); }
+
+/* =========================================================================
+   TELAS PEQUENAS
+
+   Em PE' falta largura: as colunas viram uma so'. DEITADO falta altura, e uma
+   coluna so' viraria um rolo de tres telas: ali elas ficam, mais apertadas. Por
+   isso as quebras olham a forma da janela, e nao so' a largura.
+   ========================================================================= */
+
+@media (max-width: 1100px) {
+  .mosaico { width: 100%; }
+}
+@media (max-width: 960px) {
+  .guia { grid-template-columns: 1fr; }
+}
+@media (max-width: 1100px) and (min-height: 501px) {
+  .chave-corpo, .elenco-corpo { grid-template-columns: minmax(0, 1fr); }
+  /* Quem vem e o JOGAR antes da chave: num celular eles moravam duas telas abaixo. */
+  .chave-lado { order: -1; }
+}
+
+@media (max-width: 760px) and (max-aspect-ratio: 1/1) {
+  .tela { padding: 3vh 4vw; }
+  .topo { flex-direction: column; }
+  .mosaico { grid-template-columns: 1fr 1fr; grid-template-rows: auto; height: auto; min-height: auto; }
+  .tile-hero { grid-row: auto; min-height: 11rem; }
+  .tile, #btn-jogar { grid-column: auto; min-height: 8rem; }
+  .tile.tile-hero { grid-column: 1 / 3; }
+  .etapas { grid-template-columns: 1fr; max-height: none; }
+  .etapa { min-height: 12rem; }
+  .arvore { grid-template-columns: 1fr; row-gap: 1rem; min-height: 0; }
+  .par::after, .rodada + .rodada .vaga::before { display: none; }
+  .tela-pausa { grid-template-columns: 1fr; padding: 0; }
+  .opcao { padding-block: 0.75rem; }
+
+  .elenco-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+  .carta .g { font-size: 1.4rem; }
+  .carta .n { font-size: 0.95rem; }
+  .carta .e { letter-spacing: 0.08em; }
+  .ficha-notas { gap: 0.5rem 1.2rem; }
+  .nota { grid-template-columns: 5.4rem minmax(0, 1fr) 1.2rem; gap: 0.4rem; }
+  .nota dt { letter-spacing: 0.04em; }
+
+  /* O boneco em cima e as opcoes embaixo, perto do dedo (`Screens.vaoDoCriador`). */
+  .tela-criador .cabecalho-sub { display: none; }
+  .tela-criador .painel { position: relative; align-self: end; width: 100%; margin: 0; }
+  .tela-criador .opcoes { grid-template-columns: 1fr 1fr; }
+  .opcao-criador { grid-template-columns: minmax(0, 1fr) auto; gap: 0; padding: 0.5rem 0.6rem 0.2rem 0.8rem; }
+  .opcao-criador .opcao-nome { font-size: 0.86rem; opacity: 0.7; }
+  .opcao-criador .seletor { grid-area: 2 / 1 / 3 / 3; margin: 0 -0.3rem; }
+  .opcao-criador .seletor-conta { grid-area: 1 / 2; }
+  .tela-criador .criador-aviso { position: absolute; inset: auto 0 calc(100% + 0.5rem); min-height: 0; }
+}
+
+/* A ficha apertada: no celular pequeno ela tapava as cartas, e empurrava o JOGAR
+   pra fora da tela. */
+@media (max-height: 500px), (max-width: 760px) and (max-height: 760px) {
+  .ficha-cabeca { padding: 0.6rem 0.9rem; }
+  .ficha-retrato { width: 3.8rem; height: 4.2rem; }
+  .ficha-nome { font-size: 1.7rem; }
+  .ficha-frase { font-size: 0.85rem; }
+  .ficha-geral b { font-size: 2.1rem; }
+  .ficha-notas { gap: 0.45rem 1.2rem; padding: 0.8rem 0.9rem 0.2rem; }
+  .nota { grid-template-columns: 5.2rem minmax(0, 1fr) 1.2rem; gap: 0.4rem; }
+  .nota dt { font-size: 0.75rem; letter-spacing: 0.02em; }
+  .ficha .botao { margin: 0.7rem 0.9rem 0.9rem; }
+}
+@media (max-width: 760px) and (min-height: 501px) and (max-height: 760px) {
+  .ficha-frase, #elenco .cabecalho-sub { display: none; }
+  .versus { padding-block: 0.6rem; }
+  .versus-lado .retrato { height: 6.4rem; }
+}
+
+/* Celular deitado. */
+@media (max-height: 500px) {
+  .tela {
+    gap: 0.8rem;
+    padding: 0.9rem calc(3vw + env(safe-area-inset-right)) 0.8rem calc(3vw + env(safe-area-inset-left));
+  }
+  .migalha { display: none; }
+  .cabecalho-titulo { font-size: 2.3rem; }
+  .cabecalho-titulo::after { width: 2.6rem; height: 0.22rem; margin-top: 0.35rem; }
+  .cabecalho-sub { font-size: 0.95rem; }
+
+  .logo { font-size: 2.8rem; }
+  .logo-sub { font-size: 0.85rem; }
+  .perfil { padding-block: 0.45rem; }
+  .perfil-retrato { width: 3rem; height: 3rem; }
+  .mosaico { align-self: stretch; height: auto; min-height: 0; gap: 0.6rem; }
+  .tile { gap: 0.25rem; padding: 0.8rem 1rem; }
+  .tile-hero { padding: 1.2rem 1.4rem; }
+  .tile:not(.tile-hero) .tile-topo { display: none; }
+  .credito { max-width: none; }
+
+  .carreira > div { padding: 0.45rem 1.4rem 0.45rem 1rem; }
+  .carreira dd { font-size: 1.5rem; }
+  .etapas { width: 100%; min-height: 0; gap: 0.7rem; }
+  .etapa { padding: 1.2rem 1.2rem 1rem; }
+  .etapa-num { font-size: 4.4rem; }
+
+  .chave-corpo { grid-template-columns: minmax(0, 1fr) minmax(23rem, 0.8fr); }
+  .arvore { min-height: 0; column-gap: 1.2rem; }
+  .par::after { right: -0.6rem; width: 0.6rem; }
+  .confronto .lado { padding: 0.4rem 0.5rem; font-size: 0.95rem; letter-spacing: 0; }
+  .rodada h4 { font-size: 0.85rem; letter-spacing: 0.03em; }
+  /* A ficha ja' tem o retrato e o nome de quem vem. */
+  .versus, .proximo-rotulo { display: none; }
+  .chave-lado { position: sticky; top: 0; gap: 0.7rem; }
+  .chave-lado .botao { padding-block: 0.7em; font-size: 1.3rem; }
+
+  #elenco .cabecalho-sub { display: none; }
+  .elenco-corpo { grid-template-columns: minmax(0, 1fr) minmax(23rem, 0.8fr); }
+  .elenco-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .elenco-ficha { position: sticky; top: 0; }
+
+  .tela-pausa { padding: 0; }
+  .pausa-painel { padding-top: 1.4rem; gap: 0.9rem; }
+  .pausa-placar { padding: 0.6rem 1rem; }
+  .item-menu { padding-block: 0.55rem; font-size: 1.7rem; }
+
+  /* A ajuda do lado das opcoes: embaixo delas ela mudava fora da tela. */
+  #ajustes .painel { width: 100%; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
+  .opcoes-ajuda { position: sticky; top: 0; }
+  .teclas-ajuste { grid-column: 1 / 3; }
+}
+
+/*
+ * No toque nao ha' ESC, e quase toda tela rola: o VOLTAR fica preso, sempre a' mao,
+ * e com cara de botao. Em pe' ele mora no pe' da tela; deitado, no canto de cima,
+ * que os titulos deixam vazio. Dos atalhos do rodape (SETAS, ENTER, F3), que sao so'
+ * texto, nenhum vale aqui.
+ */
+body.toque span.prompt { display: none; }
+body.toque .prompt kbd, body.toque .botao kbd { display: none; }
+body.toque button.prompt {
+  min-height: 44px;
+  padding: 0 1.6em;
+  color: var(--tinta);
+  background: rgba(20, 24, 42, 0.92);
+  clip-path: polygon(0.6em 0, 100% 0, calc(100% - 0.6em) 100%, 0 100%);
+}
+body.toque .prompts { gap: 0.5rem; }
+body.toque .tela:not(.tela-menu, .tela-pausa) > .rodape {
+  position: fixed;
+  z-index: 3;
+  inset: auto 0 0;
+  padding: 1.4rem 4vw calc(0.8rem + env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgba(5, 6, 14, 0.92) 40%, transparent);
+  pointer-events: none;
+}
+body.toque .rodape > * { pointer-events: auto; }
+@media (min-height: 501px) {
+  body.toque .tela:not(.tela-menu, .tela-pausa) { padding-bottom: calc(5.4rem + env(safe-area-inset-bottom)); }
+  /* Tocar numa carta muda a ficha, e a ficha morava abaixo das dez cartas. */
+  body.toque .elenco-corpo { display: flex; flex-direction: column; align-items: stretch; gap: 1rem; }
+  body.toque .elenco-ficha { position: sticky; z-index: 2; bottom: 0; }
+  body.toque #ajustes .painel { display: flex; flex-direction: column; }
+  /* Negativo: descontado o respiro do painel, senao uma tira da lista passava embaixo. */
+  body.toque #ajustes .opcoes-ajuda { position: sticky; bottom: -1rem; background: rgb(8, 10, 20); }
+}
+@media (max-height: 500px) {
+  body.toque .tela:not(.tela-menu, .tela-pausa) > .rodape {
+    inset: 0 0 auto auto;
+    padding: 0.8rem calc(3vw + env(safe-area-inset-right)) 0 0;
+    background: none;
+  }
+}
+/* O arrasto de lado gira o boneco; so' o de cima pra baixo e' da rolagem. */
+.tela-criador { touch-action: pan-y; }

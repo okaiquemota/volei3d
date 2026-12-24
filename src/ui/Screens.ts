@@ -1,5 +1,6 @@
 import { STORAGE_KEY } from '../config';
 import type { NivelDeSom } from '../audio/mixagem';
+import type { VaoDaTela } from '../core/lente';
 import { lerCodigo } from '../online/protocolo';
 import {
   ACOES_DE_TECLA, definir, nomeDaTecla, reservada, teclaDa, validarMapa, type MapaDeTeclas,
@@ -849,6 +850,19 @@ export class Screens {
   }
 
   /** MEU JOGADOR. Quem posa e' o Game; daqui sai so' a lista de escolhas. */
+  /**
+   * Onde sobra tela pro boneco no criador em pe': entre o titulo e as opcoes.
+   * `offsetTop` e nao `getBoundingClientRect`: e' lido todo quadro, e nao aloca.
+   */
+  vaoDoCriador(saida: VaoDaTela): void {
+    const tela = this.jogador;
+    const titulo = tela.querySelector<HTMLElement>('.cabecalho')!;
+    const painel = tela.querySelector<HTMLElement>('.painel')!;
+    saida.topo = (titulo.offsetTop + titulo.offsetHeight - tela.scrollTop) / tela.clientHeight;
+    // Um respiro: com o pe' colado nas opcoes parecia que elas cortavam o boneco.
+    saida.base = Math.max(saida.topo + 0.2, (painel.offsetTop - 14 - tela.scrollTop) / tela.clientHeight);
+  }
+
   mostrarJogador(visivel: boolean, v?: Visual): void {
     if (visivel && v) this.telaJogador.mostrar(v);
     this.jogador.classList.toggle('hidden', !visivel);
