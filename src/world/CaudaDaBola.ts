@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BALL, CAUDA } from '../config';
-import { clamp01 } from '../core/math';
+import { clamp01, lerp } from '../core/math';
 
 const _tangente = new THREE.Vector3();
 const _paraCamera = new THREE.Vector3();
@@ -16,6 +16,11 @@ const _lado = new THREE.Vector3();
  * Uma fita de poucos pontos, sempre de lado pra camera. O ponto da frente e' a
  * bola de agora; os outros sao guardados por TEMPO, e nao por quadro, senao a
  * 144 qps a cauda sairia com metade do tamanho.
+ *
+ * A FORMA sai do comprimento, e nao da idade: do tamanho da bola na frente, cheia
+ * logo atras e em ponta no fim. So' com a idade, a cauda nova ainda nao tinha
+ * ponto velho nenhum, e o golpe mais forte do jogo saia como uma barra cortada
+ * reta nas duas pontas.
  */
 export class CaudaDaBola {
   readonly objeto: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -41,7 +46,7 @@ export class CaudaDaBola {
     geo.setIndex(indices);
 
     this.objeto = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: { cor: { value: new THREE.Color(1, 1, 1) }, cobre: { value: CAUDA.cobre } },
+      uniforms: { cor: { value: new THREE.Color(1, 1, 1) }, cobre: { value: CAUDA.cobre }, corpo: { value: 1 } },
       vertexShader: /* glsl */ `
         attribute vec2 forca;
         varying vec2 vForca;
@@ -53,10 +58,11 @@ export class CaudaDaBola {
       fragmentShader: /* glsl */ `
         uniform vec3 cor;
         uniform float cobre;
+        uniform float corpo;
         varying vec2 vForca;
         void main() {
           float meio = 1.0 - vForca.y * vForca.y;
-          float a = vForca.x * meio;
+          float a = 1.0 - pow(1.0 - vForca.x * meio, corpo);
           if (a < 0.004) discard;
           // O miolo e' mais claro que a borda: brasa, e nao fita. So' a parte que
           // soma clareia: a que cobre existe pra guardar a cor.
@@ -80,9 +86,11 @@ export class CaudaDaBola {
   /** Golpe novo: a cauda recomeca, na cor de quem bateu. */
   bater(cor: number, ehSuper = false): void {
     this.zerar();
-    const { cor: tinta, cobre } = this.objeto.material.uniforms;
-    (tinta!.value as THREE.Color).setHex(cor).multiplyScalar(1.5);
+    const { cor: tinta, cobre, corpo } = this.objeto.material.uniforms;
+    // Clara demais a curva de cor lava o rosa. A comum soma, e precisa da folga.
+    (tinta!.value as THREE.Color).setHex(cor).multiplyScalar(ehSuper ? 1.15 : 1.5);
     cobre!.value = ehSuper ? CAUDA.daSuper.cobre : CAUDA.cobre;
+    corpo!.value = ehSuper ? CAUDA.daSuper.corpo : 1;
     this.largura = ehSuper ? CAUDA.daSuper.largura : 1;
     this.dura = ehSuper ? CAUDA.daSuper.dura : CAUDA.dura;
   }
@@ -113,8 +121,13 @@ export class CaudaDaBola {
     }
     p[0] = bola.x; p[1] = bola.y; p[2] = bola.z; p[3] = 0; p[4] = forca;
 
+    let comprimento = 0;
+    for (let i = 1; i < this.usados; i++) comprimento += this.passo(i);
+
     let acesa = false;
+    let ate = 0;
     for (let i = 0; i < this.n; i++) {
+      if (i > 0 && i < this.usados) ate += this.passo(i);
       const j = Math.min(i, this.usados - 1) * 5;
       const antes = Math.max(0, Math.min(i, this.usados - 1) - 1) * 5;
       const depois = Math.min(this.usados - 1, i + 1) * 5;
@@ -123,8 +136,10 @@ export class CaudaDaBola {
       _lado.crossVectors(_tangente, _paraCamera);
       const comprido = _lado.length();
       const idade = p[j + 3]! / this.dura;
-      const meia = comprido < 1e-6 ? 0 : (BALL.radius * this.largura * (0.95 - 0.75 * idade)) / comprido;
-      const a = i >= this.usados ? 0 : p[j + 4]! * (1 - idade) * (1 - idade) * 0.8;
+      const falta = comprimento > 0 ? 1 - ate / comprimento : 1;
+      const cheia = lerp(1, this.largura, clamp01(ate / CAUDA.abre)) * Math.pow(falta, CAUDA.ponta);
+      const meia = comprido < 1e-6 ? 0 : (BALL.radius * 0.95 * cheia) / comprido;
+      const a = i >= this.usados ? 0 : p[j + 4]! * (1 - idade) * (1 - idade) * 0.8 * Math.sqrt(falta);
       if (a > 0.01) acesa = true;
       this.posicao.setXYZ(i * 2, p[j]! + _lado.x * meia, p[j + 1]! + _lado.y * meia, p[j + 2]! + _lado.z * meia);
       this.posicao.setXYZ(i * 2 + 1, p[j]! - _lado.x * meia, p[j + 1]! - _lado.y * meia, p[j + 2]! - _lado.z * meia);
@@ -135,6 +150,13 @@ export class CaudaDaBola {
     if (!acesa) return;
     this.posicao.needsUpdate = true;
     this.forca.needsUpdate = true;
+  }
+
+  /** Quantos metros de um ponto guardado pro da frente dele. */
+  private passo(i: number): number {
+    const p = this.pontos;
+    const j = i * 5;
+    return Math.hypot(p[j]! - p[j - 5]!, p[j + 1]! - p[j - 4]!, p[j + 2]! - p[j - 3]!);
   }
 
   dispose(): void {

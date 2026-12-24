@@ -1841,8 +1841,8 @@ export const FESTA = {
 
 /** A cauda da bola: um risco curto atras dela, so' quando ela vem rapida. */
 export const CAUDA = {
-  /** Pontos guardados. A 60 qps, 16 sao pouco mais de um quarto de segundo. */
-  pontos: 16,
+  /** Pontos guardados. Com 28, ate' a cauda da SUPER ganha um ponto por quadro a 60 qps. */
+  pontos: 28,
   /** Quanto tempo cada ponto dura (s de jogo). */
   dura: 0.24,
   /** Aparece a partir desta velocidade (m/s) e fica cheia nesta outra. */
@@ -1850,11 +1850,17 @@ export const CAUDA = {
   cheia: 22,
   /** Quanto ela tapa o que esta' atras; o resto soma, como luz. */
   cobre: 0.55,
+  /** Sai do tamanho da bola e chega na largura cheia em tantos metros. */
+  abre: 0.8,
+  /** O expoente da ponta: 1 e' um triangulo, menos que isso ela afina so' no fim. */
+  ponta: 0.75,
   /**
    * A da SUPER: mais larga, mais comprida, e quase toda cobrindo. Somada ao ceu
    * e ao mar claros a cor dela virava branco, e branco e' a cauda de qualquer um.
+   * `corpo` enche o miolo: em 1, de dia, a areia passava por tras e o rosa virava
+   * salmao.
    */
-  daSuper: { largura: 1.9, dura: 0.42, cobre: 0.92 },
+  daSuper: { largura: 2.1, dura: 0.42, cobre: 0.92, corpo: 2.6 },
 } as const;
 
 /**
