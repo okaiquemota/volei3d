@@ -84,6 +84,15 @@ function bandeira(p: Painel): THREE.BufferGeometry[] {
   });
 }
 
+/**
+ * Quanto a superficie devolve da luz de FORA. O brilho proprio vem por cima.
+ *
+ * Com as duas em 1, o sol da tarde batia de frente nas placas da esquerda e
+ * somava com o brilho delas: o branco ia a 2,3, o nome sumia e o halo comia a
+ * arquibancada. Tela de LED e' preta apagada, e pano branco devolve uns 80%.
+ */
+const REFLEXO = { pano: 0.8, led: 0.28 } as const;
+
 export interface PaineisConstruidos {
   malha: THREE.Mesh;
   /** Quanto eles brilham sozinhos: LED no estadio, pano na praia. */
@@ -106,7 +115,9 @@ export function esconderPlacasPerto(metros: number): void {
   semAsDePerto.value = metros;
 }
 
-export function construirPaineis(placas: readonly Painel[], bandeiras: readonly Painel[] = []): PaineisConstruidos {
+export function construirPaineis(
+  placas: readonly Painel[], bandeiras: readonly Painel[] = [], feitoDe: keyof typeof REFLEXO = 'pano',
+): PaineisConstruidos {
   const partes = [...placas.flatMap(placa), ...bandeiras.flatMap(bandeira)];
   const geo = mergeGeometries(partes)!;
   for (const g of partes) g.dispose();
@@ -114,6 +125,7 @@ export function construirPaineis(placas: readonly Painel[], bandeiras: readonly 
   const textura = criarAnuncios();
   const material = new THREE.MeshStandardMaterial({
     map: textura,
+    color: new THREE.Color().setScalar(REFLEXO[feitoDe]),
     emissive: 0xffffff,
     emissiveMap: textura,
     emissiveIntensity: 0.2,
@@ -183,7 +195,7 @@ export function construirPlacas(aMais: readonly Painel[] = []): PaineisConstruid
     lado(z * 2, 8, (ao) => ({ x: s * x, z: ao, giro: (-s * Math.PI) / 2 }));
     lado(x * 2, 5, (ao) => ({ x: ao, z: s * z, giro: s > 0 ? Math.PI : 0 }));
   }
-  const paineisProntos = construirPaineis(paineis);
+  const paineisProntos = construirPaineis(paineis, [], 'led');
   /**
    * Acima de 1 a fita le' como ACESA e nao como pintada — e' placa de LED.
    * Muito acima ela estoura em branco e o nome some.
