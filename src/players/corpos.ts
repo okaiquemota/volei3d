@@ -299,7 +299,7 @@ export const GUARDA_ROUPA_DE_PRAIA: Readonly<Record<Familia, Readonly<Record<Pec
     cabeca: ['beach', 'casual_2', 'casual_hoodie', 'adventurer', 'suit', 'punk', 'farmer'],
     tronco: ['beach', 'beach', 'casual_2'],
     pernas: ['beach', 'casual_hoodie'],
-    pes: ['beach', 'casual_hoodie'],
+    pes: ['beach', 'casual_2'],
   },
   feminino: {
     cabeca: ['casual', 'formal', 'soldier', 'scifi', 'punk', 'adventurer', 'suit'],
