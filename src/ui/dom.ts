@@ -19,6 +19,35 @@ export function corCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
+/** Luminancia relativa de uma cor (0xRRGGBB), de 0 a 1. A conta e' a da WCAG. */
+function luminancia(hex: number): number {
+  const canal = (v: number): number => {
+    const c = (v & 0xff) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * canal(hex >> 16) + 0.7152 * canal(hex >> 8) + 0.0722 * canal(hex);
+}
+
+/** Contraste entre duas cores, de 1 (iguais) a 21 (preto no branco). */
+export function contraste(a: number, b: number): number {
+  const [claro, escuro] = [luminancia(a), luminancia(b)].sort((x, y) => y - x) as [number, number];
+  return (claro + 0.05) / (escuro + 0.05);
+}
+
+export const TINTA_ESCURA = 0x10131f;
+export const TINTA_CLARA = 0xffffff;
+
+/**
+ * Que tinta se le' em cima desta cor: a branca ou a escura.
+ *
+ * A cor da placa e' a da CAMISA do adversario, e no elenco ha' camisa branca,
+ * amarela e limao. A branca leva vantagem de proposito: e' a do seu lado e a
+ * da maioria, e so' cede quando le' mal de verdade.
+ */
+export function tintaSobre(fundo: number): number {
+  return contraste(fundo, TINTA_CLARA) >= 2.9 ? TINTA_CLARA : TINTA_ESCURA;
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**

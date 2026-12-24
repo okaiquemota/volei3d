@@ -25,7 +25,7 @@ const atleta = (x: number, toques = 0): number[] => {
 };
 const foto = (t: number, x: number, extra: Partial<Foto> = {}): Foto => ({
   t, b: [x, 1, 0], bv: [0, 0, 0], bp: false, home: atleta(x), away: atleta(-x), pl: [0, 0], sq: 'home', e: 'rally',
-  rs: null, ec: -1, sn: [0, 0, 0], pv: 15, ...extra,
+  rs: null, ec: -1, sn: [0, 0, 0], pv: 15, tl: [0, 0], ...extra,
 });
 
 test('codigo da sala: 4 letras sem I nem O, e a leitura aceita minuscula e espaco', () => {
@@ -128,7 +128,10 @@ test('atleta vai e volta pelo fio entre DUAS quadras diferentes, e chega no mesm
   const deLa = new Court(new THREE.Vector3(26, 0, -4), Math.PI / 3);
   const daqui = new Court(new THREE.Vector3(-10, 0, 7), -Math.PI / 5);
   const livre = (p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 => out.copy(p);
-  const fingir = (m: Motor) => ({ motor: m, sacando: true, hitter: { toques: 7, ultimaAcao: 'cortada' } }) as unknown as Athlete;
+  const fingir = (m: Motor) => ({
+    motor: m, sacando: true,
+    hitter: { toques: 7, ultimaAcao: 'cortada', ultimaQualidade: 0.8, ultimaLeitura: 'zona', ultimaVelocidade: 21.5 },
+  }) as unknown as Athlete;
 
   const original = new Motor(livre);
   original.colocarEm(deLa.paraMundo(new THREE.Vector3(1.5, 0, -3)), new THREE.Vector3(1, 0, 0).applyQuaternion(deLa.quaternion));
@@ -136,7 +139,7 @@ test('atleta vai e volta pelo fio entre DUAS quadras diferentes, e chega no mesm
   for (let i = 0; i < 30; i++) original.update(1 / 60);
 
   const fio = JSON.parse(JSON.stringify(fotografarAtleta(fingir(original), deLa))) as number[];
-  const copia = fingir(new Motor(livre));
+  const copia = { motor: new Motor(livre), sacando: false, hitter: {} } as unknown as Athlete;
   aplicarAtleta(fio, copia, daqui);
 
   const localOriginal = deLa.paraLocal(original.posicao, new THREE.Vector3());
@@ -147,6 +150,10 @@ test('atleta vai e volta pelo fio entre DUAS quadras diferentes, e chega no mesm
   assert.equal(copia.sacando, true);
   assert.equal(copia.hitter.toques, 7);
   assert.equal(copia.hitter.ultimaAcao, 'cortada');
+  // Como saiu o golpe vai junto: e' o que o visitante escreve em cima do atleta dele.
+  assert.equal(copia.hitter.ultimaQualidade, 0.8);
+  assert.equal(copia.hitter.ultimaLeitura, 'zona');
+  assert.equal(copia.hitter.ultimaVelocidade, 21.5);
 });
 
 import { aplicarCorpo } from '../src/online/sincronia';

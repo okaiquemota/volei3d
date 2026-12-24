@@ -46,6 +46,8 @@ export class ControleDeToque {
   private pino = elemento('joystick-pino');
   private zona = elemento('joystick-zona');
   private botaoLugar = elemento('btn-toque-lugar');
+  private nomeDoLugar = this.botaoLugar.querySelector('span')!;
+  private iconeDoLugar = this.botaoLugar.querySelector('use')!;
 
   private dedoDoJoystick: number | null = null;
   private centroX = 0;
@@ -107,7 +109,8 @@ export class ControleDeToque {
       this.contexto = estado.contexto;
       this.raiz.dataset.contexto = estado.contexto;
       this.botaoLugar.dataset.tecla = estado.contexto === 'quadra' ? 'KeyQ' : 'KeyE';
-      this.botaoLugar.textContent = estado.contexto === 'quadra' ? 'SAIR' : 'ENTRAR';
+      this.nomeDoLugar.textContent = estado.contexto === 'quadra' ? 'SAIR' : 'ENTRAR';
+      this.iconeDoLugar.setAttribute('href', estado.contexto === 'quadra' ? '#i-sair' : '#i-entrar');
     }
     this.botaoLugar.classList.toggle('hidden', !estado.podeTrocarDeLugar);
   }

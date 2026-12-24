@@ -621,6 +621,30 @@ export const TOQUE = {
   espalhamentoDoQueimado: 3.0,
 } as const;
 
+/**
+ * O anel que fecha em volta da bola: a leitura do QUANDO (ver `core/contato.ts`).
+ */
+export const ANEL = {
+  /**
+   * Segundos antes do alcance em que o anel surge.
+   *
+   * A bola fica no alcance por 0,18 s, menos que o tempo de reacao de qualquer
+   * pessoa. Surgindo 0,55 s antes, sobra tempo de ver o anel, sentir o ritmo
+   * dele e clicar na hora — e nao e' tanto que vire uma bola com anel o jogo
+   * inteiro.
+   */
+  antecedencia: 0.55,
+  /** Quao aberto ele esta' quando a bola chega na ponta do braco. */
+  naBorda: 0.34,
+  /** Raio do anel, em raios da bola: fechado (abraca a bola) e recem-surgido. */
+  raioFechado: 1.55,
+  raioAberto: 5.2,
+  /** Espessura do traco, em pixels de tela: nao engorda com a bola perto. */
+  traco: 3.2,
+  /** Fechado, ele engrossa: e' o sinal de AGORA. */
+  tracoFechado: 5,
+} as const;
+
 export const PASSEIO = {
   /**
    * A que distancia da area de jogo da' pra entrar numa quadra.
@@ -795,8 +819,11 @@ export const MATCH = {
    * esta' perdendo simplesmente nao saca.
    */
   tempoLimiteDeSaque: 8,
-  /** Tempo que o aviso de ponto fica na tela. */
-  announcement: 2.0,
+  /**
+   * Tempo que o aviso de ponto fica na tela. Menos que o `pointBreak`: a faixa
+   * passa e sai, e sobra um instante com o rastro do lance sozinho na quadra.
+   */
+  announcement: 1.45,
   /** Pausa de uma quadra de bots entre uma partida e a proxima. */
   descansoEntrePartidas: 6,
 } as const;

@@ -24,7 +24,7 @@ import { ATAQUE } from '../config';
  * Tudo aqui vai e volta de JSON. Nada de classe de three no fio.
  */
 
-export const VERSAO = 2;
+export const VERSAO = 3;
 
 // ------------------------------------------------------------------ sala
 
@@ -52,6 +52,8 @@ export function lerCodigo(texto: string): string | null {
 
 export const ACOES = ['manchete', 'levantamento', 'cortada', 'ataque', 'saque'] as const;
 export type AcaoNoFio = typeof ACOES[number];
+/** Como a barra foi lida no golpe. No fio vai o indice; -1 e' "nao valeu". */
+export const LEITURAS = ['cedo', 'zona', 'passou'] as const;
 
 /**
  * Um atleta, achatado num vetor de numeros (posicao fixa de cada campo).
@@ -71,8 +73,10 @@ export const A = {
    * obedece a posicao da foto quando este numero muda.
    */
   colocado: 17,
+  /** Como saiu o ultimo toque: e' o que o visitante escreve em cima do proprio atleta. */
+  qualidade: 18, leitura: 19, velocidade: 20,
 } as const;
-export const TAMANHO_DO_ATLETA = 18;
+export const TAMANHO_DO_ATLETA = 21;
 
 /** Os campos que andam continuamente (interpolam). O resto e' discreto. */
 const CONTINUOS: readonly number[] = [A.px, A.py, A.pz, A.vhx, A.vhz, A.vv, A.fx, A.fz, A.levantar, A.pouso, A.deitado];
@@ -106,6 +110,8 @@ export interface Foto {
   sn: [number, number, number];
   /** Pontos pra vencer. */
   pv: number;
+  /** Toques de cada lado na jogada: casa, fora. */
+  tl: [number, number];
 }
 
 // --------------------------------------------------------------- comando
@@ -173,7 +179,7 @@ function fotoValida(f: unknown): f is Foto {
     && vetor(o.home, TAMANHO_DO_ATLETA) && vetor(o.away, TAMANHO_DO_ATLETA)
     && vetor(o.pl, 2) && lado(o.sq) && typeof o.e === 'string'
     && (o.rs === null || numero(o.rs))
-    && numero(o.ec) && vetor(o.sn, 3) && numero(o.pv);
+    && numero(o.ec) && vetor(o.sn, 3) && numero(o.pv) && vetor(o.tl, 2);
 }
 
 function comandoValido(c: unknown): c is Comando {

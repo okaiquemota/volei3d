@@ -4,6 +4,7 @@ import { alturaAoCruzarRede, arcoPorApice, arcoPorTempo, corrigirArrasto } from 
 import { clamp, randomInCircle } from '../core/math';
 import type { Ball, Tocador } from '../ball/Ball';
 import type { Court } from '../world/Court';
+import type { LeituraDaCarga } from './carga';
 
 /**
  * As acoes possiveis sobre a bola.
@@ -14,6 +15,13 @@ import type { Court } from '../world/Court';
  * longe — arco alto e lento, com cara de passe.
  */
 export type Acao = 'manchete' | 'levantamento' | 'cortada' | 'ataque' | 'saque';
+
+/** Onde a barra estava quando o dedo soltou: antes da zona, nela, ou depois. */
+export type Leitura = 'cedo' | 'zona' | 'passou';
+
+export function leituraDe(l: LeituraDaCarga): Leitura {
+  return l.passou ? 'passou' : l.naZona ? 'zona' : 'cedo';
+}
 
 const _velocidade = new THREE.Vector3();
 const _alvo = new THREE.Vector3();
@@ -48,6 +56,15 @@ export class Hitter {
    * Nasce em 1 porque um Hitter que nunca tocou na bola nao errou nada.
    */
   ultimaQualidade = 1;
+
+  /**
+   * Como o tempo do dedo foi lido no ultimo golpe, ou null quando a barra nao
+   * valeu nele: passe, levantamento, e tudo que a CPU faz.
+   */
+  ultimaLeitura: Leitura | null = null;
+
+  /** A quanto a bola saiu do ultimo toque, em m/s. */
+  ultimaVelocidade = 0;
 
   /**
    * Quantos toques este atleta ja' deu. So' cresce.
@@ -222,10 +239,7 @@ export class Hitter {
 
     if (!ok) return false;
 
-    ball.bater(_velocidade, por);
-    this.espera = HIT.cooldown;
-    this.ultimaAcao = acao;
-    this.toques++;
+    this.soltar(ball, por, acao);
     return true;
   }
 
@@ -246,10 +260,7 @@ export class Hitter {
       return false;
     }
 
-    ball.bater(_velocidade, por);
-    this.espera = HIT.cooldown;
-    this.ultimaAcao = acao;
-    this.toques++;
+    this.soltar(ball, por, acao);
     return true;
   }
 
@@ -295,13 +306,24 @@ export class Hitter {
     const apice = Math.max(pedido, ball.posicao.y + 1);
     if (!this.resolverArco(ball.posicao, _alvo, court, true, apice)) return false;
 
-    ball.bater(_velocidade, por);
-    this.espera = HIT.cooldown;
-    this.ultimaAcao = 'saque';
     // A bola sai da mao, parada e no eixo do corpo: nao ha' contato pra medir.
     this.ultimaQualidade = 1;
-    this.toques++;
+    this.soltar(ball, por, 'saque');
     return true;
+  }
+
+  /**
+   * A bola sai com `_velocidade`. O que o toque foi e' anotado ANTES de bater
+   * nela: bater avisa a partida e o som na hora, e os dois perguntam que golpe
+   * foi esse.
+   */
+  private soltar(ball: Ball, por: Tocador, acao: Acao): void {
+    this.espera = HIT.cooldown;
+    this.ultimaAcao = acao;
+    this.ultimaLeitura = null;
+    this.ultimaVelocidade = _velocidade.length();
+    this.toques++;
+    ball.bater(_velocidade, por);
   }
 
   private apicePara(acao: Acao, alturaDeContato: number): number {

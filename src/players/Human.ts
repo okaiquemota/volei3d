@@ -3,7 +3,7 @@ import { ATAQUE, PLAYER } from '../config';
 import type { Input } from '../core/Input';
 import { oposto } from '../world/Court';
 import { Athlete } from './Athlete';
-import type { Acao } from './Hitter';
+import { leituraDe, type Acao } from './Hitter';
 import { direcaoDoTeclado, miraDoPonteiro } from './controle';
 import { lerCarga, type LeituraDaCarga } from './carga';
 
@@ -221,8 +221,8 @@ export class Human extends Athlete {
 
     if (this.sacando) {
       const leitura = lerCarga(this.carga);
-      this.ultimaLeituraDaCarga = leitura;
       if (this.hitter.sacar(this.ball, this.court, this, this.pontoDeMira, leitura.forca, leitura.erro)) {
+        this.hitter.ultimaLeitura = leituraDe(leitura);
         this.bufferDeToque = 0;
         this.esquecerAtaque();
       }
@@ -257,12 +257,13 @@ export class Human extends Athlete {
      * o passe e o levantamento nao tem o que carregar.
      */
     const leitura = lerCarga(this.carga);
-    this.ultimaLeituraDaCarga = leitura;
-    const erro = this.vaiAtacar(acao) ? leitura.erro : 0;
+    const ataque = this.vaiAtacar(acao);
+    const erro = ataque ? leitura.erro : 0;
 
     if (this.hitter.bater(
       this.ball, this.court, this, acao, _alvoDoToque, this.motor.posicao, leitura.forca, erro,
     )) {
+      if (ataque) this.hitter.ultimaLeitura = leituraDe(leitura);
       this.bufferDeToque = 0;
       this.esquecerAtaque();
     }
@@ -376,29 +377,6 @@ export class Human extends Athlete {
 
   /** Como a barra seria lida se o golpe saisse agora. O HUD pinta a zona daqui. */
   get leituraDaCarga(): LeituraDaCarga { return lerCarga(this.carga); }
-
-  /**
-   * A leitura da barra no golpe que ACABOU de sair.
-   *
-   * Guardada porque `esquecerAtaque` zera a carga no mesmo quadro: quem for
-   * contar ao jogador como foi leria uma barra vazia e diria "apressado" depois
-   * de um ataque no ponto.
-   */
-  ultimaLeituraDaCarga: LeituraDaCarga = lerCarga(0);
-
-  /**
-   * Como sairia o toque se voce batesse AGORA, de 0 a 1. Negativo: nao da' pra
-   * bater, entao nao ha' janela pra mostrar.
-   *
-   * E' o mesmo numero que o Hitter vai usar no toque de verdade — nao uma
-   * estimativa parecida. Uma barra que mostra uma conta e o jogo faz outra e'
-   * pior que barra nenhuma.
-   */
-  get janelaDeToque(): number {
-    if (!this.rally.rallyVivo || this.sacando) return -1;
-    if (!this.hitter.pronto || !this.hitter.alcanca(this.ball, this.motor.posicao)) return -1;
-    return this.hitter.qualidadeDoContato(this.ball, this.motor.posicao);
-  }
 
   /**
    * A mira e' um ponto no CHAO, resolvido pela posicao do cursor.

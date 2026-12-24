@@ -9,6 +9,36 @@ export type EstadoDaPartida = 'parada' | 'esperandoSaque' | 'rally' | 'intervalo
 /** Por que o ponto aconteceu. Vira texto no HUD. */
 export type MotivoDoPonto = 'BOLA NO CHAO' | 'BOLA FORA' | 'QUATRO TOQUES' | 'DEMOROU NO SAQUE';
 
+/**
+ * Quem tem `meus` pontos, contra `dele`, ja' ganhou um set de `alvo`?
+ *
+ * Fora da classe porque a pergunta tambem se faz sobre um placar que ainda nao
+ * existe — "se ele fizer o proximo, acaba?" — e por quem nem tem partida, que e'
+ * o visitante do online: ele so' tem o placar que chegou pela rede.
+ */
+export function fechouOSet(meus: number, dele: number, alvo: number): boolean {
+  // O teto existe pra uma partida no 24 a 24 nao virar eterna.
+  const teto = MATCH.hardCap > 0 ? alvo + (MATCH.hardCap - MATCH.pointsToWin) : 0;
+  if (teto > 0 && meus >= teto) return true;
+  if (meus < alvo) return false;
+  if (!MATCH.winByTwo) return true;
+  return meus - dele >= 2;
+}
+
+/**
+ * De quem e' o ponto de jogo: quem fecha o set se fizer o proximo.
+ *
+ * `ambos` existe de verdade, e so' no teto: no 24 a 24 de um set de 15, o
+ * proximo ponto acaba o jogo pra qualquer lado.
+ */
+export function pontoDeJogo(home: number, away: number, alvo: number): Side | 'ambos' | null {
+  if (fechouOSet(home, away, alvo) || fechouOSet(away, home, alvo)) return null;
+  const doHome = fechouOSet(home + 1, away, alvo);
+  const doAway = fechouOSet(away + 1, home, alvo);
+  if (doHome && doAway) return 'ambos';
+  return doHome ? 'home' : doAway ? 'away' : null;
+}
+
 /** O minimo que a partida precisa saber sobre um atleta. */
 export interface AtletaDaPartida {
   readonly side: Side;
@@ -254,15 +284,9 @@ export class Match implements EstadoDoRally {
   }
 
   private venceu(lado: Side): boolean {
-    const meus = lado === 'home' ? this.homeScore : this.awayScore;
-    const dele = lado === 'home' ? this.awayScore : this.homeScore;
-
-    // O teto existe pra uma partida no 24 a 24 nao virar eterna.
-    const teto = MATCH.hardCap > 0 ? this.pontosParaVencer + (MATCH.hardCap - MATCH.pointsToWin) : 0;
-    if (teto > 0 && meus >= teto) return true;
-    if (meus < this.pontosParaVencer) return false;
-    if (!MATCH.winByTwo) return true;
-    return meus - dele >= 2;
+    return lado === 'home'
+      ? fechouOSet(this.homeScore, this.awayScore, this.pontosParaVencer)
+      : fechouOSet(this.awayScore, this.homeScore, this.pontosParaVencer);
   }
 
   private mudarEstado(valor: EstadoDaPartida): void {

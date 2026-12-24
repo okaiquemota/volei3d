@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { COLORS } from '../config';
-import { clamp01 } from '../core/math';
+import { ANEL, BALL, COLORS } from '../config';
+import { clamp01, lerp } from '../core/math';
 import { EMPURRAO_DOS_MARCADORES, empurrarParaFrente } from './chao';
 
 /**
- * Os dois marcadores no chao.
+ * Os dois marcadores no chao, e o anel em volta da bola.
  *
  * O prototipo em Unity prometia isto e nunca entregou: `PlayerController` tinha
  * um `AimPoint` publico com o comentario "o HUD desenha o marcador ai", e o HUD
@@ -22,6 +22,9 @@ import { EMPURRAO_DOS_MARCADORES, empurrarParaFrente } from './chao';
  *
  * Vivem no chao (Y quase zero) em vez de flutuar na altura da bola porque o que
  * se precisa saber e' o ponto do CHAO — a bola a gente ja' ve'.
+ *
+ * O terceiro, o ANEL, e' o contrario: ele diz QUANDO bater, e isso se le' na
+ * bola. Fecha enquanto ela chega, e dourado e' a hora (ver `core/contato.ts`).
  */
 
 /**
@@ -40,17 +43,91 @@ const TEMPO_CHEIO = 1.2;
 /** Destino da cor do anel de mira com a carga cheia. */
 const _branco = new THREE.Color(0xfff0c0);
 
+/** As cores do anel da bola: vindo, vindo no ultimo toque permitido, e agora. */
+const ANEL_VINDO = new THREE.Color(0xffffff);
+const ANEL_ULTIMO = new THREE.Color(0xff8a2a);
+const ANEL_AGORA = new THREE.Color(0xffcf3f);
+
 export class Markers {
   readonly group = new THREE.Group();
 
   private queda: THREE.Group;
   private mira: THREE.Mesh;
+  private anel: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly descartaveis: Array<{ dispose(): void }> = [];
 
   constructor() {
     this.queda = this.criarQueda();
     this.mira = this.criarMira();
-    this.group.add(this.queda, this.mira);
+    this.anel = this.criarAnel();
+    this.group.add(this.queda, this.mira, this.anel);
+  }
+
+  /**
+   * O anel da bola: um quadro sempre de frente pra camera, com o circulo
+   * desenhado no shader.
+   *
+   * No shader, e nao numa `RingGeometry`, por causa do TRACO: ele tem que ter a
+   * mesma grossura na tela com o anel aberto ou fechado, e com a camera de
+   * ombro ou a tatica. Escalada, a geometria engrossaria junto com o raio.
+   *
+   * Sem teste de profundidade: e' leitura de jogo, como o HUD, e tem que
+   * aparecer por cima do corpo e da rede.
+   */
+  private criarAnel(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+    const geo = new THREE.PlaneGeometry(2, 2);
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        raio: { value: 1 },
+        traco: { value: ANEL.traco },
+        cor: { value: ANEL_VINDO.clone() },
+        opacidade: { value: 1 },
+      },
+      vertexShader: /* glsl */ `
+        uniform float raio;
+        varying vec2 vPonto;
+        void main() {
+          // Sobra em volta do raio pro traco caber inteiro no quadro.
+          vec2 p = position.xy * (raio * 1.25 + 0.05);
+          vPonto = p;
+          vec4 centro = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          centro.xy += p;
+          gl_Position = projectionMatrix * centro;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float raio;
+        uniform float traco;
+        uniform vec3 cor;
+        uniform float opacidade;
+        varying vec2 vPonto;
+        void main() {
+          float d = length(vPonto);
+          float pixel = fwidth(d);
+          float longe = abs(d - raio) / pixel;
+          float meio = traco * 0.5;
+          float dentro = 1.0 - smoothstep(meio - 0.6, meio + 0.6, longe);
+          // Um fio escuro em volta: branco sobre areia clara sumiria.
+          float contorno = 1.0 - smoothstep(meio + 0.6, meio + 2.4, longe);
+          float a = max(dentro, contorno * 0.55) * opacidade;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(mix(vec3(0.02, 0.025, 0.05), cor, dentro), a);
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.descartaveis.push(geo, material);
+
+    const mesh = new THREE.Mesh(geo, material);
+    // Por ultimo entre os transparentes: agua, nuvem e poeira ficam embaixo.
+    mesh.renderOrder = 20;
+    mesh.visible = false;
+    // O quadro cresce no shader: a esfera de corte da geometria nao sabe disso.
+    mesh.frustumCulled = false;
+    return mesh;
   }
 
   private criarQueda(): THREE.Group {
@@ -135,10 +212,33 @@ export class Markers {
     this.mira.visible = false;
   }
 
-  /** Deixa os dois visiveis pro aquecimento de shaders. */
+  /**
+   * O anel da bola.
+   *
+   * @param abertura de 1 (acabou de surgir) a 0 (fechado: bata agora).
+   * @param ultimo e' o ultimo toque permitido: a bola tem que passar a rede.
+   */
+  mostrarAnel(centro: THREE.Vector3, abertura: number, ultimo: boolean): void {
+    this.anel.visible = true;
+    this.anel.position.copy(centro);
+    const agora = abertura <= 0;
+    const u = this.anel.material.uniforms;
+    u.raio!.value = BALL.radius * lerp(ANEL.raioFechado, ANEL.raioAberto, abertura);
+    u.traco!.value = (agora ? ANEL.tracoFechado : ANEL.traco) * window.devicePixelRatio;
+    (u.cor!.value as THREE.Color).copy(agora ? ANEL_AGORA : ultimo ? ANEL_ULTIMO : ANEL_VINDO);
+    // Surge de leve, e firma conforme fecha.
+    u.opacidade!.value = 1 - 0.7 * clamp01(abertura);
+  }
+
+  esconderAnel(): void {
+    this.anel.visible = false;
+  }
+
+  /** Deixa todos visiveis pro aquecimento de shaders. */
   prepararAquecimento(): void {
     this.queda.visible = true;
     this.mira.visible = true;
+    this.anel.visible = true;
   }
 
   dispose(): void {

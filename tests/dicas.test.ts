@@ -11,7 +11,7 @@ import { INTERVALO, escolherDica, textoDaDica, type EstadoDoLance, type IdDaDica
 
 const lance = (p: Partial<EstadoDoLance> = {}): EstadoDoLance => ({
   rallyVivo: true, sacando: false, bolaNoMeuLado: false, meusToques: 0,
-  barraDeToque: false, carregando: false, acabouDeQueimar: false, pontosPerdidos: 0, ...p,
+  anelNaBola: false, carregando: false, acabouDeQueimar: false, pontosPerdidos: 0, ...p,
 });
 const nenhuma = new Set<IdDaDica>();
 
@@ -29,7 +29,7 @@ test('uma de cada vez: perto da anterior, nada aparece', () => {
 });
 
 test('o que acabou de acontecer passa na frente', () => {
-  const e = lance({ bolaNoMeuLado: true, barraDeToque: true, acabouDeQueimar: true });
+  const e = lance({ bolaNoMeuLado: true, anelNaBola: true, acabouDeQueimar: true });
   assert.equal(escolherDica(e, nenhuma, Infinity), 'queimou');
 });
 

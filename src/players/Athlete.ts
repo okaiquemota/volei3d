@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AI, BALL, COURT, PLAYER } from '../config';
+import { aberturaDoAnel, tempoAteOAlcance } from '../core/contato';
 import type { Ball, Tocador } from '../ball/Ball';
 import { Court, oposto, type Side } from '../world/Court';
 import { BOLA_NA_MAO, construirAtleta, type AtletaVisual } from './buildAthlete';
@@ -265,6 +266,31 @@ export abstract class Athlete implements Tocador {
     // Sacando o corpo esta' de pe': o "cima" da raiz e' o do mundo.
     this.visual.root.worldToLocal(_palma);
     this.visual.ancoraDeSaque.position.set(_palma.x, _palma.y + BALL.radius + MEIA_MAO, _palma.z);
+  }
+
+  /**
+   * Quao aberto esta' o anel em volta da bola, de 1 (ela vem vindo) a 0 (bata
+   * agora). Null: nao ha' toque a caminho. Ver `core/contato.ts`.
+   *
+   * Dentro do alcance e' a qualidade que o `Hitter` vai cobrar no toque de
+   * verdade, e nao uma estimativa parecida: um anel que promete uma conta e o
+   * jogo que faz outra e' pior que anel nenhum.
+   *
+   * Mora aqui, e nao no `Human`, porque no online quem entrou na sala le' o
+   * proprio lance por um `Fantoche`. Se ha' rally ou nao, quem chama e' que sabe.
+   */
+  get aberturaDoToque(): number | null {
+    if (this.sacando || this.ball.presa || !this.hitter.pronto) return null;
+    const eu = this.motor;
+    if (this.hitter.alcanca(this.ball, eu.posicao)) {
+      return aberturaDoAnel(this.hitter.qualidadeDoContato(this.ball, eu.posicao), 0);
+    }
+    const p = this.ball.posicao;
+    const v = this.ball.velocidade;
+    return aberturaDoAnel(-1, tempoAteOAlcance(
+      p.x - eu.posicao.x, p.y - eu.posicao.y, p.z - eu.posicao.z,
+      v.x - eu.velocidadeHorizontal.x, v.y - eu.velocidadeVertical, v.z - eu.velocidadeHorizontal.z,
+    ));
   }
 
   /** Direcao horizontal, em mundo, que aponta deste atleta pra rede. */

@@ -24,6 +24,16 @@
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-esq" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
       <symbol id="i-dir" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+      <symbol id="i-cima" viewBox="0 0 24 24"><path d="M5 15.5l7-7 7 7"/></symbol>
+      <symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.8M9.5 2.8h5M12 2.8V6"/></symbol>
+      <symbol id="i-pular" viewBox="0 0 24 24"><path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/></symbol>
+      <symbol id="i-mergulho" viewBox="0 0 24 24"><circle cx="16.6" cy="9.4" r="2.1"/><path d="M14 11.6L7.6 13.4 3 11.2M7.6 13.4L4 17M15.4 13.4l5.1 3.4M2.5 20.5h19"/></symbol>
+      <symbol id="i-levantar" viewBox="0 0 24 24"><circle cx="12" cy="6" r="3.2"/><path d="M5.2 9.4c0 4.6 2.6 5.4 3.4 10.1M18.8 9.4c0 4.6-2.6 5.4-3.4 10.1M8.6 12.6l1.9 1.6M15.4 12.6l-1.9 1.6"/></symbol>
+      <symbol id="i-raio" viewBox="0 0 24 24"><path d="M13.6 2.5L5 13.6h5.6l-1.2 7.9L19 9.8h-6.1z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/></symbol>
+      <symbol id="i-sair" viewBox="0 0 24 24"><path d="M10 4H5v16h5M9.5 12H20M15.5 7.5L20 12l-4.5 4.5"/></symbol>
+      <symbol id="i-entrar" viewBox="0 0 24 24"><path d="M14 4h5v16h-5M3.5 12H14M9.5 7.5L14 12l-4.5 4.5"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.2h4l1.8-2.7h6.4L17 8.2h4v10.6H3z"/><circle cx="12" cy="13.2" r="3.4"/></symbol>
       <symbol id="i-estrela" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor" stroke="none"/></symbol>
     </defs>
   </svg>
@@ -35,61 +45,87 @@
   <!-- ================================ HUD ================================ -->
   <div id="hud" class="hidden">
     <!-- O mundo lento tem que SE VER. Primeiro filho: o veu tinge a praia e
-         passa por baixo de placar e barras, que leem igual com ele ligado. -->
+         passa por baixo do placar, que le' igual com ele ligado. -->
     <div id="lento"></div>
 
-    <!-- topo: o placar de transmissao, o poder, o aviso de quadra e as barras -->
-    <div id="hud-top">
-      <div id="scoreboard" class="placar">
-        <div class="placar-time home">
-          <span id="saque-home" class="placar-saque" title="saque"></span>
-          <span class="placar-nome" id="home-name">VOCE</span>
-        </div>
-        <div class="placar-pontos">
-          <span class="pontos" id="home-score">0</span>
-          <span class="pontos" id="away-score">0</span>
-        </div>
-        <div class="placar-time away">
-          <span class="placar-nome" id="away-name">CPU</span>
-          <span id="saque-away" class="placar-saque" title="saque"></span>
-        </div>
+    <!--
+      O placar e' o de FOLHINHA da mesa do juiz: o retrato e a cor de cada um,
+      e dois numeros em cartao branco que viram quando o ponto entra. No canto,
+      e nao no meio do alto: ali a camera de ombro mostra a bola subindo.
+    -->
+    <div id="placar">
+      <div class="time" id="time-home">
+        <span class="time-foto" id="foto-home"></span>
+        <span class="time-placa">
+          <b class="time-nome" id="home-name">VOCE</b>
+          <svg class="time-saque" aria-hidden="true"><use href="#i-bola"/></svg>
+          <span class="time-toques" aria-hidden="true"><i></i><i></i><i></i></span>
+        </span>
+        <span class="folhas" id="home-score"></span>
       </div>
-      <div class="placar-faixa">
-        <span id="serve-line">SAQUE VOCE</span>
-        <span class="placar-meta" id="placar-meta">PRIMEIRO A 15</span>
-      </div>
-
-      <!-- O poder de camera lenta mora com o placar: e' recurso do set, e nao
-           leitura deste contato como as duas barras de baixo. -->
-      <div id="tempo" class="hidden">
-        <kbd class="larga" data-acao="lento">SHIFT</kbd>
-        <div id="tempo-trilho"><div id="tempo-fill"></div></div>
+      <div class="time" id="time-away">
+        <span class="time-foto" id="foto-away"></span>
+        <span class="time-placa">
+          <b class="time-nome" id="away-name">CPU</b>
+          <svg class="time-saque" aria-hidden="true"><use href="#i-bola"/></svg>
+          <span class="time-toques" aria-hidden="true"><i></i><i></i><i></i></span>
+        </span>
+        <span class="folhas" id="away-score"></span>
       </div>
 
-      <div id="quadra-atual" class="hidden">
-        <span class="rotulo">ASSISTINDO</span><b id="quadra-nome"></b>
+      <!-- O pe' do placar: o que vale pro set inteiro, e nao pra este lance. -->
+      <div class="placar-pe">
+        <span id="placar-meta" class="etiqueta">ATE 15</span>
+        <span id="tempo" class="etiqueta hidden">
+          <svg aria-hidden="true"><use href="#i-relogio"/></svg>
+          <kbd class="larga" data-acao="lento">SHIFT</kbd>
+          <span id="tempo-trilho"><span id="tempo-fill"></span></span>
+        </span>
+      </div>
+      <div id="quadra-atual" class="etiqueta hidden">
+        <span>ASSISTINDO</span><b id="quadra-nome"></b>
         <kbd class="larga">TAB</kbd><span>VOLTAR</span>
-      </div>
-
-      <!-- As duas barras e o aviso do golpe. Altura zero: cada filho tem lugar
-           FIXO pendurado aqui, e esconder a FORCA nao puxa o TOQUE pra cima. -->
-      <div id="medidores">
-        <div id="carga" class="hidden">
-          <span class="medidor-rotulo">FORCA</span>
-          <div id="carga-trilho"><div id="carga-fill"></div></div>
-        </div>
-        <div id="toque" class="hidden">
-          <span class="medidor-rotulo">TOQUE</span>
-          <div id="toque-trilho"><div id="toque-fill"></div></div>
-        </div>
-        <div id="toque-aviso"></div>
       </div>
     </div>
 
-    <!-- centro: o aviso do ponto, uma faixa atravessando a tela -->
+    <!--
+      O medidor anda COM o atleta: um arco a' direita do corpo e' a forca, um a'
+      esquerda e' a camera lenta. O olho de quem joga esta' na bola e no corpo,
+      e uma janela de 0,18 s nao se le' no canto da tela. Os trechos (zona e
+      excesso) saem do config, no HUD.ts.
+    -->
+    <svg id="medidor" viewBox="-100 -100 200 200" aria-hidden="true">
+      <g id="medidor-forca" class="hidden">
+        <path class="med-fundo" d="M52.9 67.8A86 86 0 0 0 52.9 -67.8"/>
+        <path class="med-trilho" d="M52.9 67.8A86 86 0 0 0 52.9 -67.8"/>
+        <path class="med-zona" d="M52.9 67.8A86 86 0 0 0 52.9 -67.8" pathLength="100"/>
+        <path class="med-excesso" d="M52.9 67.8A86 86 0 0 0 52.9 -67.8" pathLength="100"/>
+        <path class="med-nivel" d="M52.9 67.8A86 86 0 0 0 52.9 -67.8" pathLength="100"/>
+      </g>
+      <g id="medidor-lento" class="hidden">
+        <path class="med-fundo" d="M-52.9 67.8A86 86 0 0 1 -52.9 -67.8"/>
+        <path class="med-trilho" d="M-52.9 67.8A86 86 0 0 1 -52.9 -67.8"/>
+        <path class="med-nivel" d="M-52.9 67.8A86 86 0 0 1 -52.9 -67.8" pathLength="100"/>
+      </g>
+    </svg>
+
+    <!-- Como saiu o toque, escrito em cima de quem tocou. O HUD.ts cria. -->
+    <div id="golpes"></div>
+
+    <!-- A bola passou do alto da tela: onde ela esta', e a que altura. -->
+    <div id="bola-fora" class="hidden">
+      <svg aria-hidden="true"><use href="#i-cima"/></svg>
+      <svg aria-hidden="true"><use href="#i-bola"/></svg>
+      <b id="bola-altura">6 M</b>
+    </div>
+
+    <!-- O ponto: a onda do calcadao atravessa a tela na cor de quem fez. -->
     <div id="announcement">
-      <span id="aviso-motivo" class="aviso-motivo"></span>
-      <span id="aviso-texto" class="aviso-texto"></span>
+      <div class="onda-caixa"><div class="onda clara"></div><div class="onda cor"></div></div>
+      <div class="aviso">
+        <span id="aviso-texto" class="aviso-texto"></span>
+        <span id="aviso-motivo" class="aviso-motivo"></span>
+      </div>
     </div>
 
     <!-- A dica da primeira partida: o que a pessoa precisa saber NESTE lance.
@@ -97,23 +133,28 @@
     <div id="dica-aprendiz" role="status"></div>
 
     <!-- baixo: o que fazer agora. Saque, ou o que ha' em volta na areia. -->
-    <div id="action-hint" class="prompt-grande hidden">
+    <div id="action-hint" class="bilhete hidden">
       <kbd class="larga so-teclado so-mouse">CLIQUE</kbd>
       <kbd class="larga so-controle">RT</kbd>
       <span class="so-teclado">SEGURE E SOLTE PRA SACAR</span>
       <span class="so-toque">SEGURE ONDE QUER SACAR E SOLTE</span>
-      <b id="saque-contagem" class="contagem">8</b>
+      <span class="contagem">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle cx="18" cy="18" r="15"/>
+          <circle id="saque-anel" cx="18" cy="18" r="15" pathLength="100"/>
+        </svg>
+        <b id="saque-contagem">8</b>
+      </span>
     </div>
-    <div id="dica-praia" class="prompt-grande hidden">
+    <div id="dica-praia" class="bilhete hidden">
       <kbd id="dica-tecla" class="larga">E</kbd>
       <span id="dica-texto"></span>
     </div>
 
-    <!--
-      A legenda de teclas: uma faixa no rodape. E' o unico lugar do quadro onde
-      nunca acontece nada — a areia logo a' frente do jogador, atras do corpo
-      dele. So' TECLAS: o porque de cada coisa esta' em COMO JOGAR.
-    -->
+    <!-- A legenda nasce fechada: quem ensina e' a dica na hora do lance e o
+         COMO JOGAR. Isto e' so' o lembrete de que ela existe. -->
+    <div id="manual-aviso" class="so-teclado"><kbd>H</kbd> TECLAS</div>
+
     <!--
       O controle de TOQUE. So' aparece com `body.toque` (celular, tablet, ou
       quando um dedo encosta no jogo). Cada botao aperta uma tecla do teclado
@@ -125,20 +166,36 @@
       <div id="joystick-base"><div id="joystick-pino"></div></div>
 
       <div class="toque-topo">
-        <button type="button" class="toque-btn pequeno" data-tecla="Escape" aria-label="pausa">II</button>
-        <button type="button" id="btn-toque-lugar" class="toque-btn pequeno hidden" data-tecla="KeyQ">SAIR</button>
-      </div>
-      <div class="toque-topo direita">
-        <button type="button" id="btn-toque-camera" class="toque-btn pequeno" aria-label="camera">CAM</button>
+        <button type="button" id="btn-toque-lugar" class="toque-btn hidden" data-tecla="KeyQ">
+          <svg aria-hidden="true"><use href="#i-sair"/></svg><span>SAIR</span>
+        </button>
+        <button type="button" id="btn-toque-camera" class="toque-btn">
+          <svg aria-hidden="true"><use href="#i-camera"/></svg><span>CAMERA</span>
+        </button>
+        <button type="button" class="toque-btn" data-tecla="Escape">
+          <svg aria-hidden="true"><use href="#i-pausa"/></svg><span>PAUSA</span>
+        </button>
       </div>
 
+      <!-- Em arco em volta do PULAR, que e' o que o polegar acha sem olhar.
+           `--a` e' a posicao no arco: 0 deita a' esquerda, 1 fica em cima. -->
       <div class="toque-acoes">
-        <button type="button" class="toque-btn so-quadra" data-tecla="ShiftLeft">LENTO</button>
+        <button type="button" class="toque-btn so-quadra" style="--a:0" data-tecla="KeyC">
+          <svg aria-hidden="true"><use href="#i-mergulho"/></svg><span>MERGULHO</span>
+        </button>
+        <button type="button" class="toque-btn so-quadra" style="--a:1" data-tecla="KeyR">
+          <svg aria-hidden="true"><use href="#i-levantar"/></svg><span>LEVANTAR</span>
+        </button>
         <!-- FORCAR e' o gesto inteiro: tocar (E) com o F segurado. Ver `ligarBotao`. -->
-        <button type="button" class="toque-btn so-quadra" data-tecla="KeyE KeyF" data-soltar-depois="KeyF">FORCAR</button>
-        <button type="button" class="toque-btn so-quadra" data-tecla="KeyC">MERGULHO</button>
-        <button type="button" class="toque-btn so-quadra" data-tecla="KeyR">LEVANTAR</button>
-        <button type="button" class="toque-btn grande" data-tecla="Space">PULAR</button>
+        <button type="button" class="toque-btn so-quadra" style="--a:2" data-tecla="KeyE KeyF" data-soltar-depois="KeyF">
+          <svg aria-hidden="true"><use href="#i-raio"/></svg><span>FORCAR</span>
+        </button>
+        <button type="button" class="toque-btn so-quadra nao-online" style="--a:3" data-tecla="ShiftLeft">
+          <svg aria-hidden="true"><use href="#i-relogio"/></svg><span>LENTO</span>
+        </button>
+        <button type="button" class="toque-btn grande" data-tecla="Space">
+          <svg aria-hidden="true"><use href="#i-pular"/></svg><span>PULAR</span>
+        </button>
       </div>
     </div>
 
@@ -156,7 +213,7 @@
           <li><span class="k"><kbd class="larga">MERGULHO</kbd></span><span class="o">mergulhar</span></li>
           <li><span class="k"><kbd class="larga">FORCAR</kbd></span><span class="o">ataque rapido</span></li>
           <li><span class="k"><kbd class="larga">LENTO</kbd></span><span class="o">camera lenta</span></li>
-          <li><span class="k"><kbd class="larga">CAM</kbd></span><span class="o">ombro ou tatica</span></li>
+          <li><span class="k"><kbd class="larga">CAMERA</kbd></span><span class="o">ombro ou tatica</span></li>
         </ul>
       </div>
       <div class="grupo-teclas">
@@ -164,7 +221,7 @@
         <ul class="teclas">
           <li><span class="k"><kbd class="larga">SAIR</kbd><i>/</i><kbd class="larga">ENTRAR</kbd></span><span class="o">sair ou entrar</span></li>
           <li><span class="k"><kbd class="larga">ARRASTAR</kbd></span><span class="o">girar a camera</span></li>
-          <li><span class="k"><kbd class="larga">II</kbd></span><span class="o">pausa</span></li>
+          <li><span class="k"><kbd class="larga">PAUSA</kbd></span><span class="o">pausar</span></li>
         </ul>
       </div>
     </aside>
@@ -190,7 +247,9 @@
       </div>
     </aside>
 
-    <aside id="manual">
+    <!-- Fechada de saida; o H abre (ver `HUD.alternarManual`). So' TECLAS: o
+         porque de cada coisa esta' em COMO JOGAR. -->
+    <aside id="manual" class="hidden">
       <div class="grupo-teclas">
         <h2>EM QUADRA</h2>
         <ul class="teclas">
@@ -220,7 +279,7 @@
         <ul class="teclas">
           <li><span class="k"><kbd class="larga">ESC</kbd></span><span class="o">pausa</span></li>
           <li><span class="k"><kbd>F3</kbd></span><span class="o">desempenho</span></li>
-          <li><span class="k"><kbd>H</kbd></span><span class="o">esconde isto</span></li>
+          <li><span class="k"><kbd>H</kbd></span><span class="o">mostra ou esconde isto</span></li>
         </ul>
       </div>
     </aside>
@@ -415,17 +474,17 @@
         </article>
         <article class="guia-cartao" style="--i:1">
           <span class="guia-num">02</span>
-          <h3>A BARRA <em>TOQUE</em></h3>
-          <p>Sobe enquanto a bola vem pro seu corpo. Cheia, o toque sai inteiro;
-            na ponta do braco a mira espalha e a bola pode <b>queimar</b>. Bola
-            rapida cobra sozinha.</p>
+          <h3>O ANEL NA BOLA</h3>
+          <p>Fecha enquanto a bola vem pro seu corpo. Fechado e <b>dourado</b> e'
+            a hora: o toque sai inteiro. Antes disso ela esta' na ponta do braco,
+            a mira espalha e a bola pode <b>queimar</b>. Bola rapida cobra mais.</p>
         </article>
         <article class="guia-cartao" style="--i:2">
           <span class="guia-num">03</span>
-          <h3>A BARRA <em>FORCA</em></h3>
-          <p>Varre e tem uma <b>zona</b> perto do fim: solte ali e a batida sai
-            forte e reta. Antes sai fraca, depois sai torta, e no fim escapa
-            sozinha.</p>
+          <h3>O ARCO DA FORCA</h3>
+          <p>Segurando o toque, um arco enche do seu lado. Solte no trecho
+            <b>dourado</b> e a batida sai forte e reta. Antes sai fraca, no
+            vermelho sai torta, e no fim escapa sozinha.</p>
         </article>
         <article class="guia-cartao" style="--i:3">
           <span class="guia-num">04</span>
@@ -438,8 +497,8 @@
         <article class="guia-cartao" style="--i:4">
           <span class="guia-num">05</span>
           <h3>A <em>CAMERA LENTA</em></h3>
-          <p>Segure <kbd class="larga so-teclado" data-acao="lento">SHIFT</kbd><b class="so-toque">LENTO</b> e o mundo anda a 35% — a barra
-            de FORCA junto. A carga dura 2,5 s e demora 9 pra voltar: e' pra
+          <p>Segure <kbd class="larga so-teclado" data-acao="lento">SHIFT</kbd><b class="so-toque">LENTO</b> e o mundo anda a 35%, o arco da
+            forca junto. A carga dura 2,5 s e demora 9 pra voltar: e' pra
             <b>um</b> toque. Rende mais no mergulho, que passa de um segundo
             vivido e da' pra escolher o lado.</p>
         </article>
@@ -448,7 +507,7 @@
           <h3>A REDE E A MIRA</h3>
           <p>De pe' a rede trava a batida em 16 m/s; <b>pulando</b>, 20. A mira
             alcanca alem das linhas: mirar na linha e' aposta, e toda batida
-            espalha um pouco. A roda (no toque, o <b>CAM</b>) troca a camera de <b>ombro</b> pela
+            espalha um pouco. A roda (no toque, <b>CAMERA</b>) troca a camera de <b>ombro</b> pela
             <b>tatica</b>, que mostra o campo de la'.</p>
         </article>
       </div>

@@ -2,7 +2,7 @@
  * As dicas da primeira partida. Logica pura, com teste.
  *
  * O jogo tem um COMO JOGAR inteiro, e quase ninguem le antes de jogar. Estas
- * dicas aparecem no MOMENTO em que a coisa acontece — a barra de toque surgiu,
+ * dicas aparecem no MOMENTO em que a coisa acontece — o anel da bola surgiu,
  * a bola queimou, o terceiro toque chegou — uma vez cada, e nunca mais. Ensinar
  * na hora em que a pergunta existe e' o que faz a resposta grudar.
  *
@@ -27,9 +27,9 @@ export interface EstadoDoLance {
   bolaNoMeuLado: boolean;
   /** Toques do meu lado neste rally. */
   meusToques: number;
-  /** A barra TOQUE esta' na tela. */
-  barraDeToque: boolean;
-  /** Carregando um ataque (barra FORCA na tela). */
+  /** O anel da bola esta' na tela. */
+  anelNaBola: boolean;
+  /** Carregando um ataque (o arco da forca na tela). */
   carregando: boolean;
   /** O ultimo toque meu queimou, e ainda nao foi explicado. */
   acabouDeQueimar: boolean;
@@ -61,7 +61,7 @@ export function escolherDica(
 
   if (e.rallyVivo && !e.sacando) {
     if (e.carregando && nova('barraForca')) return 'barraForca';
-    if (e.barraDeToque && nova('barraToque')) return 'barraToque';
+    if (e.anelNaBola && nova('barraToque')) return 'barraToque';
     if (e.bolaNoMeuLado && e.meusToques === 2 && nova('terceiroToque')) return 'terceiroToque';
     if (e.bolaNoMeuLado && e.meusToques === 0 && nova('bolaVindo')) return 'bolaVindo';
   }
@@ -87,8 +87,8 @@ export function textoDaDica(id: IdDaDica, d: Dispositivo, tecla: (acao: string) 
   const tocar = d === 'toque' ? 'TOQUE NA QUADRA' : d === 'controle' ? tecla('tocar') : `CLIQUE OU ${tecla('tocar')}`;
   switch (id) {
     case 'bolaVindo': return `${tocar}: RAPIDO PASSA, SEGURAR E SOLTAR ATACA`;
-    case 'barraToque': return 'A BARRA TOQUE CHEIA E\' A HORA CERTA DE BATER';
-    case 'barraForca': return 'SOLTE NA FAIXA CLARA DA BARRA FORCA: A BATIDA SAI MAIS FORTE';
+    case 'barraToque': return 'O ANEL FECHOU NA BOLA E FICOU DOURADO: E\' A HORA DE BATER';
+    case 'barraForca': return 'SOLTE QUANDO O ARCO FICAR DOURADO: A BATIDA SAI MAIS FORTE';
     case 'queimou': return 'QUEIMOU: ESPERE A BOLA CHEGAR MAIS PERTO DO CORPO';
     case 'terceiroToque': return 'TERCEIRO TOQUE: ESTE TEM QUE PASSAR A REDE';
     case 'mergulho': return `BOLA LONGE? ${tecla('mergulho')} JOGA O CORPO NA DIRECAO QUE VOCE ANDA`;

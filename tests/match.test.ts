@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { Match, type AtletaDaPartida, type MotivoDoPonto } from '../src/match/Match';
+import { Match, pontoDeJogo, type AtletaDaPartida, type MotivoDoPonto } from '../src/match/Match';
 import { Court, type Side } from '../src/world/Court';
 import { MATCH } from '../src/config';
 
@@ -217,4 +217,18 @@ test('o amistoso curto acaba no alvo dele, e o teto acompanha', () => {
   for (let i = 0; i < 60 && !n.match.vencedor; i++) pontoN(i % 2 === 0 ? 'home' : 'away');
   const p = n.match.placar;
   assert.equal(Math.max(p.home, p.away), 7 + (MATCH.hardCap - MATCH.pointsToWin));
+});
+
+test('ponto de jogo: so quem fecha o set com o proximo ponto', () => {
+  assert.equal(pontoDeJogo(0, 0, 15), null);
+  assert.equal(pontoDeJogo(13, 10, 15), null);
+  assert.equal(pontoDeJogo(14, 10, 15), 'home');
+  assert.equal(pontoDeJogo(3, 6, 7), 'away');
+  // 14 a 14: fazer o proximo da' 15 a 14, e ainda falta um.
+  assert.equal(pontoDeJogo(14, 14, 15), null);
+  assert.equal(pontoDeJogo(16, 15, 15), 'home');
+  // No teto, qualquer um dos dois fecha.
+  assert.equal(pontoDeJogo(24, 24, 15), 'ambos');
+  // Partida ja' acabada nao tem ponto de jogo.
+  assert.equal(pontoDeJogo(15, 10, 15), null);
 });

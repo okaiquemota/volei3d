@@ -7,8 +7,8 @@
  *
  * Vem do npm (@fontsource, licenca OFL) e nao de um CDN: o jogo tem que abrir
  * offline, e o arquivo unico (`build:single`) embute tudo. So' o subconjunto
- * latino e so' woff2: cada arquivo tem ~22 kB, e os nove pesos que a interface
- * usa somam ~200 kB. O caminho e' relativo porque o Vite nao resolve pacote
+ * latino e so' woff2: cada arquivo tem ~22 kB, e os dez pesos que a interface
+ * usa somam ~220 kB. O caminho e' relativo porque o Vite nao resolve pacote
  * dentro de `url()` de CSS.
  */
 
@@ -25,6 +25,14 @@
   font-weight: 700;
   font-display: swap;
   src: url('../../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2') format('woff2');
+}
+/* Em pe' e pesada: os numeros do placar de folhinha, que nao correm. */
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('../../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-900-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Barlow Condensed';

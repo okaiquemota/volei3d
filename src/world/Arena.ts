@@ -531,6 +531,7 @@ export class Arena {
   esconderMarcadores(): void {
     this.markers.esconderQueda();
     this.markers.esconderMira();
+    this.markers.esconderAnel();
   }
 
   dispose(): void {
