@@ -47,6 +47,8 @@ export interface Ajustes {
   som: NivelDeSom;
   /** Pontos pra vencer o set no AMISTOSO. O circuito e' sempre de 15. */
   pontos: number;
+  /** A camera treme e a lente fecha nos golpes fortes. */
+  tremor: 'sim' | 'nao';
   /** Vibrar no toque. So' faz algo no celular. */
   vibracao: 'sim' | 'nao';
   /** As dicas da primeira partida. Religar faz elas voltarem do comeco. */
@@ -54,7 +56,10 @@ export interface Ajustes {
 }
 
 const PADRAO: Ajustes = {
-  dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim', dicas: 'sim',
+  dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15,
+  // Quem pediu menos movimento ao sistema nao tem que pedir de novo aqui.
+  tremor: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'nao' : 'sim',
+  vibracao: 'sim', dicas: 'sim',
 };
 
 const NOME_DA_HORA: Record<HoraDoDia, string> = { placar: 'ENTARDECE', dia: 'DIA', tarde: 'TARDE', noite: 'NOITE' };
@@ -160,6 +165,13 @@ const OPCOES: readonly Opcao[] = [
     valores: ['desligado', 'baixo', 'medio', 'alto'],
     rotulo: (v) => NOME_DO_SOM[v as NivelDeSom],
     ajuda: () => 'Toque na bola, quique, rede, apito e torcida. O toque soa mais forte quanto mais forte a bola sai, e abafado quando queima.',
+  },
+  {
+    chave: 'tremor',
+    nome: 'TREMOR',
+    valores: ['sim', 'nao'],
+    rotulo: (v) => (v === 'sim' ? 'LIGADO' : 'DESLIGADO'),
+    ajuda: () => 'A camera sacode nas pancadas. Se o movimento da tela incomoda, desligue: a jogada nao muda.',
   },
   {
     chave: 'vibracao',

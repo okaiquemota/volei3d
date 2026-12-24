@@ -127,6 +127,10 @@ export class Iluminacao {
 
     LUZ_DA_HORA.escuro.value = valores.escuro;
     LUZ_DA_HORA.refletores.value = valores.refletores;
+    // Dividido por PI, como o material iluminado do three faz com a cor dele.
+    // O 0,7 e' o angulo medio de quem esta' virado pra todo lado.
+    LUZ_DA_HORA.direta.value.copy(cores.luz).multiplyScalar((valores.forcaDaLuz * 0.7) / Math.PI);
+    LUZ_DA_HORA.emVolta.value.copy(cores.doChao).lerp(cores.doCeu, 0.65).multiplyScalar(valores.preenchimento / Math.PI);
     ACABAMENTO_DO_CORPO.piso.value = valores.pisoDeLuz;
     ACABAMENTO_DO_CORPO.contorno.value.copy(cores.contorno);
 

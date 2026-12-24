@@ -84,6 +84,7 @@ const REVELAR = `
   uniform sampler2D cena, brilhos;
   uniform float brilho, vinheta, saturacao, contraste, proporcao, puxao;
   uniform vec3 sombras, luzes;
+  uniform vec2 foco;
   float sorte(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   }
@@ -91,8 +92,12 @@ const REVELAR = `
     vec2 doMeio = vUv - 0.5;
     vec3 c = texture2D(cena, vUv).rgb;
     if (puxao > 0.001) {
-      // O golpe puxa a imagem pro meio: rastro radial, que cresce na borda.
-      for (int i = 1; i <= 5; i++) c += texture2D(cena, vUv - doMeio * puxao * float(i) * 0.02).rgb;
+      // O golpe puxa a imagem pro ponto da pancada: rastro radial, SO' na borda.
+      // Em volta da bola tudo fica nitido — e' pra la' que se esta' olhando.
+      vec2 raio = (vUv - foco) * vec2(proporcao, 1.0);
+      float longe = smoothstep(0.45, 1.3, length(raio)) * puxao;
+      vec2 passo = (vUv - foco) * longe * 0.013;
+      for (int i = 1; i <= 5; i++) c += texture2D(cena, vUv - passo * float(i)).rgb;
       c /= 6.0;
     }
     c += texture2D(brilhos, vUv).rgb * brilho;
@@ -135,6 +140,8 @@ export class Imagem {
 
   /** Quanto o golpe puxa a imagem, de 0 a 1. Escrito a cada quadro por quem sente a pancada. */
   puxao = 0;
+  /** Em volta de que ponto do quadro (0 a 1): onde a bola foi batida. */
+  readonly foco = new THREE.Vector2(0.5, 0.5);
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.suportada = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
@@ -149,7 +156,7 @@ export class Imagem {
     this.revelar = doPasse(REVELAR, {
       cena: { value: null }, brilhos: { value: null },
       brilho: { value: 0 }, vinheta: { value: 0 }, saturacao: { value: 1 }, contraste: { value: 1 },
-      proporcao: { value: 1 }, puxao: { value: 0 },
+      proporcao: { value: 1 }, puxao: { value: 0 }, foco: { value: this.foco },
       sombras: { value: new THREE.Color() }, luzes: { value: new THREE.Color() },
     });
     this.tela = new THREE.Mesh(this.geometria, this.revelar);

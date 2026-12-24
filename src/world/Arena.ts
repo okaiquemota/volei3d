@@ -350,6 +350,12 @@ export class Arena {
     this.animarTorcida(dt);
   }
 
+  /** O mundo congelou num golpe: so' o gesto de quem bateu continua. Ver `Athlete.terminarGesto`. */
+  terminarGestos(dt: number): void {
+    this.home.terminarGesto(dt);
+    this.away.terminarGesto(dt);
+  }
+
   /**
    * O que encostou na rede neste quadro, passado pro pano.
    *

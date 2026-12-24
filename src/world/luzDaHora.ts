@@ -22,6 +22,12 @@ export const LUZ_DA_HORA = {
   pocas: { value: PRAIA.map(() => new THREE.Vector4()) },
   /** Quanto os refletores e as lampadas estao acesos, de 0 a 1. */
   refletores: { value: 0 },
+  /**
+   * A luz da hora ja' como cor que chega numa superficie qualquer: a do sol (ou
+   * do refletor) e a do ceu. Pro que nao usa material iluminado do three.
+   */
+  direta: { value: new THREE.Color() },
+  emVolta: { value: new THREE.Color() },
 };
 
 /** Longe assim, a poca nao encosta em nada: e' como uma quadra apagada. */

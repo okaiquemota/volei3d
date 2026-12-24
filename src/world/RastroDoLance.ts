@@ -30,11 +30,19 @@ export class RastroDoLance {
     this.objeto.castShadow = false;
     this.objeto.receiveShadow = false;
     this.objeto.renderOrder = 5;
-    // Uma instancia so', escondida embaixo da areia: e' o que deixa o
-    // `aquecerShaders` compilar o programa de instancia antes da partida (ver
-    // CLAUDE.md). O primeiro `mostrar` nao trava o quadro.
+    this.objeto.count = 0;
+  }
+
+  /**
+   * Uma instancia so', escondida embaixo da areia: e' o que deixa o
+   * `aquecerShaders` compilar o programa de instancia antes da partida (ver
+   * CLAUDE.md). O primeiro `mostrar` nao trava o quadro.
+   */
+  prepararAquecimento(): void {
+    if (this.objeto.count > 0) return;
     _m.makeTranslation(0, -50, 0);
     this.objeto.setMatrixAt(0, _m);
+    this.objeto.instanceMatrix.needsUpdate = true;
     this.objeto.count = 1;
   }
 

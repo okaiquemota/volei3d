@@ -248,6 +248,17 @@ export abstract class Athlete implements Tocador {
   }
 
   /**
+   * O mundo congelou no contato, e so' o gesto anda, no relogio.
+   *
+   * O gesto comeca na mistura (o braco ainda vem vindo) e a congelada pega
+   * justamente esse quadro: parado junto, o corpo ficaria os oito centesimos
+   * mais visiveis do golpe com a mao longe da bola.
+   */
+  terminarGesto(dt: number): void {
+    if (this.gesto) this.animar(dt);
+  }
+
+  /**
    * A bola do saque vai EM CIMA DA PALMA, e nao num ponto fixo do corpo.
    *
    * O ponto fixo (`BOLA_NA_MAO`) e' a palma com o corpo em repouso. Mas o

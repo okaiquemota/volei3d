@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { BALL } from '../config';
+import { BALL, CAUDA, IMPACTO } from '../config';
 import { preverQueda } from '../core/ballistics';
+import { clamp01 } from '../core/math';
 import {
   MAX_SUBPASSOS, PASSO, novoContatoNaRede, simularBola, type ContatoNaRede, type TipoDeContato,
 } from '../world/Physics';
@@ -10,6 +11,7 @@ import { criarBola } from '../world/textures';
 
 const _contato = new THREE.Vector3();
 const _eixo = new THREE.Vector3();
+const _inverso = new THREE.Quaternion();
 
 /** Quem tocou por ultimo. O Match usa isso pra decidir de quem e' o ponto. */
 export interface Tocador {
@@ -83,6 +85,16 @@ export class Ball {
 
   private readonly descartaveis: Array<{ dispose(): void }> = [];
 
+  /**
+   * A bola estica quando voa rapido e amassa quando bate. So' no DESENHO, e no
+   * shader: a malha gira com o efeito, e uma escala nela giraria junto. (x, y,
+   * z) e' o eixo no espaco da malha, w e' quanto ela mede ao longo dele.
+   */
+  private readonly forma = { value: new THREE.Vector4(0, 1, 0, 1) };
+  private amassado = 0;
+  private quantoAmassou = 0;
+  private readonly eixoDoAmasso = new THREE.Vector3(0, 1, 0);
+
   constructor(private court: Court, private colisores: Colisores) {
     const textura = criarBola();
     const geometria = new THREE.SphereGeometry(BALL.radius, 28, 20);
@@ -96,6 +108,15 @@ export class Ball {
       emissiveMap: textura,
       emissiveIntensity: 0.25,
     });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.forma = this.forma;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec4 forma;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          // O volume fica: o que cresce ao longo do eixo encolhe em volta dele.
+          float emVolta = 1.0 / sqrt(forma.w);
+          transformed = transformed * emVolta + forma.xyz * dot(transformed, forma.xyz) * (forma.w - emVolta);`);
+    };
     this.descartaveis.push(textura, geometria, material);
 
     this.mesh = new THREE.Mesh(geometria, material);
@@ -154,6 +175,7 @@ export class Ball {
     this.velocidade.copy(velocidade);
     this.ultimoTocador = por;
     this.tempoDesdeOToque = 0;
+    this.amassar(velocidade, velocidade.length());
 
     if (por) this.aoTocar?.(por);
     this.ouvinte?.tocada(velocidade.length(), por);
@@ -185,6 +207,7 @@ export class Ball {
       );
 
       if (contato === 'chao' || contato === 'fora') {
+        this.amassar(THREE.Object3D.DEFAULT_UP, -vyAntes);
         this.aoTocarOChao?.(contato, _contato);
         this.ouvinte?.quicou(-vyAntes);
       } else if (contato === 'rede' || contato === 'poste') {
@@ -204,7 +227,37 @@ export class Ball {
       }
     }
 
+    this.desenhar(dt);
+  }
+
+  /**
+   * O giro e a forma. Separado do `update` porque quem entrou numa sala online
+   * nao simula a bola, so' a desenha.
+   */
+  desenhar(dt: number): void {
     this.girar(dt);
+
+    this.amassado = Math.max(0, this.amassado - dt);
+    const v = this.velocidade.length();
+    let aoLongo = 1;
+    if (this.amassado > 0) {
+      _eixo.copy(this.eixoDoAmasso);
+      aoLongo = 1 - this.quantoAmassou * (this.amassado / IMPACTO.tempoDoAmassado);
+    } else if (v > CAUDA.leve) {
+      _eixo.copy(this.velocidade).divideScalar(v);
+      aoLongo = 1 + IMPACTO.estica * clamp01((v - CAUDA.leve) / (CAUDA.cheia - CAUDA.leve));
+    }
+    if (aoLongo !== 1) _eixo.applyQuaternion(_inverso.copy(this.mesh.quaternion).invert());
+    this.forma.value.set(_eixo.x, _eixo.y, _eixo.z, aoLongo);
+  }
+
+  /** Bateu em alguma coisa com esta velocidade: achata no sentido da batida. */
+  private amassar(eixo: THREE.Vector3, velocidade: number): void {
+    const f = clamp01(velocidade / IMPACTO.cheio);
+    if (f < 0.2) return;
+    this.eixoDoAmasso.copy(eixo).normalize();
+    this.quantoAmassou = IMPACTO.amassa * f;
+    this.amassado = IMPACTO.tempoDoAmassado;
   }
 
   /** Giro visual, perpendicular ao movimento. E' o que deixa o toque legivel. */

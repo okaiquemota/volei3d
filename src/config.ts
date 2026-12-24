@@ -1050,6 +1050,8 @@ const AZUL_DA_QUADRA = 0x3198b6;
 
 export const COLORS = {
   sand: 0xe8bf82,
+  /** A areia que voa: mais clara que o chao, senao ela some contra ele. */
+  areiaNoAr: 0xffe2b0,
   /**
    * O chao em volta da quadra coberta (estadio e ginasio): a tinta da borda da
    * propria quadra. Cinza de concreto lia como buraco ao lado de cor saturada, e
@@ -1495,7 +1497,14 @@ export const SOM = {
    * malha e' mola, ver Physics), e cada passo avisaria. Sem o limite, uma
    * bola na rede vira metralhadora.
    */
-  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04 } as Record<string, number>,
+  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04, areia: 0.1 } as Record<string, number>,
+  /** De que forca de toque (0 a 1) em diante o golpe ganha o estalo e o grave por baixo. */
+  pancada: 0.55,
+  /**
+   * O fundo de cada lugar: ondas na praia, gente no ginasio e no estadio. Baixo:
+   * e' o que faz o silencio entre dois toques nao ser silencio de app.
+   */
+  fundo: { praia: 0.075, publico: 0.05, publicoCheio: 0.16 },
   /** Ultimos segundos do relogio de saque em que um bip avisa. */
   bipDoSaque: 3,
 } as const;
@@ -1546,6 +1555,70 @@ export const RASTRO = {
    * 15 m de camera (medido na imagem); 0,08 ainda le' la' sem competir aqui.
    */
   raio: 0.08,
+} as const;
+
+/**
+ * O IMPACTO: o que faz um golpe forte PARECER forte.
+ *
+ * Nada aqui muda a jogada: a bola sai igual, com ou sem isto. O que muda e' o
+ * instante do contato — o mundo para por um piscar, a camera leva o tranco e a
+ * imagem puxa pro meio — e e' nele que o olho decide se aquilo foi uma pancada.
+ */
+export const IMPACTO = {
+  /** Velocidade de saida (m/s) em que a bola comeca a pesar, e em que pesa tudo. Passe fica abaixo. */
+  leve: 11,
+  cheio: 26,
+  /**
+   * A congelada, em segundos de relogio, no golpe cheio, e a escala do tempo
+   * nela. Oito centesimos sao cinco quadros: o olho sente e nao chega a "ver"
+   * uma pausa. Com 0,15 o jogo parecia engasgar.
+   */
+  congelada: 0.08,
+  escalaDaCongelada: 0.03,
+  /** O golpe do outro lado pesa menos: a pancada e' de quem bateu. */
+  doOutro: 0.55,
+  /** Quanto o tremor some por segundo. Com 2,6 o golpe cheio treme por 0,35 s. */
+  esfria: 2.6,
+  /** O tremor cheio: giro (rad) e deslocamento (m) da camera. */
+  giro: 0.022,
+  desloca: 0.09,
+  /** O soco da lente: quantos graus o FOV fecha, e em quanto tempo volta (1/s). */
+  soco: 4.5,
+  voltaDoSoco: 9,
+  /** Camera lenta de fim de set: escala, duracao (s de relogio) e o quanto demora pra voltar ao normal. */
+  ultimoPonto: { escala: 0.22, duracao: 1.5, volta: 0.5 },
+  /** Quanto a bola estica na velocidade cheia, e quanto amassa no contato (fracao do raio). */
+  estica: 0.3,
+  amassa: 0.34,
+  /** Quanto dura o amassado (s). */
+  tempoDoAmassado: 0.07,
+} as const;
+
+/** A cauda da bola: um risco curto atras dela, so' quando ela vem rapida. */
+export const CAUDA = {
+  /** Pontos guardados. A 60 qps, 16 sao pouco mais de um quarto de segundo. */
+  pontos: 16,
+  /** Quanto tempo cada ponto dura (s de jogo). */
+  dura: 0.24,
+  /** Aparece a partir desta velocidade (m/s) e fica cheia nesta outra. */
+  leve: 9,
+  cheia: 22,
+} as const;
+
+/**
+ * A areia que voa, o clarao do golpe e o papel picado: um desenho so', com um
+ * numero fixo de lugares. Passou do maximo, a mais velha cede o dela.
+ */
+export const PARTICULAS = {
+  maximo: 420,
+  /** A cada quantos metros de corrida o pe' joga areia pra tras. E' a passada do `Run`. */
+  passada: 1.15,
+  /** Abaixo desta velocidade (m/s) o pe' pisa sem levantar nada. */
+  corrida: 3.4,
+  /** Quanto dura o buraco que a bola deixa na areia (s de jogo). */
+  marca: 6,
+  /** Quantos papeis caem quando a partida e' ganha. */
+  papeis: 150,
 } as const;
 
 /**
