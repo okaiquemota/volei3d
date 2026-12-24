@@ -363,6 +363,15 @@ export const MERGULHO = {
    */
   defesaExtra: 0.3,
 
+  /**
+   * No voo, o corpo ainda chega mais perto da bola: o toque espera ate' esta
+   * qualidade, ou ate' a bola descer a `ultimaChance` metros da areia. Sem isto
+   * ele saia no primeiro quadro do alcance esticado, a 2,4 m, onde todo contato
+   * queima — e o peixinho salvava a bola so' pra estragar a jogada.
+   */
+  qualidadeParaBater: 0.55,
+  ultimaChance: 0.32,
+
   /** Segundos caido antes de voltar a correr. E' o preco. */
   levantar: 0.85,
   /** Desaceleracao no ar: quase nenhuma, o corpo esta' voando. */
@@ -558,6 +567,111 @@ export const PLAYER = {
 } as const;
 
 /**
+ * AS JOGADAS: largada, bloqueio, saque viagem e a SUPER cortada.
+ *
+ * Nenhuma tem tecla propria. As quatro saem de coisas que o jogador ja' faz —
+ * pular, levantar, sacar, soltar no ponto — no lugar e na hora em que um
+ * jogador de volei faria. E uma responde a' outra: a pancada fura a defesa, o
+ * bloqueio devolve a pancada, a largada passa por cima do bloqueio, e quem
+ * espera a largada na frente abre o fundo pra pancada.
+ */
+export const LARGADA = {
+  /** So' ate' esta distancia da rede (m). Do fundo, levantar no ar continua levantando. */
+  alcance: 4.5,
+  /** Onde ela cai do outro lado, em metros da rede. O lado e' o da mira. */
+  perto: 1.3,
+  longe: 3.2,
+  /**
+   * O voo pedido, em multiplos da queda livre do ponto de contato.
+   *
+   * Em 1 a bola sai reta e despenca; um fio acima ela ainda da' um beijo pra
+   * cima, e le' como toque e nao como tapa. De 3 m de altura da' 0,71 s: no
+   * meio da quadra o outro chega; no canto, a 4 m dele, so' de peixinho.
+   */
+  voo: 1.06,
+  /** Folga sobre a fita (m): maior que a da pancada, porque a bola e' lenta. */
+  folga: 0.2,
+} as const;
+
+export const BLOQUEIO = {
+  /** Ate' que distancia da rede (m) o corpo ainda poe as maos do outro lado. */
+  distancia: 1.05,
+  /** Onde ficam as maos: do lado de quem ATACA, a estes metros do plano da rede. */
+  plano: 0.16,
+  /**
+   * Quanto as maos alcancam acima dos pes (m): o braco esticado de quem tem
+   * 1,86. Com o pulo de 0,85 chega a 3,25, e uma cortada cruza a rede entre 2,4
+   * e 3: pular na hora cobre quase todas, e o que decide e' estar NA FRENTE.
+   */
+  alcance: 2.4,
+  /** Quanto cobrem pra cada lado do corpo (m), e ate' onde o bloqueio e' LIMPO. */
+  largura: 0.8,
+  limpo: 0.42,
+  /** Pegou a menos disto da ponta dos dedos (m): espirra, mesmo de frente. */
+  dedos: 0.12,
+  /** Mais devagar que isto (m/s, contra a rede) a bola passa: e' por aqui que a largada vence. */
+  velocidadeMinima: 8,
+  /** Limpo: a bola volta pro chao de quem atacou. Fracao da velocidade, minimo e queda (m/s). */
+  volta: 0.5,
+  voltaMinima: 5,
+  queda: 5,
+  /**
+   * Espirrou: ela morre pra cima, no campo de quem bloqueou (m/s). Sobe a 4,5 m
+   * e cai a 2,7 da rede em 1,2 s — da' tempo de pousar e ir buscar.
+   */
+  sobe: 6.2,
+  entra: 2.2,
+} as const;
+
+export const VIAGEM = {
+  /** Altura dos pes (m) a partir da qual o saque pulado e' viagem, e nao um saque com pulinho. */
+  alturaMinima: 0.3,
+  /**
+   * Onde a bola esta' no alto do salto, no espaco do corpo (m). Ela sobe da
+   * palma ate' aqui e volta, junto com o corpo: solta no alto, sai de 3 m.
+   */
+  lado: -0.2,
+  acima: 2.15,
+  frente: 0.3,
+  /**
+   * O preco: o erro da barra vale mais, e a batida espalha mais (m). O voo cai
+   * de 1,17 s pra uns 0,85 — sem risco seria o unico saque do jogo.
+   */
+  erro: 1.5,
+  espalhamento: 0.35,
+  /**
+   * Quantos passos de `HIT.timeStep` o solver pode alongar o voo ate' passar da
+   * fita. De 8,5 m da rede, uma mira curta pede bem mais que os 8 da cortada, e
+   * com 8 o saque curto morria na rede sem o jogador saber por que.
+   */
+  passos: 14,
+} as const;
+
+/**
+ * A SUPER cortada: enche jogando bem, e sai sozinha na proxima cortada solta
+ * DENTRO da zona. Cheia, ela espera; soltou fora da zona, foi so' uma cortada.
+ */
+export const SUPER = {
+  /** Velocidade pedida (m/s). A cortada normal para em 24. */
+  velocidade: 30,
+  /**
+   * Acima disto (m/s) a bola queima quase toda mao: custa ate' `custo` de
+   * qualidade a mais na velocidade cheia. Nenhum outro golpe chega aqui.
+   */
+  quente: 25,
+  custo: 0.3,
+  /**
+   * O que enche o medidor. Um rally bem jogado (passe e levantamento limpos,
+   * cortada no ponto, e o ponto) da' uns 0,22: sao quatro ou cinco por SUPER,
+   * tres ou quatro num set de 15. No dobro disto ela saia a cada dois pontos e
+   * deixava de ser um acontecimento.
+   */
+  ganho: { limpo: 0.03, naZona: 0.09, defesa: 0.08, bloqueio: 0.16, ponto: 0.07, pontoPerdido: 0.04 },
+  /** Bola chegando mais rapido que isto (m/s) e que voce segurou: conta como defesa. */
+  defesa: 14,
+} as const;
+
+/**
  * A qualidade do toque.
  *
  * Ate' aqui, tocar na bola era binario: se ela estava dentro do volume de
@@ -611,6 +725,10 @@ export const TOQUE = {
    */
   forcaMinima: 0.55,
 
+  /** Daqui pra cima o contato e' LIMPO: o HUD diz PERFEITO, e ele enche a SUPER. */
+  perfeito: 0.7,
+  /** Daqui pra baixo ele foi NA PONTA do braco. So' o HUD le'. */
+  naPonta: 0.4,
   /**
    * Abaixo disto o toque QUEIMA: a bola sobe fraca e pra qualquer lado.
    *
@@ -660,7 +778,7 @@ export const PASSEIO = {
 } as const;
 
 /**
- * Dificuldade da IA. Tudo que separa facil de dificil sao estes cinco numeros.
+ * Dificuldade da IA. Tudo que separa facil de dificil sao estes numeros.
  * "normal" e' exatamente o comportamento do prototipo em Unity.
  */
 export interface AiSkill {
@@ -728,12 +846,23 @@ export interface AiSkill {
    * ponto — que e' o risco de quem deixa passar na quadra de verdade.
    */
   margemDeFora: number;
+  /** Chance de largar em vez de cravar, com a bola em cima da rede. Ver `LARGADA`. */
+  chanceDeLargada: number;
+  /** Chance de ir pra rede bloquear. Um sorteio por posse do outro lado. */
+  chanceDeBloquear: number;
+  /** Chance de sacar pulando. Ver `VIAGEM`. */
+  chanceDeViagem: number;
+  /** Chance de se jogar na bola que correndo nao da'. Um sorteio por bola lida. */
+  chanceDeMergulhar: number;
 }
 
 export const AI_SKILL: Record<'facil' | 'normal' | 'dificil', AiSkill> = {
-  facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.4, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85 },
-  normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 1.1, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4 },
-  dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.8, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15 },
+  facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.4, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85,
+    chanceDeLargada: 0.06, chanceDeBloquear: 0, chanceDeViagem: 0, chanceDeMergulhar: 0.1 },
+  normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 1.1, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4,
+    chanceDeLargada: 0.1, chanceDeBloquear: 0.2, chanceDeViagem: 0.15, chanceDeMergulhar: 0.3 },
+  dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.8, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15,
+    chanceDeLargada: 0.12, chanceDeBloquear: 0.45, chanceDeViagem: 0.5, chanceDeMergulhar: 0.6 },
 };
 
 /**
@@ -795,6 +924,30 @@ export const AI = {
    * ou nao bate. Bater mal e' melhor que ver a bola cair.
    */
   alturaDaUltimaChance: 0.5,
+
+  /**
+   * O bloqueio da CPU: vai pra rede quando a bola do outro vai descer a menos
+   * de `perto` metros dela, espera a `daRede` metros, e pula quando ele sai do
+   * chao — com uma fracao do tempo de reacao dela, porque o pulo do outro ela
+   * esta' olhando.
+   */
+  bloqueio: { perto: 3.4, daRede: 0.55, reacao: 0.45 },
+
+  /**
+   * Quando a CPU larga mais: o outro esta' no ar na rede (o bloqueio dele nao
+   * alcanca a largada), ou parado la' atras (`fundo`, em metros da rede).
+   */
+  largada: { contraBloqueio: 3, contraFundo: 1.6, fundo: 5.4, teto: 0.8 },
+
+  /**
+   * O peixinho da CPU: so' com a bola a caminho do chao ha' menos de `cedo`
+   * segundos, e so' se correndo nao da'. Mais cedo que isso o corpo cairia
+   * antes da bola; mais tarde que `tarde` ele nem sai do chao.
+   */
+  mergulho: { cedo: 0.42, tarde: 0.1, folga: 2.1 },
+
+  /** O salto do saque viagem: bate quando passou desta fracao do pulo (1 e' o alto). */
+  alturaDaViagem: 0.8,
 } as const;
 
 export const MATCH = {
@@ -806,8 +959,11 @@ export const MATCH = {
   hardCap: 25,
   /** Toques permitidos por lado antes da bola cruzar a rede. */
   maxTouches: 3,
-  /** Pausa entre o ponto e o proximo saque. */
-  pointBreak: 1.7,
+  /**
+   * Pausa entre o ponto e o proximo saque. Cabem nela a espera da faixa, a faixa
+   * inteira (as duas abaixo) e um instante com o rastro do lance sozinho.
+   */
+  pointBreak: 2.1,
 
   /**
    * Segundos pra sacar depois que a bola vai pra mao.
@@ -822,9 +978,11 @@ export const MATCH = {
    */
   tempoLimiteDeSaque: 8,
   /**
-   * Tempo que o aviso de ponto fica na tela. Menos que o `pointBreak`: a faixa
-   * passa e sai, e sobra um instante com o rastro do lance sozinho na quadra.
+   * Quanto a faixa do ponto espera pra entrar. O ponto sai no instante em que a
+   * bola toca a areia, e a faixa entrando junto tampava justo onde ela caiu.
    */
+  esperaDoAviso: 0.4,
+  /** Tempo que a faixa leva atravessando a tela. */
   announcement: 1.45,
   /** Pausa de uma quadra de bots entre uma partida e a proxima. */
   descansoEntrePartidas: 6,
@@ -1052,6 +1210,8 @@ export const COLORS = {
   sand: 0xe8bf82,
   /** A areia que voa: mais clara que o chao, senao ela some contra ele. */
   areiaNoAr: 0xffe2b0,
+  /** Tudo que e' da SUPER: a labareda no corpo, o clarao e a cauda aqui; o aro e o arco no `hud.css` (`--rosa`). */
+  super: 0xff2e88,
   /**
    * O chao em volta da quadra coberta (estadio e ginasio): a tinta da borda da
    * propria quadra. Cinza de concreto lia como buraco ao lado de cor saturada, e
@@ -1516,6 +1676,7 @@ export const SOM = {
 export const VIBRACAO = {
   toque: 12,
   ataque: 28,
+  super: 60,
   pontoContra: 45,
 } as const;
 
@@ -1585,6 +1746,11 @@ export const IMPACTO = {
   /** O soco da lente: quantos graus o FOV fecha, e em quanto tempo volta (1/s). */
   soco: 4.5,
   voltaDoSoco: 9,
+  /**
+   * A SUPER, de qualquer um dos dois lados: congela quase o dobro, e o mundo
+   * volta arrastando. Sao tres ou quatro por set — pode parar o jogo pra ser vista.
+   */
+  daSuper: { congelada: 0.14, escala: 0.4, duracao: 0.4, clarao: 1.6 },
   /** Camera lenta de fim de set: escala, duracao (s de relogio) e o quanto demora pra voltar ao normal. */
   ultimoPonto: { escala: 0.22, duracao: 1.5, volta: 0.5 },
   /** Quanto a bola estica na velocidade cheia, e quanto amassa no contato (fracao do raio). */
@@ -1603,6 +1769,13 @@ export const CAUDA = {
   /** Aparece a partir desta velocidade (m/s) e fica cheia nesta outra. */
   leve: 9,
   cheia: 22,
+  /** Quanto ela tapa o que esta' atras; o resto soma, como luz. */
+  cobre: 0.55,
+  /**
+   * A da SUPER: mais larga, mais comprida, e quase toda cobrindo. Somada ao ceu
+   * e ao mar claros a cor dela virava branco, e branco e' a cauda de qualquer um.
+   */
+  daSuper: { largura: 1.9, dura: 0.42, cobre: 0.92 },
 } as const;
 
 /**
@@ -1617,6 +1790,8 @@ export const PARTICULAS = {
   corrida: 3.4,
   /** Quanto dura o buraco que a bola deixa na areia (s de jogo). */
   marca: 6,
+  /** De quanto em quanto tempo (s) sobe uma faisca de quem esta' com a SUPER pronta. */
+  faisca: 0.05,
   /** Quantos papeis caem quando a partida e' ganha. */
   papeis: 150,
 } as const;

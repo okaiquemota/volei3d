@@ -11,7 +11,8 @@ import { INTERVALO, escolherDica, textoDaDica, type EstadoDoLance, type IdDaDica
 
 const lance = (p: Partial<EstadoDoLance> = {}): EstadoDoLance => ({
   rallyVivo: true, sacando: false, bolaNoMeuLado: false, meusToques: 0,
-  anelNaBola: false, carregando: false, acabouDeQueimar: false, pontosPerdidos: 0, ...p,
+  anelNaBola: false, carregando: false, acabouDeQueimar: false, pontosPerdidos: 0,
+  meusSaques: 0, superPronta: false, fuiBloqueado: false, ...p,
 });
 const nenhuma = new Set<IdDaDica>();
 
@@ -49,8 +50,27 @@ test('os poderes chegam depois de perder pontos, um de cada vez', () => {
   assert.equal(escolherDica({ ...fora, pontosPerdidos: 2 }, new Set(['mergulho'] as const), Infinity), 'lento');
 });
 
+test('as jogadas se ensinam quando ha o que fazer com elas', () => {
+  // O segundo saque em diante; no primeiro o assunto e' sacar.
+  const sacando = lance({ rallyVivo: false, sacando: true });
+  assert.equal(escolherDica(sacando, nenhuma, Infinity), null);
+  assert.equal(escolherDica({ ...sacando, meusSaques: 1 }, nenhuma, Infinity), 'viagem');
+
+  const fora = lance({ rallyVivo: false });
+  assert.equal(escolherDica({ ...fora, superPronta: true, pontosPerdidos: 4 }, nenhuma, Infinity), 'super');
+  assert.equal(escolherDica({ ...fora, fuiBloqueado: true }, nenhuma, Infinity), 'largada');
+  const sabeDefender = new Set(['mergulho', 'lento'] as const);
+  assert.equal(escolherDica({ ...fora, pontosPerdidos: 3 }, sabeDefender, Infinity), 'bloqueio');
+  assert.equal(escolherDica({ ...fora, pontosPerdidos: 5 }, new Set([...sabeDefender, 'bloqueio'] as const), Infinity), 'largada');
+  // No meio do rally ninguem le' sobre bloqueio.
+  assert.equal(escolherDica(lance({ superPronta: true, fuiBloqueado: true, pontosPerdidos: 9 }), nenhuma, Infinity), null);
+});
+
 test('o texto fala a tecla que o jogador escolheu', () => {
   const t = textoDaDica('mergulho', 'teclado', (a) => (a === 'mergulho' ? 'J' : '?'));
   assert.ok(t.includes(' J '), t);
   assert.ok(textoDaDica('bolaVindo', 'toque', () => '?').startsWith('TOQUE NA QUADRA'));
+  // No dedo nao ha' botao direito.
+  assert.ok(textoDaDica('largada', 'teclado', () => 'R').includes('BOTAO DIREITO OU R'));
+  assert.ok(!textoDaDica('largada', 'toque', () => 'LARGAR').includes('DIREITO'));
 });

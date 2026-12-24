@@ -36,6 +36,8 @@ interface Estado {
   podeTrocarDeLugar: boolean;
   /** Ja' esta' no enquadramento de longe (tatico)? Decide pra onde a camera vai. */
   cameraLonge: boolean;
+  /** No ar, perto da rede: o botao de levantar LARGA a bola. */
+  largar: boolean;
 }
 
 const _eixo: Eixo = { x: 0, z: 0 };
@@ -48,6 +50,9 @@ export class ControleDeToque {
   private botaoLugar = elemento('btn-toque-lugar');
   private nomeDoLugar = this.botaoLugar.querySelector('span')!;
   private iconeDoLugar = this.botaoLugar.querySelector('use')!;
+  private botaoLevantar = elemento('btn-toque-levantar');
+  private nomeDoLevantar = this.botaoLevantar.querySelector('span')!;
+  private iconeDoLevantar = this.botaoLevantar.querySelector('use')!;
 
   private dedoDoJoystick: number | null = null;
   private centroX = 0;
@@ -55,6 +60,7 @@ export class ControleDeToque {
 
   private contexto: Contexto | null = null;
   private cameraLonge = false;
+  private largando = false;
 
   constructor(private input: Input) {
     this.zona.addEventListener('pointerdown', this.onJoystickDown);
@@ -113,6 +119,13 @@ export class ControleDeToque {
       this.iconeDoLugar.setAttribute('href', estado.contexto === 'quadra' ? '#i-sair' : '#i-entrar');
     }
     this.botaoLugar.classList.toggle('hidden', !estado.podeTrocarDeLugar);
+
+    if (estado.largar !== this.largando) {
+      this.largando = estado.largar;
+      this.botaoLevantar.classList.toggle('largar', estado.largar);
+      this.nomeDoLevantar.textContent = estado.largar ? 'LARGAR' : 'LEVANTAR';
+      this.iconeDoLevantar.setAttribute('href', estado.largar ? '#i-largar' : '#i-levantar');
+    }
   }
 
   private ligarBotao(botao: HTMLElement): void {

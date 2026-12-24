@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ATAQUE, PLAYER } from '../config';
+import { ATAQUE, PLAYER, VIAGEM } from '../config';
 import type { Input } from '../core/Input';
 import { oposto } from '../world/Court';
 import { Athlete } from './Athlete';
@@ -23,9 +23,12 @@ const _alvoDoToque = new THREE.Vector3();
  *   Espaco ............... pular
  *   Mouse ................ mirar (um ponto no CHAO, nao uma direcao)
  *   Clique esq. / E ...... tocar na bola
- *   Clique dir. / R ...... levantar no proprio campo
+ *   Clique dir. / R ...... levantar no proprio campo; no ar, perto da rede, LARGAR
  *   C .................... mergulhar: joga o corpo pra alcancar o que os pes nao alcancam
  *   F .................... forcar o ataque por cima da rede
+ *   (sem tecla) .......... pular na rede na hora do ataque dele BLOQUEIA; soltar o
+ *                          saque no alto do pulo e' VIAGEM; e com o medidor cheio
+ *                          a cortada solta na zona sai SUPER
  *   Shift ................ camera lenta (quem le' e' o Game: e' do mundo, nao do atleta)
  */
 export class Human extends Athlete {
@@ -220,9 +223,16 @@ export class Human extends Athlete {
     if (this.bufferDeToque <= 0) return;
 
     if (this.sacando) {
+      // Soltou com o corpo saindo do chao: o golpe espera a altura, senao o
+      // saque viagem viraria um saque comum por dois quadros de pressa.
+      const pes = this.motor.alturaDoSalto;
+      const voando = pes >= VIAGEM.alturaMinima;
+      if (!voando && !this.motor.noChao && this.motor.velocidadeVertical > 0) return;
+
       const leitura = lerCarga(this.carga);
-      if (this.hitter.sacar(this.ball, this.court, this, this.pontoDeMira, leitura.forca, leitura.erro)) {
-        this.hitter.ultimaLeitura = leituraDe(leitura);
+      if (this.hitter.sacar(
+        this.ball, this.court, this, this.pontoDeMira, leitura.forca, leitura.erro, leituraDe(leitura), voando,
+      )) {
         this.bufferDeToque = 0;
         this.esquecerAtaque();
       }
@@ -254,16 +264,16 @@ export class Human extends Athlete {
      *
      * Um toque rapido de armacao e' carga quase zero, e passar o erro de
      * "batida apressada" nele puniria justamente o toque que DEVE ser rapido —
-     * o passe e o levantamento nao tem o que carregar.
+     * o passe e o levantamento nao tem o que carregar. Nem a largada: ela e' um
+     * toque, e o que cobra dela e' a mira.
      */
     const leitura = lerCarga(this.carga);
-    const ataque = this.vaiAtacar(acao);
-    const erro = ataque ? leitura.erro : 0;
+    const comBarra = acao !== 'largada' && this.vaiAtacar(acao);
 
     if (this.hitter.bater(
-      this.ball, this.court, this, acao, _alvoDoToque, this.motor.posicao, leitura.forca, erro,
+      this.ball, this.court, this, acao, _alvoDoToque, this.motor.posicao,
+      leitura.forca, comBarra ? leitura.erro : 0, comBarra ? leituraDe(leitura) : null,
     )) {
-      if (ataque) this.hitter.ultimaLeitura = leituraDe(leitura);
       this.bufferDeToque = 0;
       this.esquecerAtaque();
     }
@@ -307,15 +317,27 @@ export class Human extends Athlete {
      * E' o toque que monta a jogada, e depender da altura em que a bola chegou
      * pra poder montar deixaria a decisao nas maos do adversario.
      */
+    const contextual = this.hitter.escolherAcao(this.ball, this.motor.posicao, this.motor.noChao);
+
+    /**
+     * No ar, com a bola na altura de cravar, levantar perto da rede e' LARGAR.
+     *
+     * E' o mesmo pedido — "toca de leve, nao bate" — no lugar em que ele quer
+     * dizer outra coisa. Do fundo continua sendo levantamento.
+     */
+    if (contextual === 'cortada' && this.levantarPendente && this.daPraLargar()) return 'largada';
+
     if (this.levantarPendente && !this.precisaCruzarARede()) return 'levantamento';
 
-    const contextual = this.hitter.escolherAcao(this.ball, this.motor.posicao, this.motor.noChao);
-    if (contextual === 'cortada') return 'cortada';
+    if (contextual === 'cortada') {
+      return this.energia >= 1 && lerCarga(this.carga).naZona ? 'super' : 'cortada';
+    }
     return this.vaiAtacar(contextual) ? 'ataque' : contextual;
   }
 
   /** O toque vai cruzar a rede? */
   private vaiAtacar(acao: Acao): boolean {
+    if (acao === 'largada' || acao === 'super') return true;
     // Levantar pedido explicitamente NUNCA cruza — a nao ser no ultimo toque
     // permitido, onde ficar com a bola e' ponto do adversario.
     if (this.levantarPendente) return this.precisaCruzarARede();
@@ -333,6 +355,7 @@ export class Human extends Athlete {
    * quiser quebrar o padrao.
    */
   private escolherAlvo(acao: Acao, out: THREE.Vector3): THREE.Vector3 {
+    if (acao === 'largada') return this.alvoDaLargada(this.pontoDeMira, out);
     if (this.vaiAtacar(acao)) return out.copy(this.pontoDeMira);
 
     const profundidade = acao === 'manchete' ? PLAYER.bumpSetupDepth : PLAYER.setSetupDepth;

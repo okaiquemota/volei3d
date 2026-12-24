@@ -34,12 +34,16 @@ export function intensidadeDoQuique(velocidadeDeChegada: number): number {
   return entre01((velocidadeDeChegada - SOM.quiqueMinimo) / (SOM.quiqueMaximo - SOM.quiqueMinimo)) * 0.85 + 0.15;
 }
 
+/** Os toques que a mao sente como golpe. */
+const FORTES: ReadonlySet<string> = new Set(['ataque', 'cortada', 'saque', 'viagem', 'bloqueio']);
+
 /**
  * Quanto o celular vibra num toque seu. Ataque vibra mais: e' o golpe que o
  * jogador carregou, e a mao merece sentir que saiu.
  */
 export function vibracaoDoToque(acao: string): number {
-  return acao === 'ataque' || acao === 'cortada' || acao === 'saque' ? VIBRACAO.ataque : VIBRACAO.toque;
+  if (acao === 'super') return VIBRACAO.super;
+  return FORTES.has(acao) ? VIBRACAO.ataque : VIBRACAO.toque;
 }
 
 /**

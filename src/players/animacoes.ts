@@ -18,6 +18,7 @@ import type { Acao } from './Hitter';
  *
  * `cortada` e `ataque` sao a mesma batida por cima, e ja' foram o mesmo clipe:
  * a cortada saia de perna reta no ar. Agora a do ar tem pernas proprias.
+ * `viagem` e `super` sao cortadas: o corpo e' o mesmo, muda de onde e a quanto.
  */
 export const CLIPE_DO_TOQUE: Readonly<Record<Acao, string>> = {
   manchete: 'Manchete',
@@ -25,6 +26,10 @@ export const CLIPE_DO_TOQUE: Readonly<Record<Acao, string>> = {
   cortada: 'Cortada',
   ataque: 'Ataque',
   saque: 'Saque',
+  largada: 'Largada',
+  bloqueio: 'Bloqueio',
+  viagem: 'Cortada',
+  super: 'Cortada',
 };
 
 /** O que o corpo esta' fazendo agora. Tudo sai do `Motor` e do `Hitter`. */

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { AI, BALL, COURT, PLAYER } from '../config';
+import { AI, BALL, COURT, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
 import { aberturaDoAnel, tempoAteOAlcance } from '../core/contato';
+import { clamp, clamp01 } from '../core/math';
+import { energiaDoToque, type Bloqueio } from '../match/jogadas';
 import type { Ball, Tocador } from '../ball/Ball';
-import { Court, oposto, type Side } from '../world/Court';
+import { Court, oposto, sinalDe, type Side } from '../world/Court';
 import { BOLA_NA_MAO, construirAtleta, type AtletaVisual } from './buildAthlete';
 import { Corpos } from './montarCorpo';
 import { VISUAL_PADRAO, chaveDoVisual, type Visual } from './corpos';
@@ -18,6 +20,8 @@ const _ponto = new THREE.Vector3();
 const _local = new THREE.Vector3();
 const _palma = new THREE.Vector3();
 const _dedos = new THREE.Vector3();
+/** Onde a bola do saque viagem esta' no alto do salto, no espaco do corpo. */
+const _ALTO_DA_VIAGEM = new THREE.Vector3(VIAGEM.lado, VIAGEM.acima, VIAGEM.frente);
 /** Do osso da palma ate' a pele, com a mao virada pra cima. */
 const MEIA_MAO = 0.02;
 const _estado: EstadoDoCorpo = {
@@ -48,6 +52,12 @@ export abstract class Athlete implements Tocador {
 
   /** Esta' esperando pra sacar? */
   sacando = false;
+
+  /** O medidor da SUPER, de 0 a 1. Enche jogando bem (`energiaDoToque`) e zera na partida nova. */
+  energia = 0;
+
+  /** Quem esta' do outro lado da rede. Quem liga e' a arena, e religa quando alguem troca. */
+  adversario: Athlete | null = null;
 
   /** O corpo de modelo, quando ha' um. Null enquanto o atleta e' capsula. */
   private corpo: THREE.Object3D | null = null;
@@ -141,6 +151,40 @@ export abstract class Athlete implements Tocador {
     this.sacando = false;
   }
 
+  aoComecarAPartida(): void {
+    this.energia = 0;
+  }
+
+  ganharEnergia(quanto: number): void {
+    this.energia = clamp01(this.energia + quanto);
+  }
+
+  /** O toque que acabou de sair: a SUPER gasta o medidor inteiro, o resto enche. */
+  contarOToque(): void {
+    const h = this.hitter;
+    if (h.ultimaAcao === null) return;
+    if (h.ultimaAcao === 'super') this.energia = 0;
+    else {
+      this.ganharEnergia(energiaDoToque({
+        acao: h.ultimaAcao, qualidade: h.ultimaQualidade, leitura: h.ultimaLeitura, chegada: h.ultimaChegada,
+      }));
+    }
+  }
+
+  /**
+   * As maos estao la' em cima? No ar, de pe' e livre pra tocar.
+   *
+   * Bloquear nao tem botao: e' pular na rede na hora em que o outro bate. Onde
+   * o corpo esta' e se a bola passa por ele, quem responde e' `lerBloqueio`.
+   */
+  get podeBloquear(): boolean {
+    return !this.motor.noChao && !this.motor.mergulhando && !this.sacando && this.hitter.pronto;
+  }
+
+  bloquear(b: Bloqueio): void {
+    this.hitter.bloquear(this.ball, this.court, this, b);
+  }
+
   /** Chamado quando o ponto termina: hora de voltar pra base. */
   aoTerminarOPonto(): void {
     this.sacando = false;
@@ -220,6 +264,7 @@ export abstract class Athlete implements Tocador {
     if (dt > 0) {
       this.motor.aplicarRotacao(this.visual.root, dt);
       this.animar(dt);
+      if (this.sacando) this.levarABola();
     }
   }
 
@@ -244,7 +289,6 @@ export abstract class Athlete implements Tocador {
     this.animador.update(estado, dt);
     // Quem vai sacar olha pra frente, e nao pra bola na propria mao.
     this.olhar?.depoisDoClipe(this.sacando ? null : this.ball.posicao, dt);
-    if (this.sacando) this.levarBolaNaMao();
   }
 
   /**
@@ -268,15 +312,28 @@ export abstract class Athlete implements Tocador {
    * ergue a bola. O saque sai de onde a bola estiver (`Hitter.sacar` le' a
    * posicao dela), entao nada na mira muda. Sem modelo, fica o ponto fixo.
    */
-  private levarBolaNaMao(): void {
-    if (!this.palma) return;
-    const [base, ponta] = this.palma;
-    ponta.updateWorldMatrix(true, false);
-    _palma.setFromMatrixPosition(base.matrixWorld)
-      .add(_dedos.setFromMatrixPosition(ponta.matrixWorld)).multiplyScalar(0.5);
-    // Sacando o corpo esta' de pe': o "cima" da raiz e' o do mundo.
-    this.visual.root.worldToLocal(_palma);
-    this.visual.ancoraDeSaque.position.set(_palma.x, _palma.y + BALL.radius + MEIA_MAO, _palma.z);
+  private levarABola(): void {
+    const ancora = this.visual.ancoraDeSaque.position;
+    if (this.palma) {
+      const [base, ponta] = this.palma;
+      ponta.updateWorldMatrix(true, false);
+      _palma.setFromMatrixPosition(base.matrixWorld)
+        .add(_dedos.setFromMatrixPosition(ponta.matrixWorld)).multiplyScalar(0.5);
+      // Sacando o corpo esta' de pe': o "cima" da raiz e' o do mundo.
+      this.visual.root.worldToLocal(_palma);
+      ancora.set(_palma.x, _palma.y + BALL.radius + MEIA_MAO, _palma.z);
+    } else {
+      ancora.set(BOLA_NA_MAO.lado, COURT.serveBallHeight, BOLA_NA_MAO.frente);
+    }
+
+    /**
+     * O saque VIAGEM: pulando, a bola sobe da palma ate' acima da cabeca e
+     * volta, no compasso do corpo — e' o lancamento, sem um segundo botao pra
+     * ele. Sai do salto e nao de um relogio, entao quem pousar sem bater esta'
+     * com ela de novo na mao, e pode pular outra vez.
+     */
+    const f = this.motor.fracaoDoSalto;
+    if (f > 0) ancora.lerp(_ALTO_DA_VIAGEM, f * f * (3 - 2 * f));
   }
 
   /**
@@ -333,15 +390,41 @@ export abstract class Athlete implements Tocador {
    * escolhendo o pior momento por ele.
    *
    * No ar nao se espera: quem pulou pra cortar bate no alto e na frente do
-   * corpo, e esperar significa ver a bola passar.
+   * corpo, e esperar significa ver a bola passar. Menos deitado: no peixinho o
+   * corpo ainda esta' indo pra bola, e o quadro bom e' mais adiante no voo.
    */
   protected esperarPelaBola(): boolean {
+    if (this.motor.mergulhando) return this.aindaChegando();
     if (!this.motor.noChao) return false;
     if (this.hitter.qualidadeDoContato(this.ball, this.motor.posicao) >= AI.qualidadeParaBater) return false;
 
     // Ultima chance: a bola esta' saindo da faixa alcancavel pra baixo.
     const altura = this.ball.posicao.y - this.motor.posicao.y;
     return !(altura <= AI.alturaDaUltimaChance && this.ball.velocidade.y < 0);
+  }
+
+  /** No peixinho: a bola e o corpo ainda se aproximam, e ha' altura pra esperar. */
+  private aindaChegando(): boolean {
+    const eu = this.motor;
+    if (this.hitter.qualidadeDoContato(this.ball, eu.posicao) >= MERGULHO.qualidadeParaBater) return false;
+    const p = this.ball.posicao;
+    const v = this.ball.velocidade;
+    if (p.y - this.court.floorY <= MERGULHO.ultimaChance && v.y < 0) return false;
+    return (p.x - eu.posicao.x) * (v.x - eu.velocidadeHorizontal.x)
+      + (p.z - eu.posicao.z) * (v.z - eu.velocidadeHorizontal.z) < 0;
+  }
+
+  /** Perto da rede o bastante pra uma largada? */
+  daPraLargar(): boolean {
+    return Math.abs(this.court.distanciaAteRede(this.motor.posicao)) <= LARGADA.alcance;
+  }
+
+  /** Onde a largada cai: no lado da mira, e sempre curta. */
+  protected alvoDaLargada(mira: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    this.court.paraLocal(mira, _local);
+    _local.y = 0;
+    _local.z = sinalDe(oposto(this.side)) * clamp(Math.abs(_local.z), LARGADA.perto, LARGADA.longe);
+    return this.court.paraMundo(_local, out);
   }
 
   /**

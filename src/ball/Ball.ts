@@ -63,6 +63,8 @@ export class Ball {
   ultimoTocador: Tocador | null = null;
   /** Segundos desde o ultimo toque. A IA usa pro tempo de reacao. */
   tempoDesdeOToque = 999;
+  /** Quantos toques esta bola ja' levou. So' cresce: cada toque e' uma bola nova pra ler. */
+  toques = 0;
 
   /**
    * Quem OUVE a bola: o som. Um campo separado, e nao um gancho nos tres
@@ -175,6 +177,7 @@ export class Ball {
     this.velocidade.copy(velocidade);
     this.ultimoTocador = por;
     this.tempoDesdeOToque = 0;
+    this.toques++;
     this.amassar(velocidade, velocidade.length());
 
     if (por) this.aoTocar?.(por);

@@ -5,7 +5,6 @@ import { clamp01 } from '../core/math';
 const _tangente = new THREE.Vector3();
 const _paraCamera = new THREE.Vector3();
 const _lado = new THREE.Vector3();
-const _cor = new THREE.Color();
 
 /**
  * O risco atras da bola, na cor de quem bateu.
@@ -29,6 +28,7 @@ export class CaudaDaBola {
   private readonly posicao: THREE.BufferAttribute;
   private readonly forca: THREE.BufferAttribute;
   private largura = 1;
+  private dura: number = CAUDA.dura;
 
   constructor() {
     const geo = new THREE.BufferGeometry();
@@ -41,7 +41,7 @@ export class CaudaDaBola {
     geo.setIndex(indices);
 
     this.objeto = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: { cor: { value: new THREE.Color(1, 1, 1) } },
+      uniforms: { cor: { value: new THREE.Color(1, 1, 1) }, cobre: { value: CAUDA.cobre } },
       vertexShader: /* glsl */ `
         attribute vec2 forca;
         varying vec2 vForca;
@@ -52,16 +52,18 @@ export class CaudaDaBola {
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 cor;
+        uniform float cobre;
         varying vec2 vForca;
         void main() {
           float meio = 1.0 - vForca.y * vForca.y;
           float a = vForca.x * meio;
           if (a < 0.004) discard;
-          // O miolo e' mais claro que a borda: brasa, e nao fita.
-          gl_FragColor = vec4(mix(cor, vec3(dot(cor, vec3(0.4)) + 0.7), meio * meio * 0.45), 1.0);
+          // O miolo e' mais claro que a borda: brasa, e nao fita. So' a parte que
+          // soma clareia: a que cobre existe pra guardar a cor.
+          gl_FragColor = vec4(mix(cor, vec3(dot(cor, vec3(0.4)) + 0.7), meio * meio * (1.0 - cobre)), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-          gl_FragColor = vec4(gl_FragColor.rgb * a, a * 0.55);
+          gl_FragColor = vec4(gl_FragColor.rgb * a, a * cobre);
         }
       `,
       transparent: true,
@@ -75,12 +77,14 @@ export class CaudaDaBola {
     this.objeto.renderOrder = 9;
   }
 
-  /** Golpe novo: a cauda recomeca, na cor de quem bateu. `calor` acima de 1 e' a SUPER. */
-  bater(cor: number, calor = 1): void {
+  /** Golpe novo: a cauda recomeca, na cor de quem bateu. */
+  bater(cor: number, ehSuper = false): void {
     this.zerar();
-    _cor.setHex(cor);
-    (this.objeto.material.uniforms.cor!.value as THREE.Color).copy(_cor).multiplyScalar(1.5 * calor);
-    this.largura = calor > 1 ? 1.9 : 1;
+    const { cor: tinta, cobre } = this.objeto.material.uniforms;
+    (tinta!.value as THREE.Color).setHex(cor).multiplyScalar(1.5);
+    cobre!.value = ehSuper ? CAUDA.daSuper.cobre : CAUDA.cobre;
+    this.largura = ehSuper ? CAUDA.daSuper.largura : 1;
+    this.dura = ehSuper ? CAUDA.daSuper.dura : CAUDA.dura;
   }
 
   /** Visivel, mesmo sem nada pra mostrar: compila o programa no aquecimento. */
@@ -99,10 +103,10 @@ export class CaudaDaBola {
     const forca = clamp01((velocidade - CAUDA.leve) / (CAUDA.cheia - CAUDA.leve));
     const p = this.pontos;
     for (let i = 0; i < this.usados; i++) p[i * 5 + 3]! += dt;
-    while (this.usados > 0 && p[(this.usados - 1) * 5 + 3]! > CAUDA.dura) this.usados--;
+    while (this.usados > 0 && p[(this.usados - 1) * 5 + 3]! > this.dura) this.usados--;
 
     this.desdeOUltimo += dt;
-    if (this.usados < 2 || this.desdeOUltimo >= CAUDA.dura / (this.n - 2)) {
+    if (this.usados < 2 || this.desdeOUltimo >= this.dura / (this.n - 2)) {
       this.desdeOUltimo = 0;
       p.copyWithin(5, 0, (this.n - 1) * 5);
       this.usados = Math.min(this.n, this.usados + 1);
@@ -118,7 +122,7 @@ export class CaudaDaBola {
       _paraCamera.set(camera.x - p[j]!, camera.y - p[j + 1]!, camera.z - p[j + 2]!);
       _lado.crossVectors(_tangente, _paraCamera);
       const comprido = _lado.length();
-      const idade = p[j + 3]! / CAUDA.dura;
+      const idade = p[j + 3]! / this.dura;
       const meia = comprido < 1e-6 ? 0 : (BALL.radius * this.largura * (0.95 - 0.75 * idade)) / comprido;
       const a = i >= this.usados ? 0 : p[j + 4]! * (1 - idade) * (1 - idade) * 0.8;
       if (a > 0.01) acesa = true;

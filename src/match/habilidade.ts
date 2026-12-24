@@ -40,12 +40,14 @@ export const CORPO_PADRAO: Readonly<Corpo> = {
  * ligou a atributo nenhum nao compila, em vez de ficar parado no valor de um
  * preset sem ninguem perceber.
  *
- * Tres notas mandam em mais de um numero, e cada par tem motivo:
+ * Quase toda nota manda em mais de um numero, e cada par tem motivo:
  * - FORCA e' a batida e o GOSTO pela batida: quem crava forte procura a
  *   cortada (`spikeChance`).
  * - REFLEXO e' reagir e nao enrolar: o tempo parado antes do saque vai junto.
- * - LEITURA e' ler a bola (onde cai, se cai fora) e ler a jogada (armar em dois
- *   toques em vez de devolver de primeira).
+ * - LEITURA e' ler a bola (onde cai, se cai fora) e ler a jogada: armar em dois
+ *   toques em vez de devolver de primeira, e ir pra rede bloquear.
+ * - SAQUE e' a forca dele e a coragem do saque viagem; DEFESA e' segurar a
+ *   pancada e se jogar na bola; PRECISAO e' a mira e a largada, que e' so' mira.
  */
 export const FONTE: Readonly<Record<keyof AiSkill, Atributo>> = {
   attackForce: 'forca',
@@ -58,6 +60,10 @@ export const FONTE: Readonly<Record<keyof AiSkill, Atributo>> = {
   positionError: 'leitura',
   margemDeFora: 'leitura',
   chanceDeArmar: 'leitura',
+  chanceDeLargada: 'precisao',
+  chanceDeBloquear: 'leitura',
+  chanceDeViagem: 'saque',
+  chanceDeMergulhar: 'defesa',
 };
 
 /** Uma nota de 1 a 10, pelas ancoras das notas 1, 5 e 10. */

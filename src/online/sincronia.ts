@@ -50,6 +50,7 @@ export function fotografarAtleta(a: Athlete, court: Court, out: number[] = new A
   out[A.qualidade] = a.hitter.ultimaQualidade;
   out[A.leitura] = a.hitter.ultimaLeitura ? LEITURAS.indexOf(a.hitter.ultimaLeitura) : -1;
   out[A.velocidade] = a.hitter.ultimaVelocidade;
+  out[A.energia] = a.energia;
   return out;
 }
 
@@ -78,7 +79,7 @@ export function aplicarCorpo(v: readonly number[], a: Athlete, court: Court): vo
   a.motor.definirVisivel(_e);
 }
 
-/** O que a partida decide sobre o atleta: sacando, quantos toques, o ultimo gesto e como ele saiu. */
+/** O que a partida decide sobre o atleta: sacando, quantos toques, o ultimo gesto, como ele saiu, a energia. */
 export function aplicarDiscreto(v: readonly number[], a: Athlete): void {
   a.sacando = v[A.sacando] === 1;
   a.hitter.toques = v[A.toques]!;
@@ -86,6 +87,7 @@ export function aplicarDiscreto(v: readonly number[], a: Athlete): void {
   a.hitter.ultimaQualidade = v[A.qualidade]!;
   a.hitter.ultimaLeitura = LEITURAS[v[A.leitura]!] ?? null;
   a.hitter.ultimaVelocidade = v[A.velocidade]!;
+  a.energia = v[A.energia]!;
 }
 
 /** Ponto de mundo -> par local (x, z) do fio. */

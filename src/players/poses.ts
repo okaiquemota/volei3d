@@ -3,7 +3,7 @@ import { CLIPE_DO_TOQUE } from './animacoes';
 import type { Acao } from './Hitter';
 
 /**
- * As animacoes que o pack nao tem: pulo, mergulho e os quatro gestos de bola.
+ * As animacoes que o pack nao tem: pulo, mergulho e os gestos de bola.
  *
  * Escritas a mao, como numero e comentario, igual ao resto do projeto — e nao
  * como arquivo binario que ninguem revisa.
@@ -81,7 +81,12 @@ export interface Receita {
  * `CRUZAMENTO_DO_GESTO` — curto de proposito, porque uma armada longa faria a
  * bola sair antes da mao chegar. Fica um golpe seco, que e' como um ataque de
  * verdade se parece; uma armada de 0,2 s ficaria visivelmente fora de hora.
+ *
+ * E a pose de contato dos golpes FICA por `CONTATO` segundos antes de varrer.
+ * A mistura gasta 0,06 s chegando nela, e a varrida comecava junto: o braco no
+ * alto, que e' a pose que diz "cortada", nunca aparecia na tela.
  */
+const CONTATO = 0.07;
 
 // ------------------------------------------------------- pernas e agachamento
 
@@ -157,6 +162,11 @@ const PES = [['FootL', 'LowerLegL'], ['FootR', 'LowerLegR']] as const;
  */
 function quadro(t: number, descer: number, pose: Pose, giros?: Record<string, number>): Quadro {
   return giros ? { t, descer, pose, giros } : { t, descer, pose };
+}
+
+/** A pose do contato de um golpe, parada por `CONTATO` segundos. */
+function segurando(descer: number, pose: Pose): [Quadro, Quadro] {
+  return [quadro(0, descer, pose), quadro(CONTATO, descer, pose)];
 }
 
 // ---------------------------------------------------------------- as poses
@@ -257,9 +267,9 @@ const MERGULHO: Receita = {
  */
 const ATAQUE: Receita = {
   nome: 'Ataque',
-  duracao: 0.45,
+  duracao: 0.5,
   quadros: [
-    quadro(0, 0, {
+    ...segurando(0, {
       // Quase na vertical e esticado: a mao tem que ser, sozinha, o ponto mais
       // alto do corpo.
       UpperArmR: mix([C, 4], [F, 1]), LowerArmR: mix([C, 4], [F, 1.2]),
@@ -274,14 +284,14 @@ const ATAQUE: Receita = {
       UpperArmL: mix([B, 2], [T, 1], [E, 0.5]), LowerArmL: mix([B, 2], [T, 0.8]),
       Chest: mix([C, 7], [T, 1]),
     }),
-    quadro(0.18, 0, {
+    quadro(0.22, 0, {
       // A varrida passa do quadril: e' ela que le' como pancada, e nao como
       // "baixou o braco".
       UpperArmR: mix([F, 1.5], [B, 2.5]), LowerArmR: mix([B, 3], [F, 1]),
       UpperArmL: mix([B, 2.5], [T, 0.6]), LowerArmL: mix([B, 2.5], [F, 0.4]),
       Chest: mix([C, 3], [F, 2]),
     }),
-    quadro(0.45, 0.12, {
+    quadro(0.5, 0.12, {
       UpperArmR: mix([B, 3], [F, 1]), LowerArmR: mix([B, 3], [F, 1]),
       UpperArmL: mix([B, 3], [F, 0.6]), LowerArmL: mix([B, 3], [F, 0.6]),
       Chest: mix([C, 8], [F, 1]),
@@ -302,9 +312,9 @@ const ATAQUE: Receita = {
  */
 const CORTADA: Receita = {
   nome: 'Cortada',
-  duracao: 0.45,
+  duracao: 0.5,
   quadros: [
-    quadro(0, 0, {
+    ...segurando(0, {
       UpperArmR: mix([C, 4], [F, 1]), LowerArmR: mix([C, 4], [F, 1.3]),
       UpperArmL: mix([B, 2], [T, 0.6], [E, 0.5]), LowerArmL: mix([B, 2], [F, 0.3]),
       // O arco: peito pra tras, e as pernas dobradas atras do corpo.
@@ -312,7 +322,7 @@ const CORTADA: Receita = {
       UpperLegR: mix([B, 3], [F, 0.35]), LowerLegR: mix([B, 1.3], [T, 2]),
       UpperLegL: mix([B, 3], [F, 0.1]), LowerLegL: mix([B, 1.5], [T, 1.7]),
     }),
-    quadro(0.16, 0, {
+    quadro(0.21, 0, {
       // O canivete: braco varre pra baixo, peito fecha, coxas sobem.
       UpperArmR: mix([F, 1.5], [B, 2.2], [E, 0.4]), LowerArmR: mix([B, 3], [F, 1.2]),
       UpperArmL: mix([B, 2.5], [T, 0.5]), LowerArmL: mix([B, 2.5], [F, 0.4]),
@@ -320,13 +330,83 @@ const CORTADA: Receita = {
       UpperLegR: mix([B, 2], [F, 1]), LowerLegR: mix([B, 2], [T, 1.1]),
       UpperLegL: mix([B, 2], [F, 0.8]), LowerLegL: mix([B, 2], [T, 1.2]),
     }),
-    quadro(0.45, 0, {
+    quadro(0.5, 0, {
       // Descendo: pernas estendem pra receber o chao, bracos soltos.
       UpperArmR: mix([B, 3], [F, 1]), LowerArmR: mix([B, 3], [F, 1]),
       UpperArmL: mix([B, 3], [F, 0.6]), LowerArmL: mix([B, 3], [F, 0.6]),
       Chest: mix([C, 8], [F, 1]),
       UpperLegR: mix([B, 5], [F, 0.5]), LowerLegR: mix([B, 5], [T, 0.4]),
       UpperLegL: mix([B, 5], [F, 0.3]), LowerLegL: mix([B, 5], [T, 0.5]),
+    }),
+  ],
+};
+
+/**
+ * LARGADA — o toque por cima do bloqueio.
+ *
+ * O corpo e' o da cortada ate' a hora de bater, e e' essa a graca do golpe: de
+ * longe e' uma cortada. O que a entrega e' o braco que NAO varre — o cotovelo
+ * fica dobrado, a mao empurra a bola um palmo pra frente e para la' em cima.
+ */
+const LARGADA: Receita = {
+  nome: 'Largada',
+  duracao: 0.42,
+  quadros: [
+    quadro(0, 0, {
+      UpperArmR: mix([C, 2], [F, 1.1], [D, 0.3]), LowerArmR: mix([C, 3], [F, 0.7]),
+      UpperArmL: mix([B, 1.2], [F, 1], [E, 0.6]), LowerArmL: mix([B, 1], [F, 1.4]),
+      Chest: mix([C, 8], [T, 0.6]),
+      UpperLegR: mix([B, 3], [F, 0.5]), LowerLegR: mix([B, 1.8], [T, 1.5]),
+      UpperLegL: mix([B, 3], [F, 0.2]), LowerLegL: mix([B, 2], [T, 1.3]),
+    }),
+    quadro(0.16, 0, {
+      UpperArmR: mix([C, 1.8], [F, 1.8]), LowerArmR: mix([C, 1.7], [F, 1.5]),
+      UpperArmL: mix([B, 2], [F, 0.8], [E, 0.4]), LowerArmL: mix([B, 2], [F, 1]),
+      Chest: mix([C, 8], [F, 0.8]),
+      UpperLegR: mix([B, 4], [F, 0.6]), LowerLegR: mix([B, 3], [T, 1.1]),
+      UpperLegL: mix([B, 4], [F, 0.4]), LowerLegL: mix([B, 3], [T, 1]),
+    }),
+    quadro(0.42, 0, {
+      UpperArmR: mix([C, 0.4], [F, 2]), LowerArmR: mix([C, 0.6], [F, 1.6]),
+      UpperArmL: mix([B, 3], [F, 0.7]), LowerArmL: mix([B, 3], [F, 0.8]),
+      Chest: mix([C, 8], [F, 0.8]),
+      UpperLegR: mix([B, 5], [F, 0.5]), LowerLegR: mix([B, 5], [T, 0.4]),
+      UpperLegL: mix([B, 5], [F, 0.3]), LowerLegL: mix([B, 5], [T, 0.5]),
+    }),
+  ],
+};
+
+/**
+ * BLOQUEIO — os dois bracos por cima da fita, e o tranco.
+ *
+ * O `Pulo` ja' termina de bracos retos no alto, entao quem esperava na rede ja'
+ * tem a silhueta. O que este clipe conta e' a BATIDA: as maos passam pro outro
+ * lado, cedem um palmo com a pancada, e voltam.
+ */
+const BLOQUEIO: Receita = {
+  nome: 'Bloqueio',
+  duracao: 0.38,
+  quadros: [
+    quadro(0, 0, {
+      UpperArmR: mix([C, 5], [F, 1.6]), LowerArmR: mix([C, 3], [F, 1.7]),
+      UpperArmL: mix([C, 5], [F, 1.6]), LowerArmL: mix([C, 3], [F, 1.7]),
+      Chest: mix([C, 8], [F, 0.8]),
+      UpperLegR: mix([B, 5], [F, 0.6]), LowerLegR: mix([B, 4], [T, 0.8]),
+      UpperLegL: mix([B, 5], [F, 0.5]), LowerLegL: mix([B, 4], [T, 0.9]),
+    }),
+    quadro(0.1, 0, {
+      UpperArmR: mix([C, 5], [F, 0.6]), LowerArmR: mix([C, 4], [F, 0.7]),
+      UpperArmL: mix([C, 5], [F, 0.6]), LowerArmL: mix([C, 4], [F, 0.7]),
+      Chest: mix([C, 8], [T, 0.8]),
+      UpperLegR: mix([B, 5], [F, 0.9]), LowerLegR: mix([B, 4], [T, 0.6]),
+      UpperLegL: mix([B, 5], [F, 0.8]), LowerLegL: mix([B, 4], [T, 0.7]),
+    }),
+    quadro(0.38, 0, {
+      UpperArmR: mix([C, 1.2], [F, 1.6]), LowerArmR: mix([C, 1.6], [F, 1.2]),
+      UpperArmL: mix([C, 1.2], [F, 1.6]), LowerArmL: mix([C, 1.6], [F, 1.2]),
+      Chest: mix([C, 8], [F, 0.6]),
+      UpperLegR: mix([B, 5], [F, 0.5]), LowerLegR: mix([B, 5], [T, 0.4]),
+      UpperLegL: mix([B, 5], [F, 0.4]), LowerLegL: mix([B, 5], [T, 0.5]),
     }),
   ],
 };
@@ -422,9 +502,9 @@ const LEVANTAMENTO: Receita = {
  */
 const SAQUE: Receita = {
   nome: 'Saque',
-  duracao: 0.5,
+  duracao: 0.55,
   quadros: [
-    quadro(0, 0, {
+    ...segurando(0, {
       UpperArmR: mix([C, 4], [F, 1]), LowerArmR: mix([C, 4], [F, 1.2]),
       // Esticada pra FRENTE, na altura do ombro: e' a mao que acabou de largar
       // a bola e ficou apontando pra ela. No alto, ao lado da outra, lia como
@@ -432,12 +512,12 @@ const SAQUE: Receita = {
       UpperArmL: mix([F, 2], [C, 0.5], [E, 0.6]), LowerArmL: mix([F, 2], [C, 0.4], [E, 0.3]),
       Chest: mix([C, 9], [F, 1]),
     }),
-    quadro(0.22, 0.04, {
+    quadro(0.26, 0.04, {
       UpperArmR: mix([F, 1.5], [B, 2]), LowerArmR: mix([B, 3], [F, 1]),
       UpperArmL: mix([B, 1.5], [F, 1], [E, 0.5]), LowerArmL: mix([B, 2], [F, 1]),
       Chest: mix([C, 5], [F, 2]),
     }),
-    quadro(0.5, 0.06, {
+    quadro(0.55, 0.06, {
       UpperArmR: mix([B, 3], [F, 1]), LowerArmR: mix([B, 3], [F, 1]),
       UpperArmL: mix([B, 3], [F, 0.6]), LowerArmL: mix([B, 3], [F, 0.6]),
       Chest: mix([C, 8], [F, 1]),
@@ -503,7 +583,7 @@ const ESPERA_DO_SAQUE: Receita = {
 };
 
 export const RECEITAS: readonly Receita[] = [
-  PULO, MERGULHO, ATAQUE, CORTADA, MANCHETE, LEVANTAMENTO, SAQUE, ATERRISSAGEM, ESPERA_DO_SAQUE,
+  PULO, MERGULHO, ATAQUE, CORTADA, LARGADA, BLOQUEIO, MANCHETE, LEVANTAMENTO, SAQUE, ATERRISSAGEM, ESPERA_DO_SAQUE,
 ];
 
 /**

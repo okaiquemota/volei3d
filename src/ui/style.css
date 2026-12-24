@@ -597,39 +597,53 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.9rem;
-  width: min(100%, 82rem);
+  width: min(100%, 86rem);
 }
-.guia-cartao {
-  position: relative;
-  padding: 1.2rem 1.3rem 1.25rem;
+.guia-coluna {
+  display: grid;
+  align-content: start;
+  gap: 1.1rem;
+  padding: 1rem 1.4rem 1.2rem 1.2rem;
   background: var(--vidro);
   border-top: 3px solid;
   border-image: var(--sol) 1;
   animation: sobe 0.5s var(--entrada) backwards;
-  animation-delay: calc(var(--i, 0) * 50ms + 100ms);
+  animation-delay: calc(var(--i, 0) * 70ms + 100ms);
 }
-.guia-num { position: absolute; top: 0.35rem; right: 0.9rem; font: 900 italic 3rem/1 var(--titulo); color: rgba(255, 255, 255, 0.08); }
-.guia-cartao h3 { margin: 0 0 0.5rem; font: 800 italic 1.5rem/1 var(--titulo); letter-spacing: 0.03em; }
-.guia-cartao h3 em { font-style: inherit; color: var(--rosa); }
-.guia-cartao p { margin: 0; font: 400 0.98rem/1.5 var(--texto); color: var(--tinta-2); }
-.guia-cartao b { color: var(--tinta); }
-.guia-cartao kbd { font-size: 0.72em; }
+.guia-coluna h3 { margin: 0; font: 900 italic 2rem/1 var(--titulo); letter-spacing: 0.02em; }
+
+/* O desenho na margem, o nome e o texto ao lado: da' pra achar a jogada pelo
+   desenho sem ler nenhuma. */
+.jogada { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 0.25rem 1.1rem; }
+.jogada > svg { grid-row: 1 / 3; width: 3.5rem; height: 3.5rem; stroke-width: 2.4; overflow: visible; }
+.jogada > svg[viewBox="0 0 24 24"] { stroke-width: 1.4; }
+.jogada h4 { margin: 0; font: 800 italic 1.35rem/1.1 var(--titulo); letter-spacing: 0.03em; }
+.jogada p { margin: 0; font: 400 0.98rem/1.45 var(--texto); color: var(--tinta-2); }
+.jogada b { color: var(--tinta); }
+.jogada kbd { font-size: 0.72em; }
+.jogada .fraco { opacity: 0.32; }
+.jogada .grosso { stroke-width: 5; }
+.jogada .cheio { fill: currentColor; stroke: none; }
+.jogada .ouro { color: var(--ouro); stroke: var(--ouro); }
+.jogada .cheio .ouro { fill: var(--ouro); stroke: none; }
+.jogada .rosa { color: #ff6aac; stroke: var(--rosa); }
+.jogada .ciano { stroke: var(--ciano); }
 
 /* Os controles, a mesma lista da faixa do HUD, aqui com espaco pra respirar. */
 .controles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem 2.4rem;
-  width: min(100%, 82rem);
-  padding: 1.1rem 1.4rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.6rem 0.9rem;
+  width: min(100%, 86rem);
+  padding: 0.9rem 1.2rem;
   background: rgba(5, 6, 14, 0.6);
   animation: aparece 0.5s ease-out 0.35s backwards;
 }
-.controles .grupo-teclas { display: grid; align-content: start; gap: 0.45rem; }
+.controles .grupo-teclas { display: grid; align-content: start; gap: 0.35rem; }
 .controles h2 { margin: 0.2rem 0 0.1rem; font: 800 italic 1.05rem/1 var(--titulo); letter-spacing: 0.16em; color: var(--rosa); }
-.controles ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 1.2rem; }
+.controles ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.2rem; }
 .controles .teclas li { font: 500 0.95rem var(--texto); }
-.controles .teclas .k { min-width: 5.2rem; }
+.controles .teclas .k { min-width: 7.4rem; }
 .controles .teclas .o { color: var(--tinta-2); }
 
 /* =========================================================================
@@ -1164,7 +1178,11 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 @media (max-width: 1100px) {
   .mosaico { width: 100%; }
   .chave-corpo, .elenco-corpo { grid-template-columns: 1fr; }
-  .guia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Celular deitado: tres colunas ali dariam cinco palavras por linha. */
+@media (max-width: 960px) {
+  .guia { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 760px) {
@@ -1176,7 +1194,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   .tile { min-height: 8rem; }
   .etapas { grid-template-columns: 1fr; max-height: none; }
   .etapa { min-height: 12rem; }
-  .guia, .controles, .controles ul { grid-template-columns: 1fr; }
   .elenco-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .arvore { grid-template-columns: 1fr; row-gap: 1rem; }
   .par::after, .rodada + .rodada .vaga::before { display: none; }

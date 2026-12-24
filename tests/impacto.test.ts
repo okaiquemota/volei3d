@@ -46,6 +46,21 @@ test('o tremor morre sozinho, e o golpe do outro pesa menos', () => {
   assert.ok(t.soco < 0.01);
 });
 
+test('a SUPER para mais que qualquer cortada, venha de quem vier', () => {
+  const perdido = (bater: (i: Impacto) => void): number => {
+    const i = new Impacto();
+    bater(i);
+    let jogo = 0;
+    for (let n = 0; n < 90; n++) jogo += Q * i.passo(Q);
+    return 90 * Q - jogo;
+  };
+  const cortada = perdido((i) => i.golpe(40, true));
+  const daSuper = perdido((i) => i.golpeSuper());
+  assert.ok(daSuper > cortada * 1.5, `super ${daSuper.toFixed(3)} s, cortada ${cortada.toFixed(3)} s`);
+  // Meio segundo, e o jogo ja' voltou: mais que isso roubaria a defesa do outro.
+  assert.ok(daSuper < 0.35, `super segurou o jogo por ${daSuper.toFixed(3)} s`);
+});
+
 test('a camera lenta do ultimo ponto volta ao normal em rampa, sem tranco', () => {
   const i = new Impacto();
   const { escala, duracao } = IMPACTO.ultimoPonto;

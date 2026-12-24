@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { ATAQUE, HIT, MERGULHO, TOQUE } from '../config';
-import { alturaAoCruzarRede, arcoPorApice, arcoPorTempo, corrigirArrasto } from '../core/ballistics';
+import { ATAQUE, BALL, HIT, LARGADA, MERGULHO, SUPER, TOQUE, VIAGEM } from '../config';
+import { folgaSobreARede, arcoPorApice, arcoPorTempo, corrigirArrasto } from '../core/ballistics';
 import { clamp, randomInCircle } from '../core/math';
 import type { Ball, Tocador } from '../ball/Ball';
-import type { Court } from '../world/Court';
+import { voltaDoBloqueio, type Bloqueio } from '../match/jogadas';
+import { oposto, sinalDe, type Court } from '../world/Court';
 import type { LeituraDaCarga } from './carga';
 
 /**
@@ -13,8 +14,18 @@ import type { LeituraDaCarga } from './carga';
  * unica que o jogador PEDE: e' a batida forcada por cima da rede com os pes no
  * chao, e existe porque sem ela um ataque de pe' virava levantamento mirado
  * longe — arco alto e lento, com cara de passe.
+ *
+ * As quatro ultimas sao as JOGADAS (ver `LARGADA`, `BLOQUEIO`, `VIAGEM` e
+ * `SUPER` no config): a largada e a super saem no lugar da cortada, a viagem no
+ * lugar do saque, e o bloqueio nao se pede — e' estar com as maos la'.
  */
-export type Acao = 'manchete' | 'levantamento' | 'cortada' | 'ataque' | 'saque';
+export type Acao = 'manchete' | 'levantamento' | 'cortada' | 'ataque' | 'saque'
+  | 'largada' | 'bloqueio' | 'viagem' | 'super';
+
+/** Os golpes de forca por cima da rede. Dividem o solver e o espalhamento. */
+export function ehPancada(acao: Acao): boolean {
+  return acao === 'cortada' || acao === 'ataque' || acao === 'super';
+}
 
 /** Onde a barra estava quando o dedo soltou: antes da zona, nela, ou depois. */
 export type Leitura = 'cedo' | 'zona' | 'passou';
@@ -29,6 +40,11 @@ const _ruido = new THREE.Vector2();
 const _posLocal = new THREE.Vector3();
 const _velLocal = new THREE.Vector3();
 const _plana = new THREE.Vector3();
+
+/** Quanto dura o voo pedido de uma largada batida desta altura. Ver `LARGADA.voo`. */
+function vooDaLargada(altura: number): number {
+  return LARGADA.voo * Math.sqrt((2 * Math.max(0.5, altura)) / BALL.gravity);
+}
 
 /**
  * Resolve e executa toques na bola.
@@ -65,6 +81,9 @@ export class Hitter {
 
   /** A quanto a bola saiu do ultimo toque, em m/s. */
   ultimaVelocidade = 0;
+
+  /** A quanto ela CHEGOU nele, em m/s. Segurar uma pancada vale energia. */
+  ultimaChegada = 0;
 
   /**
    * Quantos toques este atleta ja' deu. So' cresce.
@@ -175,7 +194,10 @@ export class Hitter {
      */
     const defesa = clamp(this.defesa + (this.estendido ? MERGULHO.defesaExtra : 0), 0, 1);
     const custoDaVelocidade = dureza * TOQUE.pesoDaVelocidade * (1 - defesa);
-    return clamp(1 - estica - custoDaVelocidade, 0, 1);
+    // Acima do que qualquer cortada da': so' a SUPER chega aqui, e ela queima a
+    // mao de quem defende bem e de quem defende mal.
+    const quente = clamp((velocidade - SUPER.quente) / (SUPER.velocidade - SUPER.quente), 0, 1);
+    return clamp(1 - estica - custoDaVelocidade - quente * SUPER.custo, 0, 1);
   }
 
   /**
@@ -209,10 +231,12 @@ export class Hitter {
     posicaoDoAtleta: THREE.Vector3,
     forcaDoAtaque?: number,
     erroDaCarga = 0,
+    leitura: Leitura | null = null,
   ): boolean {
     if (!this.pronto) return false;
 
     const de = ball.posicao;
+    this.ultimaChegada = ball.velocidade.length();
     const qualidade = this.qualidadeDoContato(ball, posicaoDoAtleta);
     this.ultimaQualidade = qualidade;
 
@@ -222,9 +246,12 @@ export class Hitter {
     // Ataque carrega um espalhamento que nao some nunca: mirar em cima da linha
     // e' aposta, e nao tiro certo. Passe e levantamento nao — eles armam no
     // proprio campo, e tremer ali so' estragaria a jogada.
-    const ehAtaque = acao === 'cortada' || acao === 'ataque';
+    const ehAtaque = ehPancada(acao);
     const base = ehAtaque ? ATAQUE.espalhamentoDaBatida : 0;
     this.aplicarRuido(alvoNoChao, _alvo, qualidade, erroDaCarga + base);
+    // A largada mira a um palmo da rede: o erro nao pode trazer o alvo pro lado
+    // de quem largou, senao a bola cairia no pe' dele "de proposito".
+    if (acao === 'largada') this.manterDoOutroLado(court, por.side, _alvo);
 
     const precisaPassar = this.cruzaARede(court, de, _alvo);
 
@@ -235,12 +262,47 @@ export class Hitter {
      */
     const ok = ehAtaque
       ? this.resolverCortada(de, _alvo, court, precisaPassar, this.velocidadeDoAtaque(acao, forcaDoAtaque, qualidade))
-      : this.resolverArco(de, _alvo, court, precisaPassar, this.apicePara(acao, de.y));
+      : acao === 'largada'
+        ? this.resolverPorTempo(de, _alvo, court, precisaPassar, vooDaLargada(de.y), LARGADA.folga)
+        : this.resolverArco(de, _alvo, court, precisaPassar, this.apicePara(acao, de.y));
 
     if (!ok) return false;
 
-    this.soltar(ball, por, acao);
+    this.soltar(ball, por, acao, leitura);
     return true;
+  }
+
+  /**
+   * As maos pararam a bola na rede. Quem decidiu que elas estavam la' foi
+   * `lerBloqueio`; aqui a bola vai pro ponto do contato e volta.
+   *
+   * Nao olha a espera do toque nem a qualidade: bloqueio nao e' um toque que se
+   * pede, e o que ele tem de bom ou ruim ja' esta' em `limpo`.
+   */
+  bloquear(ball: Ball, court: Court, por: Tocador, b: Bloqueio): void {
+    const lado = sinalDe(por.side);
+    this.ultimaChegada = ball.velocidade.length();
+    this.ultimaQualidade = b.limpo ? 1 : 0.5;
+
+    _velLocal.copy(ball.velocidade).applyQuaternion(court.quaternionInv);
+    voltaDoBloqueio(_velLocal, lado, b.limpo, Math.random, _velocidade).applyQuaternion(court.quaternion);
+
+    // Espirrada, ela ja' sai por cima da fita e do lado de quem bloqueou: do
+    // outro, cairia na rede e a jogada morreria sem dono.
+    if (b.limpo) _posLocal.set(b.x, b.y, b.z);
+    else _posLocal.set(b.x, Math.max(b.y, court.netTopY + 0.3), lado * 0.12);
+    court.paraMundo(_posLocal, ball.posicao);
+
+    this.soltar(ball, por, 'bloqueio');
+  }
+
+  /** Traz o alvo de volta pro campo do outro, a pelo menos 60 cm da rede. */
+  private manterDoOutroLado(court: Court, meuLado: Tocador['side'], alvo: THREE.Vector3): void {
+    const s = sinalDe(oposto(meuLado));
+    court.paraLocal(alvo, _posLocal);
+    if (_posLocal.z * s >= 0.6) return;
+    _posLocal.z = s * 0.6;
+    court.paraMundo(_posLocal, alvo);
   }
 
   /**
@@ -273,8 +335,8 @@ export class Hitter {
    */
   private velocidadeDoAtaque(acao: Acao, forca = 0.5, qualidade = 1): number {
     const f = Math.max(0, Math.min(1, forca));
-    const cheia = acao === 'cortada'
-      ? ATAQUE.noArMin + (ATAQUE.noArMax - ATAQUE.noArMin) * f
+    const cheia = acao === 'super' ? SUPER.velocidade
+      : acao === 'cortada' ? ATAQUE.noArMin + (ATAQUE.noArMax - ATAQUE.noArMin) * f
       : ATAQUE.dePeMin + (ATAQUE.dePeMax - ATAQUE.dePeMin) * f;
 
     // Bola na ponta do braco nao se crava. E' o que separa o ataque ARMADO do
@@ -288,6 +350,9 @@ export class Hitter {
    * Carga zero e' balao — sobe alto e da' tempo de sobra pro outro lado. Carga
    * cheia e' o arco mais raso que a rede deixa passar, e corta quase metade do
    * tempo de reacao de quem recebe.
+   *
+   * `voando` e' o saque VIAGEM: batido no alto do salto, de cima pra baixo, com
+   * o mesmo solver da cortada — so' que de tras da linha de fundo.
    */
   sacar(
     ball: Ball,
@@ -296,11 +361,23 @@ export class Hitter {
     alvoNoChao: THREE.Vector3,
     forca = 0,
     erroDaCarga = 0,
+    leitura: Leitura | null = null,
+    voando = false,
   ): boolean {
     // O saque tambem espalha: a linha e' aposta ali igual.
-    this.aplicarRuido(alvoNoChao, _alvo, 1, erroDaCarga + ATAQUE.espalhamentoDaBatida);
+    const erro = voando ? erroDaCarga * VIAGEM.erro + VIAGEM.espalhamento : erroDaCarga;
+    this.aplicarRuido(alvoNoChao, _alvo, 1, erro + ATAQUE.espalhamentoDaBatida);
 
     const f = Math.max(0, Math.min(1, forca));
+    if (voando) {
+      const v = this.velocidadeDoAtaque('cortada', f);
+      if (!this.resolverCortada(ball.posicao, _alvo, court, true, v, VIAGEM.passos)) return false;
+      this.ultimaQualidade = 1;
+      this.ultimaChegada = 0;
+      this.soltar(ball, por, 'viagem', leitura);
+      return true;
+    }
+
     const pedido = HIT.serveApexFraco + (HIT.serveApexForte - HIT.serveApexFraco) * f;
     // O apice tem que estar acima do ponto de contato, senao nao ha' parabola.
     const apice = Math.max(pedido, ball.posicao.y + 1);
@@ -308,7 +385,8 @@ export class Hitter {
 
     // A bola sai da mao, parada e no eixo do corpo: nao ha' contato pra medir.
     this.ultimaQualidade = 1;
-    this.soltar(ball, por, 'saque');
+    this.ultimaChegada = 0;
+    this.soltar(ball, por, 'saque', leitura);
     return true;
   }
 
@@ -317,10 +395,10 @@ export class Hitter {
    * nela: bater avisa a partida e o som na hora, e os dois perguntam que golpe
    * foi esse.
    */
-  private soltar(ball: Ball, por: Tocador, acao: Acao): void {
+  private soltar(ball: Ball, por: Tocador, acao: Acao, leitura: Leitura | null = null): void {
     this.espera = HIT.cooldown;
     this.ultimaAcao = acao;
-    this.ultimaLeitura = null;
+    this.ultimaLeitura = leitura;
     this.ultimaVelocidade = _velocidade.length();
     this.toques++;
     ball.bater(_velocidade, por);
@@ -375,16 +453,29 @@ export class Hitter {
     court: Court,
     precisaPassar: boolean,
     velocidade: number,
+    passos: number = HIT.netAttempts,
   ): boolean {
     _plana.subVectors(alvo, de);
     _plana.y = 0;
 
     const distancia = Math.max(0.5, _plana.length());
     const pedido = Math.max(0.18, distancia / Math.max(4, velocidade));
+    return this.resolverPorTempo(de, alvo, court, precisaPassar, pedido, ATAQUE.folgaDaRede, passos);
+  }
 
+  /** O menor tempo de voo a partir de `pedido` que passa da fita com `folga`. */
+  private resolverPorTempo(
+    de: THREE.Vector3,
+    alvo: THREE.Vector3,
+    court: Court,
+    precisaPassar: boolean,
+    pedido: number,
+    folga: number,
+    passos: number = HIT.netAttempts,
+  ): boolean {
     const tentar = (t: number): boolean | null => {
       if (!corrigirArrasto(de, alvo, _velocidade, (a, b, out) => arcoPorTempo(a, b, t, out))) return null;
-      return !precisaPassar || this.passaPorCima(court, de, _velocidade, ATAQUE.folgaDaRede);
+      return !precisaPassar || this.passaPorCima(court, de, _velocidade, folga);
     };
 
     const noPedido = tentar(pedido);
@@ -394,7 +485,7 @@ export class Hitter {
     // Sobe o tempo em passos ate' achar UM que passa: e' o teto da busca.
     let bate = pedido;
     let passa = 0;
-    for (let i = 1; i <= HIT.netAttempts; i++) {
+    for (let i = 1; i <= passos; i++) {
       const t = pedido + i * HIT.timeStep;
       const r = tentar(t);
       if (r === null) return false;
@@ -443,11 +534,13 @@ export class Hitter {
     court.paraLocal(de, _posLocal);
     _velLocal.copy(velocidade).applyQuaternion(court.quaternionInv);
 
-    const altura = alturaAoCruzarRede(_posLocal, _velLocal);
-    // NaN = nao cruza o plano indo pra frente; nao ha' nada pra passar por cima.
-    if (Number.isNaN(altura)) return true;
+    const passou = folgaSobreARede(_posLocal, _velLocal, court.netTopY);
+    // NaN = nao vai pra rede; nao ha' nada pra passar por cima.
+    if (Number.isNaN(passou)) return true;
 
-    return altura >= court.netTopY + folga;
+    // Bola batida colada na fita ja' nasce mais perto que a folga: o que se pede
+    // dela e' nao chegar mais perto ainda.
+    return passou >= Math.min(folga, Math.hypot(_posLocal.z, _posLocal.y - court.netTopY));
   }
 
   /**

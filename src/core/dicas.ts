@@ -17,7 +17,8 @@
  */
 
 export type IdDaDica =
-  | 'bolaVindo' | 'barraToque' | 'barraForca' | 'queimou' | 'terceiroToque' | 'mergulho' | 'lento';
+  | 'bolaVindo' | 'barraToque' | 'barraForca' | 'queimou' | 'terceiroToque' | 'mergulho' | 'lento'
+  | 'viagem' | 'super' | 'bloqueio' | 'largada';
 
 /** O que o jogo conta, a cada quadro, sobre o lance do jogador. */
 export interface EstadoDoLance {
@@ -35,6 +36,12 @@ export interface EstadoDoLance {
   acabouDeQueimar: boolean;
   /** Quantos pontos eu ja' perdi nesta partida. */
   pontosPerdidos: number;
+  /** Quantos saques eu ja' dei. */
+  meusSaques: number;
+  /** O medidor da SUPER encheu. */
+  superPronta: boolean;
+  /** Ja' bloquearam um ataque meu. */
+  fuiBloqueado: boolean;
 }
 
 /** Intervalo minimo entre duas dicas, em segundos. */
@@ -66,11 +73,19 @@ export function escolherDica(
     if (e.bolaNoMeuLado && e.meusToques === 0 && nova('bolaVindo')) return 'bolaVindo';
   }
 
+  // O primeiro saque e' pra aprender a sacar. Do segundo em diante cabe o outro.
+  if (e.sacando && e.meusSaques >= 1 && nova('viagem')) return 'viagem';
+
   // Os poderes so' fazem sentido depois de sentir falta deles: o mergulho no
-  // primeiro ponto perdido, a camera lenta no segundo.
+  // primeiro ponto perdido, a camera lenta no segundo. A SUPER passa na frente:
+  // ela esta' pronta agora, e a proxima cortada pode gastar o momento.
   if (!e.rallyVivo && !e.sacando) {
+    if (e.superPronta && nova('super')) return 'super';
+    if (e.fuiBloqueado && nova('largada')) return 'largada';
     if (e.pontosPerdidos >= 1 && nova('mergulho')) return 'mergulho';
     if (e.pontosPerdidos >= 2 && nova('lento')) return 'lento';
+    if (e.pontosPerdidos >= 3 && nova('bloqueio')) return 'bloqueio';
+    if (e.pontosPerdidos >= 5 && nova('largada')) return 'largada';
   }
   return null;
 }
@@ -85,6 +100,7 @@ export type Dispositivo = 'teclado' | 'toque' | 'controle';
  */
 export function textoDaDica(id: IdDaDica, d: Dispositivo, tecla: (acao: string) => string): string {
   const tocar = d === 'toque' ? 'TOQUE NA QUADRA' : d === 'controle' ? tecla('tocar') : `CLIQUE OU ${tecla('tocar')}`;
+  const levantar = d === 'teclado' ? `BOTAO DIREITO OU ${tecla('levantar')}` : tecla('levantar');
   switch (id) {
     case 'bolaVindo': return `${tocar}: RAPIDO PASSA, SEGURAR E SOLTAR ATACA`;
     case 'barraToque': return 'O ANEL FECHOU NA BOLA E FICOU DOURADO: E\' A HORA DE BATER';
@@ -93,5 +109,9 @@ export function textoDaDica(id: IdDaDica, d: Dispositivo, tecla: (acao: string) 
     case 'terceiroToque': return 'TERCEIRO TOQUE: ESTE TEM QUE PASSAR A REDE';
     case 'mergulho': return `BOLA LONGE? ${tecla('mergulho')} JOGA O CORPO NA DIRECAO QUE VOCE ANDA`;
     case 'lento': return `SEGURE ${tecla('lento')} PRA CAMERA LENTA NUM LANCE DIFICIL`;
+    case 'viagem': return `SAQUE VIAGEM: PULE (${tecla('pular')}) E SOLTE O SAQUE NO ALTO`;
+    case 'super': return 'SUPER PRONTA: CORTE PULANDO E SOLTE NA ZONA ROSA DO ARCO';
+    case 'bloqueio': return `PULE (${tecla('pular')}) COLADO NA REDE QUANDO ELE CORTAR: AS MAOS BLOQUEIAM`;
+    case 'largada': return `LARGADA: NO AR, ${levantar} SOLTA A BOLA ATRAS DO BLOQUEIO`;
   }
 }

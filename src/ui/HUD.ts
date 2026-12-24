@@ -1,9 +1,10 @@
-import { ATAQUE, MATCH, STORAGE_KEY, TEMPO, TOQUE } from '../config';
+import { ATAQUE, MATCH, STORAGE_KEY, TEMPO } from '../config';
 import { clamp, clamp01 } from '../core/math';
+import type { Destaque } from '../match/jogadas';
 import type { MotivoDoPonto } from '../match/Match';
-import type { Leitura } from '../players/Hitter';
 import { chaveDoVisual, type Visual } from '../players/corpos';
 import type { Side } from '../world/Court';
+import { avisoDoToque, type Aviso, type Tom, type ToqueVisto } from './avisoDoToque';
 import { corCss, el, tintaSobre } from './dom';
 import { desenharRetrato } from './retratos';
 
@@ -36,9 +37,6 @@ export interface LadoDoPlacar {
   /** A cor do time (0xRRGGBB): a placa, o fundo do retrato e a faixa do ponto. */
   cor: number;
 }
-
-/** O tom de um aviso de golpe. Cada um e' uma cor no `hud.css`. */
-export type Tom = 'ouro' | 'bom' | 'fraco' | 'ruim' | 'especial';
 
 /** Quanto a folha leva pra virar. A mesma conta das duas animacoes do CSS. */
 const VIRADA_MS = 480;
@@ -94,6 +92,7 @@ class LinhaDoPlacar {
   private readonly unidade = new Folha();
   private retratoVisto = '';
   private toquesVistos = -2;
+  private energiaVista = -1;
   pontos = 0;
 
   constructor(lado: Side) {
@@ -123,6 +122,15 @@ class LinhaDoPlacar {
     this.dezena.raiz.classList.toggle('zero', pontos < 10);
   }
 
+  /** O anel em volta do retrato: o medidor da SUPER. So' fecha quando ela esta' pronta de verdade. */
+  energia(quanto: number): void {
+    const cem = quanto >= 1 ? 100 : Math.min(99, Math.floor(clamp01(quanto) * 100));
+    if (cem === this.energiaVista) return;
+    this.energiaVista = cem;
+    this.foto.style.setProperty('--energia', String(cem / 100));
+    this.foto.classList.toggle('super', cem === 100);
+  }
+
   saca(sim: boolean): void { this.raiz.classList.toggle('saca', sim); }
   decisivo(sim: boolean): void { this.raiz.classList.toggle('decisivo', sim); }
 
@@ -134,9 +142,6 @@ class LinhaDoPlacar {
     this.tracos.forEach((t, i) => t.classList.toggle('dado', i < quantos));
   }
 }
-
-/** Quantos avisos de golpe cabem ao mesmo tempo. Um rally rapido solta dois. */
-const GOLPES = 3;
 
 /** Tamanho do medidor na tela, em pixels: a altura do corpo vezes isto, entre os limites. */
 const MEDIDOR = { porAltura: 1.55, minimo: 120, maximo: 330 };
@@ -168,11 +173,14 @@ export class HUD {
   private nivelDaForca = this.arcoDaForca.querySelector<SVGPathElement>('.med-nivel')!;
   private arcoDoLento = elemento<SVGGElement>('medidor-lento');
   private nivelDoLento = this.arcoDoLento.querySelector<SVGPathElement>('.med-nivel')!;
-  /** A cabeca do atleta na tela, em pixels: e' ali que o aviso do golpe nasce. */
-  private cabeca = { x: 0, y: 0 };
 
-  private golpes: Array<{ raiz: HTMLElement; texto: HTMLElement; detalhe: HTMLElement }> = [];
-  private proximoGolpe = 0;
+  /** Um so': o golpe novo apaga o velho. Os dois nasceriam no mesmo lugar, um por cima do outro. */
+  private oGolpe = elemento('golpe');
+  private caixaDoGolpe = this.oGolpe.querySelector('span')!;
+  private textoDoGolpe = this.oGolpe.querySelector('b')!;
+  private detalheDoGolpe = this.oGolpe.querySelector('small')!;
+  /** O aviso deste quadro, esperando o `ancorar` dizer onde o atleta esta'. */
+  private porNascer: Aviso | null = null;
 
   private bolaDeFora = elemento('bola-fora');
   private alturaDaBola = elemento('bola-altura');
@@ -203,18 +211,8 @@ export class HUD {
 
   constructor() {
     this.desenharTrechos();
-    const palco = elemento('golpes');
-    for (let i = 0; i < GOLPES; i++) {
-      const raiz = el('div', 'golpe');
-      const caixa = el('span');
-      const texto = el('b');
-      const detalhe = el('small');
-      caixa.append(texto, detalhe);
-      raiz.append(caixa);
-      palco.append(raiz);
-      this.golpes.push({ raiz, texto, detalhe });
-    }
     this.aviso.style.setProperty('--dura', `${MATCH.announcement}s`);
+    this.aviso.style.setProperty('--espera', `${MATCH.esperaDoAviso}s`);
     this.restaurarManual();
   }
 
@@ -290,6 +288,12 @@ export class HUD {
     this.linhas.away.toques(lado === 'away' ? quantos : -1);
   }
 
+  /** O medidor da SUPER de cada um, de 0 a 1. */
+  energia(home: number, away: number): void {
+    this.linhas.home.energia(home);
+    this.linhas.away.energia(away);
+  }
+
   // -------------------------------------------------------------- o saque
 
   saque(lado: Side, ehVoce: boolean): void {
@@ -326,16 +330,28 @@ export class HUD {
   // --------------------------------------------------- o que anda com o lance
 
   /**
-   * Onde esta' o atleta na tela: o MEIO do corpo em pixels, e a altura dele.
+   * Onde esta' o atleta na tela: o MEIO do corpo em pixels, a altura dele, e de
+   * que lado dele ha' espaco pra escrever (-1 a' esquerda, 1 a' direita).
    *
    * Chamado todo quadro, depois da camera. O medidor abraca o corpo, e o aviso
-   * de golpe sai da cabeca.
+   * do toque dado neste quadro nasce do lado dele.
    */
-  ancorar(x: number, y: number, altura: number): void {
+  ancorar(x: number, y: number, altura: number, livre: -1 | 1): void {
     const tamanho = clamp(altura * MEDIDOR.porAltura, MEDIDOR.minimo, MEDIDOR.maximo);
     this.medidor.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(tamanho / 200).toFixed(3)})`;
-    this.cabeca.x = x;
-    this.cabeca.y = y - altura * 0.56;
+
+    const a = this.porNascer;
+    if (!a) return;
+    this.porNascer = null;
+    this.textoDoGolpe.textContent = a.texto;
+    this.detalheDoGolpe.textContent = a.detalhe;
+    this.oGolpe.className = `${a.tom} ${livre < 0 ? 'esq' : 'dir'}`;
+    // Perto da borda o texto sairia da tela com o atleta.
+    const cabe = this.caixaDoGolpe.offsetWidth + 14;
+    const px = livre < 0 ? Math.max(x - altura * 0.4, cabe) : Math.min(x + altura * 0.4, window.innerWidth - cabe);
+    const py = Math.max(y - altura * 0.36, 60);
+    this.oGolpe.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+    reanimar(this.oGolpe, 'vivo');
   }
 
   /**
@@ -362,10 +378,13 @@ export class HUD {
    * incluidos. O que vem aqui e' ONDE o nivel esta' e o que isso significou.
    * Menos de zero esconde. Sem transicao: o nivel e' a leitura do dedo, e
    * suavizar faria ele mentir no instante da soltada.
+   *
+   * Com a SUPER pronta a zona muda de cor: e' o mesmo lugar, valendo outra coisa.
    */
-  carga(fracao: number, naZona = false, passou = false): void {
+  carga(fracao: number, naZona = false, passou = false, superPronta = false): void {
     this.arcoDaForca.classList.toggle('hidden', fracao < 0);
     if (fracao < 0) return;
+    this.arcoDaForca.classList.toggle('super', superPronta);
     this.nivelDaForca.style.strokeDasharray = `${100 * clamp01(fracao)} 200`;
     this.arcoDaForca.classList.toggle('na-zona', naZona);
     this.arcoDaForca.classList.toggle('passou', passou);
@@ -395,43 +414,17 @@ export class HUD {
   }
 
   /**
-   * Como saiu o golpe, escrito em cima de quem bateu. Sem isto a dificuldade
+   * Como saiu o golpe, escrito do lado de quem bateu. Sem isto a dificuldade
    * fica muda: a bola vai pro lugar errado e o jogador nao tem como saber se
    * errou a mira ou o tempo.
    */
+  toqueDado(t: ToqueVisto): void {
+    this.porNascer = avisoDoToque(t);
+  }
+
+  /** Um aviso avulso no mesmo lugar. Dois no mesmo quadro: vale o ultimo. */
   golpe(texto: string, tom: Tom, detalhe = ''): void {
-    const g = this.golpes[this.proximoGolpe]!;
-    this.proximoGolpe = (this.proximoGolpe + 1) % GOLPES;
-    g.texto.textContent = texto;
-    g.detalhe.textContent = detalhe;
-    g.raiz.className = `golpe ${tom}`;
-    // Perto da borda o texto sairia da tela com o atleta.
-    const x = clamp(this.cabeca.x, 110, window.innerWidth - 110);
-    const y = Math.max(this.cabeca.y, 90);
-    g.raiz.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    reanimar(g.raiz, 'vivo');
-  }
-
-  /**
-   * Como o tempo do dedo foi lido num ataque ou saque, e a quanto a bola saiu.
-   *
-   * Os km/h sao a velocidade de verdade da bola: e' o numero que diz que soltar
-   * na zona valeu.
-   */
-  avisoDaCarga(leitura: Leitura, metrosPorSegundo: number): void {
-    const kmh = `${Math.round(metrosPorSegundo * 3.6)} KM/H`;
-    if (leitura === 'zona') this.golpe('NO PONTO!', 'ouro', kmh);
-    else if (leitura === 'passou') this.golpe('PASSOU DO PONTO', 'fraco', kmh);
-    else this.golpe('CEDO', 'bom', kmh);
-  }
-
-  /** Como saiu um passe ou levantamento: o quanto o contato foi centrado. */
-  qualidadeDoToque(qualidade: number): void {
-    const [texto, tom] = qualidade < TOQUE.qualidadeMinima ? ['QUEIMOU', 'ruim'] as const
-      : qualidade < 0.4 ? ['NA PONTA', 'fraco'] as const
-      : qualidade < 0.7 ? ['BOM', 'bom'] as const
-      : ['PERFEITO', 'ouro'] as const;
-    this.golpe(texto, tom);
+    this.porNascer = { texto, tom, detalhe };
   }
 
   /**
@@ -450,15 +443,19 @@ export class HUD {
 
   // ------------------------------------------------------------ os avisos
 
-  /** O ponto: a onda do calcadao na cor de quem fez, entrando pelo lado dele. */
-  ponto(lado: Side, motivo: MotivoDoPonto, chamada: string): void {
-    this.avisoTexto.textContent = chamada;
-    this.avisoMotivo.textContent = motivo;
+  /**
+   * O ponto: a onda do calcadao na cor de quem fez, entrando pelo lado dele.
+   * Ponto com nome (ACE!) se apresenta por ele, e de quem foi vira a linha de baixo.
+   */
+  ponto(lado: Side, motivo: MotivoDoPonto, chamada: string, destaque: Destaque | null): void {
+    this.avisoTexto.textContent = destaque ?? chamada;
+    this.avisoMotivo.textContent = destaque ? chamada : motivo;
+    this.aviso.classList.toggle('destaque', destaque !== null);
     this.aviso.style.setProperty('--cor', corCss(this.cores[lado]));
     this.aviso.style.setProperty('--sobre', corCss(tintaSobre(this.cores[lado])));
     this.aviso.classList.toggle('away', lado === 'away');
     reanimar(this.aviso, 'visivel');
-    this.tempoDoAviso = MATCH.announcement;
+    this.tempoDoAviso = MATCH.esperaDoAviso + MATCH.announcement;
   }
 
   /** Uma dica da primeira partida (ver `core/dicas.ts`). Some sozinha. */

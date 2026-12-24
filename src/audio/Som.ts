@@ -223,6 +223,41 @@ export class Som {
     vento.frequency.exponentialRampToValueAtTime(380, ctx.currentTime + 0.4);
   }
 
+  /** As maos pararam a bola: dois tapas quase juntos, secos, sem vento atras. */
+  bloqueio(forca: number): void {
+    const ctx = this.pronto('toque');
+    if (!ctx) return;
+    this.rajada(ctx, 'bandpass', 2700, 0.8, 0.45 + forca * 0.5, 0.001, 0.045);
+    this.rajada(ctx, 'bandpass', 1150, 1, 0.45 + forca * 0.4, 0.001, 0.08, ctx.currentTime + 0.014);
+    this.tom(ctx, 'triangle', 250, 85, 0.45 + forca * 0.4, 0.12);
+  }
+
+  /**
+   * A SUPER: a pancada com uma oitava a mais pra baixo, e o vento que primeiro
+   * sobe e depois vai embora. E' o unico som do jogo que dura mais que o golpe.
+   */
+  super(): void {
+    const ctx = this.pronto('toque');
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    this.rajada(ctx, 'highpass', 2600, 0.6, 0.85, 0.001, 0.05);
+    this.tom(ctx, 'sine', 150, 28, 1.1, 0.75);
+    this.tom(ctx, 'sawtooth', 92, 30, 0.28, 0.45);
+    const vento = this.rajada(ctx, 'bandpass', 900, 0.8, 0.5, 0.05, 0.75, t + 0.02);
+    vento.frequency.exponentialRampToValueAtTime(4200, t + 0.2);
+    vento.frequency.exponentialRampToValueAtTime(300, t + 0.75);
+  }
+
+  /** O medidor encheu: uma quinta que sobe, com um brilho por cima. */
+  energiaCheia(): void {
+    const ctx = this.pronto('energia');
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    this.tom(ctx, 'triangle', 587, 587, 0.15, 0.12, t);
+    this.tom(ctx, 'triangle', 880, 884, 0.2, 0.36, t + 0.09);
+    this.rajada(ctx, 'highpass', 5200, 0.7, 0.06, 0.12, 0.4, t + 0.05);
+  }
+
   /** Um corpo na areia: o peixinho raspando, a queda de um salto. */
   areia(forca: number): void {
     const ctx = this.pronto('areia');
@@ -282,7 +317,7 @@ export class Som {
     }
   }
 
-  /** A torcida reagindo a um ponto. So' onde ha' torcida (o estadio). */
+  /** A torcida reagindo a um ponto. */
   torcida(forca: number): void {
     const ctx = this.pronto('torcida');
     if (!ctx) return;

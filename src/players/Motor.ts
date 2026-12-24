@@ -241,6 +241,17 @@ export class Motor {
     return this.posicao.y;
   }
 
+  /**
+   * O quanto o pulo ja' subiu, de 0 (saindo ou chegando) a 1 (o alto). Sai da
+   * velocidade e nao da altura: assim vale igual pra quem pula 60 cm e pra quem
+   * pula 1,08, e da' a mesma resposta na subida e na descida.
+   */
+  get fracaoDoSalto(): number {
+    if (this.noChao || this.voando) return 0;
+    const saida = Math.sqrt(2 * ATHLETE.gravity * this.corpo.pulo);
+    return Math.max(0, 1 - Math.abs(this.velocidadeVertical) / saida);
+  }
+
   /** Reposiciona com seguranca, zerando o movimento. */
   colocarEm(posicao: THREE.Vector3, olharPara: THREE.Vector3): void {
     this.colocacoes++;

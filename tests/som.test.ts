@@ -60,4 +60,7 @@ test('o bip do saque toca uma vez por segundo, so nos ultimos tres', () => {
 test('ataque vibra mais que passe', () => {
   assert.ok(vibracaoDoToque('ataque') > vibracaoDoToque('manchete'));
   assert.equal(vibracaoDoToque('saque'), vibracaoDoToque('cortada'));
+  assert.equal(vibracaoDoToque('bloqueio'), vibracaoDoToque('cortada'));
+  assert.equal(vibracaoDoToque('largada'), vibracaoDoToque('manchete'));
+  assert.ok(vibracaoDoToque('super') > vibracaoDoToque('cortada'));
 });

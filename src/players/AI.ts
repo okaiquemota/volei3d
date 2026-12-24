@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { AI, AI_SKILL, BALL, PLAYER, type AiSkill } from '../config';
-import { randomInCircle } from '../core/math';
+import { AI, AI_SKILL, ATHLETE, BALL, BLOQUEIO, HIT, LARGADA, MERGULHO, PLAYER, type AiSkill } from '../config';
+import { clamp, randomInCircle } from '../core/math';
 import { CORPO_PADRAO, fichaDe } from '../match/habilidade';
 import type { Personagem } from '../match/personagens';
-import { oposto } from '../world/Court';
+import { oposto, sinalDe } from '../world/Court';
 import { Athlete } from './Athlete';
 import { visualDePraia, type Visual } from './corpos';
 import type { Acao } from './Hitter';
@@ -15,16 +15,18 @@ const _paraOAlvo = new THREE.Vector3();
 const _paraABola = new THREE.Vector3();
 const _alvo = new THREE.Vector3();
 const _direcao = new THREE.Vector3();
+const _local = new THREE.Vector3();
 
 /**
  * O oponente.
  *
- * Escopo deliberado: REAGIR e DEVOLVER. Nao ha' jogada combinada, nao ha'
- * leitura do que o humano vai fazer. Ele preve onde a bola cai, corre pra la'
- * com um erro, e devolve por cima da rede mirando um ponto aleatorio.
+ * Ele preve onde a bola cai, corre pra la' com um erro, arma e ataca. As
+ * jogadas (bloqueio, largada, viagem, peixinho) sao SORTEIOS, com a chance de
+ * cada um: o que ele le' do outro e' so' o que se ve' da quadra — se ele pulou,
+ * e se esta' na rede ou no fundo.
  *
  * A dificuldade e' so' um punhado de numeros — tempo de reacao, erro de
- * posicao, erro de mira, chance de cortada. Nenhum deles e' trapaca: a IA usa
+ * posicao, erro de mira, chances. Nenhum deles e' trapaca: a IA usa
  * exatamente a mesma fisica de toque do humano, e erra por ter erro, nao por
  * ter regra propria.
  */
@@ -50,10 +52,18 @@ export class AIPlayer extends Athlete {
    * 0 depois de dois minutos, e uma praia inteira de quadras congeladas.
    */
   private armando = false;
-  /** Com quantos toques do meu lado a decisao acima foi tomada. */
-  private decididoCom = -1;
-  /** E depois de qual toque. Um toque novo e' uma bola nova pra ler. */
-  private tocadorDecidido: unknown = undefined;
+  /** Qual toque desta bola ja' foi lido (`Ball.toques`). Um toque novo e' uma bola nova. */
+  private toqueLido = -1;
+
+  /** Nesta posse do outro eu vou pra rede? E ja' estou na frente da bola dele? */
+  private vaiBloquear = false;
+  private naRede = false;
+  /** Ha' quanto tempo estou vendo ele no ar, na rede. */
+  private vendoElePular = 0;
+  /** Se correndo nao der, eu me jogo nesta bola? */
+  private podeMergulhar = false;
+  /** Este saque e' pulando? */
+  private deViagem = false;
 
   /**
    * Julguei que esta bola vai cair fora, e por isso NAO vou nela.
@@ -121,6 +131,7 @@ export class AIPlayer extends Athlete {
   override prepararSaque(): void {
     super.prepararSaque();
     this.esperaDoSaque = this.habilidade.serveDelay;
+    this.deViagem = Math.random() < this.habilidade.chanceDeViagem;
     this.alvoDeCorrida.copy(this.motor.posicao);
     this.esquecerAJogada();
   }
@@ -134,18 +145,22 @@ export class AIPlayer extends Athlete {
   private esquecerAJogada(): void {
     this.querCortar = false;
     this.armando = false;
-    this.decididoCom = -1;
-    this.tocadorDecidido = undefined;
+    this.toqueLido = -1;
     this.deixarSair = false;
+    this.vaiBloquear = false;
+    this.naRede = false;
+    this.podeMergulhar = false;
   }
 
   override update(dt: number): void {
     this.hitter.update(dt);
+    this.hitter.estendido = this.motor.mergulhando;
 
     if (this.sacando) this.atualizarSaque(dt);
     else {
       this.atualizarAlvoDeCorrida(dt);
       this.atualizarMovimento();
+      this.pularNoBloqueio(dt);
       this.atualizarToque();
     }
 
@@ -160,9 +175,18 @@ export class AIPlayer extends Athlete {
     this.esperaDoSaque -= dt;
     if (this.esperaDoSaque > 0) return;
 
-    this.escolherAlvoDeAtaque(_alvo);
+    if (this.deViagem) {
+      if (this.motor.noChao) {
+        this.motor.pular();
+        return;
+      }
+      if (this.motor.velocidadeVertical > 0 && this.motor.fracaoDoSalto < AI.alturaDaViagem) return;
+    }
+
+    // De tras da linha, em linha reta, so' o fundo da quadra se alcanca com forca.
+    this.escolherAlvoDeAtaque(_alvo, this.deViagem ? AI.attackDepthMax * 0.65 : AI.attackDepthMin);
     // A IA nao carrega: saca sempre com a mesma forca, a do SAQUE dela.
-    if (this.hitter.sacar(this.ball, this.court, this, _alvo, this.habilidade.forcaDoSaque)) {
+    if (this.hitter.sacar(this.ball, this.court, this, _alvo, this.habilidade.forcaDoSaque, 0, null, this.deViagem)) {
       this.esperaDoSaque = this.habilidade.serveDelay;
     }
   }
@@ -192,11 +216,12 @@ export class AIPlayer extends Athlete {
     this.decidirAJogada();
 
     // Mesmo alvo do marcador: o centro da bola no contato, nao o chao.
-    this.ball.preverPouso(this.court.floorY + BALL.radius, _pouso);
+    const emQuanto = this.ball.preverPouso(this.court.floorY + BALL.radius, _pouso);
 
     const vemPraMim = this.court.ladoDe(_pouso) === this.side || this.bolaNoMeuLado();
+    this.naRede = !vemPraMim && this.irPraRede();
     if (!vemPraMim) {
-      this.court.posicaoDeSpawn(this.side, this.alvoDeCorrida);
+      if (!this.naRede) this.court.posicaoDeSpawn(this.side, this.alvoDeCorrida);
       this.querCortar = false;
       return;
     }
@@ -221,6 +246,7 @@ export class AIPlayer extends Athlete {
 
     _desejado.set(_pouso.x + this.erroDeLeitura.x, 0, _pouso.z + this.erroDeLeitura.y);
     this.court.limitarArea(_desejado, this.side, this.alvoDeCorrida);
+    this.talvezMergulhar(emQuanto);
 
     // Bola alta e perto da rede: vale tentar uma cortada. Armando, nao: quem
     // arma toca pra cima e fica no chao.
@@ -234,6 +260,58 @@ export class AIPlayer extends Athlete {
       && (eOMeuLevantamento || Math.random() < this.habilidade.spikeChance);
 
     this.esperaDeDecisao = AI.decisionCooldown;
+  }
+
+  /**
+   * O bloqueio: pra frente da bola do outro, colado na rede.
+   *
+   * So' quando ela vai DESCER perto da rede, que e' de onde se corta. O lugar
+   * sai da bola e nao do corpo dele: e' a bola que ele vai buscar.
+   *
+   * E' uma aposta, e e' por isso que tem chance: quem sobe na rede deixa o
+   * campo inteiro atras. Bater em volta das maos ou largar por cima delas e' a
+   * resposta, e as duas valem ponto.
+   */
+  private irPraRede(): boolean {
+    if (!this.vaiBloquear || !this.rally.rallyVivo) return false;
+
+    this.ball.preverPouso(this.court.floorY + HIT.spikeMinHeight + ATHLETE.jumpHeight, _alvo);
+    this.court.paraLocal(_alvo, _local);
+    if (Math.abs(_local.z) > AI.bloqueio.perto) return false;
+
+    const x = clamp(_local.x + this.erroDeLeitura.x * 0.5, -this.court.halfWidth, this.court.halfWidth);
+    _local.set(x, 0, sinalDe(this.side) * AI.bloqueio.daRede);
+    this.court.paraMundo(_local, this.alvoDeCorrida);
+    return true;
+  }
+
+  /** Na rede, pula quando ELE pula: a reacao e' ao corpo, que da' pra ver saindo do chao. */
+  private pularNoBloqueio(dt: number): void {
+    const ele = this.adversario;
+    const vendo = this.naRede && ele !== null && !ele.motor.noChao && !ele.motor.mergulhando;
+    this.vendoElePular = vendo ? this.vendoElePular + dt : 0;
+    if (!vendo || !this.motor.noChao) return;
+    if (Math.abs(this.court.distanciaAteRede(this.motor.posicao)) > BLOQUEIO.distancia) return;
+    if (this.vendoElePular >= this.habilidade.reactionDelay * AI.bloqueio.reacao) this.motor.pular();
+  }
+
+  /**
+   * O peixinho: a bola cai ja', e correndo nao da'.
+   *
+   * Vale o que vale pra voce — depois ele fica caido, e uma segunda bola rapida
+   * o encontra no chao.
+   */
+  private talvezMergulhar(emQuanto: number): void {
+    if (!this.podeMergulhar || !this.rally.rallyVivo || !this.motor.noChao || !this.motor.livre) return;
+    if (emQuanto > AI.mergulho.cedo || emQuanto < AI.mergulho.tarde) return;
+
+    _paraOAlvo.subVectors(_desejado, this.motor.posicao);
+    _paraOAlvo.y = 0;
+    const falta = _paraOAlvo.length();
+    if (falta <= HIT.reachRadius + ATHLETE.moveSpeed * emQuanto) return;
+    if (falta > MERGULHO.impulso * emQuanto + AI.mergulho.folga) return;
+    this.podeMergulhar = false;
+    this.motor.mergulhar(_paraOAlvo);
   }
 
   /**
@@ -258,13 +336,16 @@ export class AIPlayer extends Athlete {
      *
      * O toque do adversario e' o instante em que a bola passa a ser legivel: e'
      * de la' que sai a trajetoria inteira.
+     *
+     * E e' o TOQUE, contado na bola, e nao QUEM tocou: quem passa, levanta e
+     * corta e' a mesma pessoa tres vezes. Pelo tocador, a leitura era feita no
+     * passe dele e nunca mais — a cortada que ia sair um metro ja' tinha sido
+     * julgada "dentro" quando ainda era um passe.
      */
-    const toques = this.rally.toquesDoLado(this.side);
-    const tocador = this.ball.ultimoTocador;
-    if (toques === this.decididoCom && tocador === this.tocadorDecidido) return;
+    if (this.ball.toques === this.toqueLido) return;
+    this.toqueLido = this.ball.toques;
 
-    this.decididoCom = toques;
-    this.tocadorDecidido = tocador;
+    const toques = this.rally.toquesDoLado(this.side);
     randomInCircle(this.habilidade.positionError, this.erroDeLeitura);
     this.armando = toques === 0
       && this.rally.rallyVivo
@@ -275,6 +356,12 @@ export class AIPlayer extends Athlete {
     // ainda e' meu problema, e largar ele seria largar a jogada inteira.
     const minha = this.ball.ultimoTocador?.side === this.side;
     this.deixarSair = !minha && this.rally.rallyVivo && this.vaiCairFora();
+
+    this.podeMergulhar = Math.random() < this.habilidade.chanceDeMergulhar;
+    // Bloquear se decide no PRIMEIRO toque dele, e vale a posse toda: sorteado a
+    // cada toque, ele iria ate' a rede no passe e desistiria no levantamento.
+    const dele = this.rally.toquesDoLado(oposto(this.side));
+    if (dele <= 1) this.vaiBloquear = dele === 1 && Math.random() < this.habilidade.chanceDeBloquear;
   }
 
   /** O pouso previsto, lido COM erro, cai fora das linhas por uma margem? */
@@ -313,8 +400,12 @@ export class AIPlayer extends Athlete {
     if (!this.hitter.alcanca(this.ball, this.motor.posicao)) return;
     if (this.esperarPelaBola()) return;
 
+    // De peixinho, o que der pra manter em casa fica em casa: quem esta' no chao
+    // nao ataca, e devolver de graca e' dar a bola boa pro outro.
+    const armar = this.armando || (!this.motor.livre && !this.precisaCruzarARede());
     const acao = this.escolherToque();
-    if (this.armando) this.alvoDeArmacao(PLAYER.setSetupDepth, _alvo);
+    if (armar) this.alvoDeArmacao(PLAYER.setSetupDepth, _alvo);
+    else if (acao === 'largada') this.escolherAlvoDaLargada(_alvo);
     else this.escolherAlvoDeAtaque(_alvo);
 
     // A IA nao carrega: bate sempre com a forca da dificuldade. Mesma fisica
@@ -322,7 +413,6 @@ export class AIPlayer extends Athlete {
     if (this.hitter.bater(this.ball, this.court, this, acao, _alvo, this.motor.posicao, this.habilidade.attackForce)) {
       this.querCortar = false;
       this.armando = false;
-      this.decididoCom = -1;
     }
   }
 
@@ -330,15 +420,45 @@ export class AIPlayer extends Athlete {
    * O toque, dado o que se quer fazer com a bola.
    *
    * O contexto (altura da bola, pes no chao ou nao) decide quase tudo — e' a
-   * mesma funcao do humano. So' ha' UM desvio: acabando, de pe', com a bola na
-   * altura das maos, o contexto diria `levantamento`, e levantamento mirado no
-   * fundo do campo adversario e' o balao lento que nunca termina ponto. Ali
-   * cabe `ataque`: a mesma batida de pe' que o jogador da' segurando o botao.
+   * mesma funcao do humano. Desvios:
+   *
+   * - acabando, de pe', com a bola na altura das maos, o contexto diria
+   *   `levantamento`, e levantamento mirado no fundo do campo adversario e' o
+   *   balao lento que nunca termina ponto. Ali cabe `ataque`: a mesma batida de
+   *   pe' que o jogador da' segurando o botao;
+   * - na cortada, a SUPER quando o medidor encheu, ou a largada.
    */
   private escolherToque(): Acao {
+    if (!this.motor.livre) return 'manchete';
     const acao = this.hitter.escolherAcao(this.ball, this.motor.posicao, this.motor.noChao);
-    if (this.armando || acao !== 'levantamento') return acao;
-    return 'ataque';
+    if (this.armando) return acao;
+    if (acao === 'levantamento') return 'ataque';
+    if (acao !== 'cortada') return acao;
+
+    // Nem sempre: quem crava fraco acerta menos vezes o tempo dela.
+    if (this.energia >= 1 && Math.random() < 0.35 + 0.65 * this.habilidade.attackForce) return 'super';
+    return this.daPraLargar() && Math.random() < this.chanceDeLargarAgora() ? 'largada' : 'cortada';
+  }
+
+  /** A chance dele, mais alta quando o outro esta' vendido: no ar na rede, ou plantado no fundo. */
+  private chanceDeLargarAgora(): number {
+    const base = this.habilidade.chanceDeLargada;
+    const ele = this.adversario;
+    if (!ele) return base;
+    const daRede = Math.abs(this.court.distanciaAteRede(ele.posicao));
+    const vezes = !ele.motor.noChao && daRede < BLOQUEIO.distancia * 2 ? AI.largada.contraBloqueio
+      : daRede > AI.largada.fundo ? AI.largada.contraFundo
+      : 1;
+    return Math.min(AI.largada.teto, base * vezes);
+  }
+
+  /** Curta, e do lado em que o outro NAO esta'. */
+  private escolherAlvoDaLargada(out: THREE.Vector3): THREE.Vector3 {
+    this.court.paraLocal(this.adversario?.posicao ?? this.motor.posicao, _local);
+    const foge = _local.x > 0 ? -1 : 1;
+    const longe = LARGADA.perto + Math.random() * (LARGADA.longe - LARGADA.perto);
+    _local.set(foge * this.court.halfWidth * (0.35 + Math.random() * 0.45), 0, sinalDe(oposto(this.side)) * longe);
+    return this.court.paraMundo(_local, out);
   }
 
   /** Pula quando a bola ja' esta' em cima dele e alta o bastante pra virar ataque. */
@@ -352,9 +472,9 @@ export class AIPlayer extends Athlete {
   }
 
   /** Um ponto aleatorio do campo adversario, longe das linhas. */
-  private escolherAlvoDeAtaque(out: THREE.Vector3): THREE.Vector3 {
+  private escolherAlvoDeAtaque(out: THREE.Vector3, minima: number = AI.attackDepthMin): THREE.Vector3 {
     const x = -0.72 + Math.random() * 1.44;
-    const profundidade = AI.attackDepthMin + Math.random() * (AI.attackDepthMax - AI.attackDepthMin);
+    const profundidade = minima + Math.random() * (AI.attackDepthMax - minima);
 
     this.court.pontoDaQuadra(oposto(this.side), x, profundidade, out);
     return this.court.limitarMira(out, oposto(this.side), 0.5, out);

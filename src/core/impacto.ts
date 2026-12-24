@@ -54,6 +54,19 @@ export class Impacto {
     return f;
   }
 
+  /**
+   * A SUPER: pesa inteira, venha de quem vier. Levar uma tem que assustar tanto
+   * quanto dar.
+   */
+  golpeSuper(): number {
+    const { congelada, escala, duracao } = IMPACTO.daSuper;
+    this.parado = congelada;
+    this.soco = 1;
+    this.tremer(1);
+    this.arrastar(escala, duracao);
+    return 1;
+  }
+
   /** So' o tremor: a bola que crava no chao, o corpo que cai. */
   tremer(f: number): void {
     this.trauma = Math.max(this.trauma, clamp01(f));

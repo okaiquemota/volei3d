@@ -29,6 +29,7 @@
       <symbol id="i-pular" viewBox="0 0 24 24"><path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/></symbol>
       <symbol id="i-mergulho" viewBox="0 0 24 24"><circle cx="16.6" cy="9.4" r="2.1"/><path d="M14 11.6L7.6 13.4 3 11.2M7.6 13.4L4 17M15.4 13.4l5.1 3.4M2.5 20.5h19"/></symbol>
       <symbol id="i-levantar" viewBox="0 0 24 24"><circle cx="12" cy="6" r="3.2"/><path d="M5.2 9.4c0 4.6 2.6 5.4 3.4 10.1M18.8 9.4c0 4.6-2.6 5.4-3.4 10.1M8.6 12.6l1.9 1.6M15.4 12.6l-1.9 1.6"/></symbol>
+      <symbol id="i-largar" viewBox="0 0 24 24"><path d="M12 21V10.5M8.5 21h7M4 13.5C5.2 5.6 15.6 3 19 12.6M15.4 11.4l3.7 2 1.7-3.9"/></symbol>
       <symbol id="i-raio" viewBox="0 0 24 24"><path d="M13.6 2.5L5 13.6h5.6l-1.2 7.9L19 9.8h-6.1z" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/></symbol>
       <symbol id="i-sair" viewBox="0 0 24 24"><path d="M10 4H5v16h5M9.5 12H20M15.5 7.5L20 12l-4.5 4.5"/></symbol>
@@ -109,8 +110,8 @@
       </g>
     </svg>
 
-    <!-- Como saiu o toque, escrito em cima de quem tocou. O HUD.ts cria. -->
-    <div id="golpes"></div>
+    <!-- Como saiu o toque, escrito do lado de quem tocou. -->
+    <div id="golpe"><span><b></b><small></small></span></div>
 
     <!-- A bola passou do alto da tela: onde ela esta', e a que altura. -->
     <div id="bola-fora" class="hidden">
@@ -177,20 +178,21 @@
         </button>
       </div>
 
-      <!-- Em arco em volta do PULAR, que e' o que o polegar acha sem olhar.
-           `--a` e' a posicao no arco: 0 deita a' esquerda, 1 fica em cima. -->
+      <!-- Em arco em volta do PULAR, que e' o que o polegar acha sem olhar. O
+           lugar de cada um esta' no `hud.css`, pela tecla. -->
       <div class="toque-acoes">
-        <button type="button" class="toque-btn so-quadra" style="--a:0" data-tecla="KeyC">
+        <button type="button" class="toque-btn so-quadra" data-tecla="KeyC">
           <svg aria-hidden="true"><use href="#i-mergulho"/></svg><span>MERGULHO</span>
         </button>
-        <button type="button" class="toque-btn so-quadra" style="--a:1" data-tecla="KeyR">
+        <!-- No ar, perto da rede, ele vira LARGAR (`ControleDeToque.atualizar`). -->
+        <button type="button" id="btn-toque-levantar" class="toque-btn so-quadra" data-tecla="KeyR">
           <svg aria-hidden="true"><use href="#i-levantar"/></svg><span>LEVANTAR</span>
         </button>
         <!-- FORCAR e' o gesto inteiro: tocar (E) com o F segurado. Ver `ligarBotao`. -->
-        <button type="button" class="toque-btn so-quadra" style="--a:2" data-tecla="KeyE KeyF" data-soltar-depois="KeyF">
+        <button type="button" class="toque-btn so-quadra" data-tecla="KeyE KeyF" data-soltar-depois="KeyF">
           <svg aria-hidden="true"><use href="#i-raio"/></svg><span>FORCAR</span>
         </button>
-        <button type="button" class="toque-btn so-quadra nao-online" style="--a:3" data-tecla="ShiftLeft">
+        <button type="button" class="toque-btn so-quadra nao-online" data-tecla="ShiftLeft">
           <svg aria-hidden="true"><use href="#i-relogio"/></svg><span>LENTO</span>
         </button>
         <button type="button" class="toque-btn grande" data-tecla="Space">
@@ -209,7 +211,7 @@
           <li><span class="k"><kbd class="larga">TOCAR NA QUADRA</kbd></span><span class="o">mirar e passar</span></li>
           <li><span class="k"><kbd class="larga">SEGURAR</kbd></span><span class="o">carregar e atacar</span></li>
           <li><span class="k"><kbd class="larga">PULAR</kbd></span><span class="o">pular</span></li>
-          <li><span class="k"><kbd class="larga">LEVANTAR</kbd></span><span class="o">levantar</span></li>
+          <li><span class="k"><kbd class="larga">LEVANTAR</kbd></span><span class="o">levantar ou largar</span></li>
           <li><span class="k"><kbd class="larga">MERGULHO</kbd></span><span class="o">mergulhar</span></li>
           <li><span class="k"><kbd class="larga">FORCAR</kbd></span><span class="o">ataque rapido</span></li>
           <li><span class="k"><kbd class="larga">LENTO</kbd></span><span class="o">camera lenta</span></li>
@@ -236,7 +238,7 @@
           <li><span class="k"><kbd class="larga">ANALOGICO DIR.</kbd></span><span class="o">mirar · girar a camera</span></li>
           <li><span class="k"><kbd class="larga">RT</kbd></span><span class="o">tocar · segurar pra atacar · entrar</span></li>
           <li><span class="k"><kbd>A</kbd></span><span class="o">pular</span></li>
-          <li><span class="k"><kbd>B</kbd></span><span class="o">levantar</span></li>
+          <li><span class="k"><kbd>B</kbd></span><span class="o">levantar ou largar</span></li>
           <li><span class="k"><kbd>X</kbd></span><span class="o">mergulhar</span></li>
           <li><span class="k"><kbd>Y</kbd></span><span class="o">forcar o ataque</span></li>
           <li><span class="k"><kbd class="larga">LT</kbd></span><span class="o">camera lenta</span></li>
@@ -258,7 +260,7 @@
           <li><span class="k"><kbd class="larga">MOUSE</kbd></span><span class="o">mirar</span></li>
           <li><span class="k"><kbd class="larga">CLIQUE</kbd><i>/</i><kbd data-acao="tocar">E</kbd></span><span class="o">passar</span></li>
           <li><span class="k"><kbd class="larga">SEGURAR</kbd></span><span class="o">carregar e atacar</span></li>
-          <li><span class="k"><kbd class="larga">DIREITO</kbd><i>/</i><kbd data-acao="levantar">R</kbd></span><span class="o">levantar</span></li>
+          <li><span class="k"><kbd class="larga">DIREITO</kbd><i>/</i><kbd data-acao="levantar">R</kbd></span><span class="o">levantar ou largar</span></li>
           <li><span class="k"><kbd data-acao="mergulho">C</kbd></span><span class="o">mergulhar</span></li>
           <li><span class="k"><kbd data-acao="forcar">F</kbd></span><span class="o">forcar o ataque</span></li>
           <li class="nao-online"><span class="k"><kbd class="larga" data-acao="lento">SHIFT</kbd></span><span class="o">camera lenta</span></li>
@@ -463,53 +465,72 @@
         <span class="migalha" id="comojogar-migalha">MENU</span>
         <h2 class="cabecalho-titulo">COMO JOGAR</h2>
       </header>
+      <!-- Tres perguntas, tres colunas. O desenho de cada jogada e' o do proprio
+           HUD: o anel, o arco e o aro que a pessoa vai ver no lance. -->
       <div class="guia">
-        <article class="guia-cartao" style="--i:0">
-          <span class="guia-num">01</span>
-          <h3>OS TRES TOQUES</h3>
-          <p>Dois toques armam em casa, o terceiro cruza. Bola baixa e' manchete,
-            na cabeca levantamento, no ar cortada. Com a bola em cima e sem tempo
-            de segurar, <kbd class="so-teclado" data-acao="forcar">F</kbd><b class="so-toque">FORCAR</b> manda por cima da rede assim mesmo: sai
-            fraco, mas sai.</p>
-        </article>
-        <article class="guia-cartao" style="--i:1">
-          <span class="guia-num">02</span>
-          <h3>O ANEL NA BOLA</h3>
-          <p>Fecha enquanto a bola vem pro seu corpo. Fechado e <b>dourado</b> e'
-            a hora: o toque sai inteiro. Antes disso ela esta' na ponta do braco,
-            a mira espalha e a bola pode <b>queimar</b>. Bola rapida cobra mais.</p>
-        </article>
-        <article class="guia-cartao" style="--i:2">
-          <span class="guia-num">03</span>
-          <h3>O ARCO DA FORCA</h3>
-          <p>Segurando o toque, um arco enche do seu lado. Solte no trecho
-            <b>dourado</b> e a batida sai forte e reta. Antes sai fraca, no
-            vermelho sai torta, e no fim escapa sozinha.</p>
-        </article>
-        <article class="guia-cartao" style="--i:3">
-          <span class="guia-num">04</span>
-          <h3>O <em>MERGULHO</em></h3>
-          <p>Com <kbd class="so-teclado" data-acao="mergulho">C</kbd><b class="so-toque">MERGULHO</b> voce joga o corpo na direcao que estiver andando e
-            alcanca mais de um metro alem do normal — inclusive rasteiro. No voo o
-            controle nao manda, e depois voce fica caido quase um segundo: e' o
-            preco. O toque sai sozinho, e sai sempre manchete.</p>
-        </article>
-        <article class="guia-cartao" style="--i:4">
-          <span class="guia-num">05</span>
-          <h3>A <em>CAMERA LENTA</em></h3>
-          <p>Segure <kbd class="larga so-teclado" data-acao="lento">SHIFT</kbd><b class="so-toque">LENTO</b> e o mundo anda a 35%, o arco da
-            forca junto. A carga dura 2,5 s e demora 9 pra voltar: e' pra
-            <b>um</b> toque. Rende mais no mergulho, que passa de um segundo
-            vivido e da' pra escolher o lado.</p>
-        </article>
-        <article class="guia-cartao" style="--i:5">
-          <span class="guia-num">06</span>
-          <h3>A REDE E A MIRA</h3>
-          <p>De pe' a rede trava a batida em 16 m/s; <b>pulando</b>, 20. A mira
-            alcanca alem das linhas: mirar na linha e' aposta, e toda batida
-            espalha um pouco. A roda (no toque, <b>CAMERA</b>) troca a camera de <b>ombro</b> pela
-            <b>tatica</b>, que mostra o campo de la'.</p>
-        </article>
+        <section class="guia-coluna" style="--i:0">
+          <h3>TOCAR</h3>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path class="fraco" d="M35 45V20"/><path d="M4 38Q10 10 16 36Q22 6 28 34Q37 2 45 39"/><g class="cheio"><circle cx="4" cy="38" r="3"/><circle cx="16" cy="36" r="3"/><circle class="ouro" cx="28" cy="34" r="3.4"/></g></svg>
+            <h4>OS TRES TOQUES</h4>
+            <p>Dois armam em casa, o terceiro cruza. Bola baixa sai de manchete, alta de
+              levantamento, e no ar vira cortada.</p>
+          </article>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="fraco" cx="24" cy="24" r="21.5"/><circle class="ouro grosso" cx="24" cy="24" r="14"/><circle class="cheio" cx="24" cy="24" r="8"/></svg>
+            <h4>O ANEL NA BOLA</h4>
+            <p>Fecha enquanto ela chega em voce. Fechado e <b class="ouro">dourado</b> e' a hora.
+              Antes disso a mira espalha, e a bola pode <b>queimar</b>.</p>
+          </article>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="cheio" cx="15" cy="13" r="4.4"/><path d="M15 21v11M15 32l-4 11M15 32l4 11M8 25h14"/><path class="fraco grosso" d="M29 44A25 25 0 0 0 29 6"/><path class="grosso" d="M29 44A25 25 0 0 0 29 6" pathLength="100" stroke-dasharray="54 200"/><path class="ouro grosso" d="M29 44A25 25 0 0 0 29 6" pathLength="100" stroke-dasharray="24 200" stroke-dashoffset="-56"/></svg>
+            <h4>O ARCO DA FORCA</h4>
+            <p>Segure o toque e ele enche. Solte no <b class="ouro">dourado</b> e a bola vai forte
+              onde voce mirou. Antes sai fraca, no vermelho sai torta.</p>
+          </article>
+        </section>
+        <section class="guia-coluna" style="--i:1">
+          <h3>ATACAR</h3>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path class="fraco" d="M24 45V19"/><path class="ciano" d="M9 27C12 9 30 3 33 35M28.5 31l4.6 4.6 4-5.2"/><circle class="cheio" cx="9" cy="29" r="4"/></svg>
+            <h4>LARGADA</h4>
+            <p>No ar e perto da rede, <span class="so-teclado"><kbd data-acao="levantar">R</kbd> ou o botao direito larga</span><span class="so-toque">o botao LEVANTAR vira <b>LARGAR</b> e solta</span>
+              a bola logo atras do bloqueio. Quem defende do fundo nao chega.</p>
+          </article>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path class="fraco" d="M31 45V25M3 45h42"/><path d="M8 39V22M4.4 25.6L8 22l3.6 3.6"/><path class="ciano" d="M15 11L43 38M43 31.4V38h-6.6"/><circle class="cheio" cx="11" cy="8" r="4"/></svg>
+            <h4>SAQUE VIAGEM</h4>
+            <p>No saque, pule e solte o toque no alto. Sai de cima pra baixo, quase uma cortada, e
+              erra mais que o saque do chao.</p>
+          </article>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="rosa grosso" cx="24" cy="24" r="19.5"/><path class="cheio" d="M24 11.5l3.7 7.9 8.6 1.2-6.3 6 1.6 8.6-7.6-4.2-7.6 4.2 1.6-8.6-6.3-6 8.6-1.2z"/></svg>
+            <h4>SUPER</h4>
+            <p>Passe limpo, golpe no ponto e defesa enchem o <b>aro do seu retrato</b>. Cheio,
+              corte pulando e solte na zona <b class="rosa">rosa</b>.</p>
+          </article>
+        </section>
+        <section class="guia-coluna" style="--i:2">
+          <h3>DEFENDER</h3>
+          <article class="jogada">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path class="fraco" d="M3 28h42M3 34h42M3 40h42M9 28v15M39 28v15"/><path class="grosso" d="M17 45V17M31 45V17"/><path class="ciano" d="M24 3v7M15 5l2.6 6M33 5l-2.6 6"/><path d="M14 17l1-5M17 17v-6M20 17l-1-5M28 17l1-5M31 17v-6M34 17l-1-5"/></svg>
+            <h4>BLOQUEIO</h4>
+            <p>Pule colado na rede quando o outro cortar: as maos param a bola sozinhas. No meio
+              delas ela volta pro chao dele, nas pontas espirra.</p>
+          </article>
+          <article class="jogada">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mergulho"/></svg>
+            <h4>MERGULHO</h4>
+            <p><kbd class="so-teclado" data-acao="mergulho">C</kbd><b class="so-toque">MERGULHO</b> joga o corpo pra onde voce corre e alcanca um metro a mais.
+              O toque sai sozinho. Depois voce fica quase um segundo no chao: e' o preco.</p>
+          </article>
+          <article class="jogada">
+            <svg class="ciano" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-relogio"/></svg>
+            <h4>CAMERA LENTA</h4>
+            <p>Segure <kbd class="larga so-teclado" data-acao="lento">SHIFT</kbd><b class="so-toque">LENTO</b> e o mundo anda a um terco. Dura 2,5 s e demora 9 pra voltar:
+              guarde pra <b>um</b> lance. No online ela nao existe.</p>
+          </article>
+        </section>
       </div>
       <div class="controles" id="controles"></div>
       <footer class="rodape">

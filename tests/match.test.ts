@@ -232,3 +232,10 @@ test('ponto de jogo: so quem fecha o set com o proximo ponto', () => {
   // Partida ja' acabada nao tem ponto de jogo.
   assert.equal(pontoDeJogo(15, 10, 15), null);
 });
+
+test('a faixa do ponto cabe inteira na pausa, e ainda sobra quadra pra ver', () => {
+  const faixa = MATCH.esperaDoAviso + MATCH.announcement;
+  assert.ok(faixa <= MATCH.pointBreak - 0.2, `a faixa leva ${faixa} s e a pausa tem ${MATCH.pointBreak}`);
+  // Entrando junto com a queda, ela tampava justo onde a bola caiu.
+  assert.ok(MATCH.esperaDoAviso >= 0.3);
+});

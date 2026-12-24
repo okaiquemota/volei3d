@@ -14,6 +14,9 @@
  * so' ha' o que se consulta entre um ponto e outro.
  */
 
+/* Registrada pra poder deslizar: sem tipo, variavel de CSS so' salta. */
+@property --energia { syntax: '<number>'; inherits: true; initial-value: 0; }
+
 #hud {
   --papel: #ffffff;
   --papel-2: #e8eaf2;
@@ -58,7 +61,8 @@ body.tela-aberta #hud { opacity: 0; }
   top: var(--borda-y);
   left: var(--borda-x);
   display: grid;
-  gap: 0.42em;
+  /* Cabem os dois retratos sem um tampar o aro do outro. */
+  gap: 0.8em;
   justify-items: start;
 }
 
@@ -71,24 +75,38 @@ body.tela-aberta #hud { opacity: 0; }
      nao estica quando a etiqueta de baixo vira PONTO DE JOGO. Cabe o maior nome
      do elenco. */
   width: 21em;
-  height: 3em;
+  height: 3.1em;
 }
 
 /* O retrato sai um pouco da linha, por cima da placa: e' uma pessoa, e nao mais
-   um campo. O fundo e' a cor do time, que e' tambem a dos aneis no chao. */
+   um campo. O fundo e' a cor do time, que e' tambem a dos aneis no chao. E o aro
+   em volta e' o medidor da SUPER, que enche em rosa a partir do alto. */
 .time-foto {
+  --energia: 0;
   position: relative;
   z-index: 1;
   flex: none;
-  width: 3.5em;
-  height: 3.5em;
-  margin: -0.25em -0.7em -0.25em 0;
+  width: 3.65em;
+  height: 3.65em;
+  margin: -0.275em -0.75em -0.275em -0.15em;
+  padding: 0.33em;
+  border-radius: 50%;
+  background: conic-gradient(var(--rosa) calc(var(--energia) * 1turn), var(--lapis) 0);
+  box-shadow: 0 0 0 0.13em var(--papel), 0 0.3em 0.5em 0.1em rgba(16, 19, 31, 0.45);
+  transition: --energia 0.45s ease-out;
+}
+.time-foto .retrato {
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   overflow: hidden;
   background: color-mix(in srgb, var(--cor) 72%, #fff);
-  box-shadow: 0 0 0 0.2em var(--papel), 0 0.3em 0.5em 0.1em rgba(16, 19, 31, 0.45);
 }
-.time-foto .retrato { width: 100%; height: 100%; }
+/* Pronta: o aro bate, e da' pra saber sem ler nada que a proxima e' a dele. */
+.time-foto.super { animation: super-pronta 0.7s ease-in-out infinite; }
+@keyframes super-pronta {
+  50% { background-color: #fff; box-shadow: 0 0 0 0.13em var(--papel), 0 0 0 0.38em rgba(255, 46, 136, 0.55), 0 0.3em 0.5em 0.1em rgba(16, 19, 31, 0.45); }
+}
 
 .time-placa {
   position: relative;
@@ -255,37 +273,50 @@ body.tela-aberta #hud { opacity: 0; }
 #medidor-forca.na-zona .med-fundo { stroke-width: 21; }
 #medidor-forca.na-zona .med-nivel { stroke: var(--ouro); stroke-width: 14; }
 #medidor-forca.passou .med-nivel { stroke: var(--away); }
+/* A SUPER pronta: a zona vira rosa e pisca. O excesso logo acima e' vermelho, e
+   e' o branco no meio da piscada que separa os dois. */
+#medidor-forca.super .med-zona { stroke: var(--rosa); stroke-width: 13; opacity: 1; animation: zona-super 0.34s linear infinite; }
+#medidor-forca.super.na-zona .med-nivel { stroke: var(--rosa); }
+@keyframes zona-super { 50% { stroke: #fff; } }
 #medidor-lento .med-nivel { stroke: var(--ciano); }
 
 /* ------- como saiu o toque ------- */
 
-#golpes { position: absolute; inset: 0; overflow: hidden; }
-/* O JS poe no lugar (na cabeca de quem tocou); quem anima e' o de dentro. */
-.golpe { position: absolute; left: 0; top: 0; }
-.golpe span {
+/*
+ * O JS poe no lugar: ao lado do corpo, do lado pra onde a bola nao vai. Quem
+ * anima e' o de dentro, e ele sai DO corpo pra fora (`--vai` e' o sentido).
+ */
+#golpe { position: absolute; left: 0; top: 0; --vai: 1; }
+#golpe.esq { --vai: -1; }
+#golpe span {
   position: absolute;
+  left: 0;
   display: grid;
-  justify-items: center;
-  gap: 0.15em;
+  justify-items: start;
+  gap: 0.1em;
   opacity: 0;
-  transform: translate(-50%, -100%);
+  transform: translateY(-50%);
+  transform-origin: 0 50%;
   color: #fff;
   white-space: nowrap;
 }
-.golpe b { font: 900 italic 2.3em/1 var(--titulo); letter-spacing: 0.02em; text-shadow: var(--contorno); }
-.golpe small { font: 900 1.35em/1 var(--titulo); text-shadow: var(--contorno); }
-.golpe small:empty { display: none; }
-.golpe.vivo span { animation: golpe 0.95s ease-out; }
-.golpe.ouro b { color: var(--ouro); font-size: 2.8em; }
-.golpe.fraco b { color: #ffb27a; }
-.golpe.ruim b { color: #ff7d70; }
-.golpe.especial b { color: var(--ciano); font-size: 3em; }
+#golpe.esq span { left: auto; right: 0; justify-items: end; transform-origin: 100% 50%; }
+#golpe b { font: 900 italic 2.3em/1 var(--titulo); letter-spacing: 0.02em; text-shadow: var(--contorno); }
+#golpe small { font: 900 1.35em/1 var(--titulo); text-shadow: var(--contorno); }
+#golpe small:empty { display: none; }
+#golpe.vivo span { animation: golpe 0.95s ease-out; }
+#golpe.ouro b { color: var(--ouro); font-size: 2.8em; }
+#golpe.fraco b { color: #ffb27a; }
+#golpe.ruim b { color: #ff7d70; }
+#golpe.especial b { color: var(--ciano); font-size: 2.9em; }
+#golpe.super b { color: #ff5ba4; font-size: 3.5em; }
+#golpe.super.vivo span { animation-duration: 1.25s; }
 @keyframes golpe {
-  0% { opacity: 0; transform: translate(-50%, -70%) scale(0.55); }
-  13% { opacity: 1; transform: translate(-50%, -108%) scale(1.16); }
-  24% { opacity: 1; transform: translate(-50%, -102%) scale(1); }
-  72% { opacity: 1; transform: translate(-50%, -118%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -150%) scale(0.96); }
+  0% { opacity: 0; transform: translate(calc(var(--vai) * -1.6em), -50%) scale(0.5); }
+  12% { opacity: 1; transform: translate(0, -50%) scale(1.16); }
+  22% { opacity: 1; transform: translate(0, -50%) scale(1); }
+  74% { opacity: 1; transform: translate(calc(var(--vai) * 0.25em), -58%) scale(1); }
+  100% { opacity: 0; transform: translate(calc(var(--vai) * 0.5em), -95%) scale(0.97); }
 }
 
 /* ------- a bola acima da tela ------- */
@@ -325,8 +356,8 @@ body.tela-aberta #hud { opacity: 0; }
   --lado-de-fora: inset(-1.2em 0 -1.2em 100%);
   --lado-de-la: inset(-1.2em 100% -1.2em 0);
 }
-/* Entra pelo lado de quem fez e sai pelo outro. A duracao vem do config. */
-#announcement.visivel { visibility: visible; animation: faixa-passa var(--dura, 1.45s) linear; }
+/* Entra pelo lado de quem fez e sai pelo outro. A espera e a duracao vem do config. */
+#announcement.visivel { visibility: visible; animation: faixa-passa var(--dura, 1.45s) linear var(--espera, 0s) backwards; }
 @keyframes faixa-passa {
   0% { clip-path: var(--lado-de-fora); animation-timing-function: cubic-bezier(0.15, 0.8, 0.3, 1); }
   24% { clip-path: inset(-1.2em 0 -1.2em 0); }
@@ -365,8 +396,20 @@ body.tela-aberta #hud { opacity: 0; }
 }
 .aviso-texto { font: 900 italic 4em/0.95 var(--titulo); letter-spacing: 0.01em; white-space: nowrap; }
 .aviso-motivo { font: 700 1.35em/1 var(--titulo); letter-spacing: 0.05em; }
-#announcement.visivel .aviso-texto { animation: aviso-bate 0.42s var(--entrada) 0.12s backwards; }
+#announcement.destaque .aviso-texto { font-size: 5em; }
+#announcement.visivel .aviso-texto { animation: aviso-bate 0.42s var(--entrada) calc(var(--espera, 0s) + 0.12s) backwards; }
 @keyframes aviso-bate { from { opacity: 0; transform: scale(1.5); } }
+
+/*
+ * Movimento reduzido: a regra geral (`style.css`) encurta toda animacao pra 1 ms,
+ * e estes dois avisos SAO uma animacao — sumiriam antes de aparecer. Ficam
+ * parados no lugar, o mesmo tempo.
+ */
+@media (prefers-reduced-motion: reduce) {
+  #golpe.vivo span { animation: so-aparece 0.95s linear !important; }
+  #announcement.visivel { animation: so-aparece var(--dura, 1.45s) linear var(--espera, 0s) backwards !important; }
+}
+@keyframes so-aparece { 0% { opacity: 0; } 1%, 99% { opacity: 1; } 100% { opacity: 0; } }
 
 /* ------- o que fazer agora ------- */
 
@@ -576,6 +619,9 @@ body.tela-aberta #toque-controles { display: none; }
 }
 .toque-btn svg { width: 25px; height: 25px; stroke-width: 2; }
 .toque-btn span { font: 700 9.5px/1 var(--titulo); letter-spacing: 0.02em; }
+/* No ar, na rede, LEVANTAR vira LARGAR: a troca tem que saltar aos olhos, que ela
+   dura o tempo do pulo. */
+.toque-btn.largar { color: var(--lapis); background: var(--ciano); border-color: #fff; }
 /* Apertado e' o "selecionado" da casa: branco cheio. */
 .toque-btn.apertado { color: #10131f; background: #fff; }
 

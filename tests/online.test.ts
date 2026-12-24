@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ATAQUE } from '../src/config';
+import { DESTAQUES } from '../src/match/jogadas';
 
 import {
   A, BufferDeFotos, TAMANHO_DO_ATLETA, comandoParado, gerarCodigo, interpolar, lerCodigo, lerMensagem,
@@ -46,6 +47,18 @@ test('mensagem estranha nao entra: JSON quebrado, tipo desconhecido, campo falta
   delete f.b;
   assert.equal(lerMensagem(JSON.stringify({ tipo: 'foto', foto: f })), null);
   assert.ok(lerMensagem(JSON.stringify({ tipo: 'foto', foto: foto(1, 0) })));
+});
+
+test('o nome do lance viaja com o ponto, e nome inventado nao entra', () => {
+  const ponto = (destaque: unknown) => lerMensagem(JSON.stringify({ tipo: 'ponto', lado: 'away', motivo: 'BOLA NO CHAO', destaque }));
+  for (const d of DESTAQUES) {
+    const m = ponto(d);
+    assert.ok(m && m.tipo === 'ponto' && m.destaque === d);
+  }
+  const semNome = ponto(null);
+  assert.ok(semNome && semNome.tipo === 'ponto' && semNome.destaque === null);
+  const inventado = ponto('<b>oi</b>');
+  assert.ok(inventado === null || (inventado.tipo === 'ponto' && inventado.destaque === null));
 });
 
 test('comando de fora nao corre mais rapido que o jogo deixa', () => {

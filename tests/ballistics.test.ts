@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { arcoPorApice, arcoPorTempo, corrigirArrasto, preverQueda, alturaAoCruzarRede } from '../src/core/ballistics';
+import { arcoPorApice, arcoPorTempo, corrigirArrasto, preverQueda, folgaSobreARede } from '../src/core/ballistics';
 import { PASSO, passoDaBola } from '../src/world/Physics';
 import { BALL, COURT } from '../src/config';
 
@@ -116,21 +116,42 @@ test('o arco por tempo chega no alvo no tempo pedido', () => {
   assert.ok(chegada.distanceTo(alvo) < 1e-6);
 });
 
-test('a altura na rede reconhece quem passa e quem nao passa', () => {
+test('a folga sobre a rede reconhece quem passa e quem nao passa', () => {
   // Saindo de z = -6 indo pro outro lado: cruza a rede em z = 0.
   const de = v(0, 1.5, -6);
 
   const porCima = new THREE.Vector3();
   arcoPorApice(de, v(0, 0, 6), 7, porCima);
-  const alta = alturaAoCruzarRede(de, porCima);
-  assert.ok(alta > COURT.netHeight, `devia passar por cima, cruzou a ${alta.toFixed(2)} m`);
+  const alta = folgaSobreARede(de, porCima, COURT.netHeight);
+  assert.ok(alta > 1, `devia passar por cima, com ${alta.toFixed(2)} m`);
 
   // Um lance raso e rapido bate na rede.
   const rasa = new THREE.Vector3();
   arcoPorTempo(de, v(0, 0, 6), 0.55, rasa);
-  const baixa = alturaAoCruzarRede(de, rasa);
-  assert.ok(baixa < COURT.netHeight, `devia bater na rede, cruzou a ${baixa.toFixed(2)} m`);
+  assert.ok(folgaSobreARede(de, rasa, COURT.netHeight) < 0, 'devia bater na rede');
+
+  // Um que cai antes de chegar nela tambem nao passa.
+  assert.ok(folgaSobreARede(de, v(0, 1, 3), COURT.netHeight) < 0, 'caiu no caminho');
 
   // Bola indo pro proprio lado nunca cruza o plano.
-  assert.ok(Number.isNaN(alturaAoCruzarRede(de, v(0, 5, -3))), 'nao devia cruzar');
+  assert.ok(Number.isNaN(folgaSobreARede(de, v(0, 5, -3), COURT.netHeight)), 'nao devia cruzar');
+});
+
+test('a folga prometida e a que a bola tem de verdade, com arrasto e na descida', () => {
+  // Rapida, rasa e de longe: e' onde a parabola sem arrasto mentia 10 cm.
+  for (const [de, vel] of [
+    [v(0.4, 2.5, -7), v(0.6, 3.5, 13.8)], [v(0, 3.1, -4), v(1, 0.6, 15)], [v(0, 4.5, -0.8), v(0, -2, 1.9)],
+  ] as const) {
+    const prometida = folgaSobreARede(de, vel, COURT.netHeight);
+    const pos = de.clone();
+    const veloc = vel.clone();
+    let real = Infinity;
+    for (let i = 0; i < 300 && pos.y > 0; i++) {
+      real = Math.min(real, Math.hypot(pos.z, pos.y - COURT.netHeight));
+      passoDaBola(pos, veloc, PASSO);
+    }
+    assert.ok(prometida > 0, `passa: ${prometida}`);
+    // O passo da bola e' de ate' 15 cm: entre dois deles ela passa um pouco mais perto.
+    assert.ok(Math.abs(real - prometida) < 0.03, `prometeu ${prometida.toFixed(3)}, passou a ${real.toFixed(3)}`);
+  }
 });

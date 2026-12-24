@@ -38,7 +38,7 @@ const nova = (): Particula => ({
 
 /** O que os pes de cada corpo faziam no quadro passado. */
 interface Pes {
-  x: number; z: number; andou: number; noChao: boolean; mergulhando: boolean; raspando: number;
+  x: number; z: number; andou: number; noChao: boolean; mergulhando: boolean; raspando: number; faisca: number;
 }
 
 const _areia = new THREE.Color(COLORS.areiaNoAr);
@@ -291,6 +291,32 @@ export class Particulas {
     }
   }
 
+  /**
+   * Quem esta' com a SUPER pronta solta faisca. E' pra ser visto do outro lado
+   * da rede: o medidor dele esta' num canto da tela, e quem defende olha pro corpo.
+   */
+  faiscas(quem: object, motor: Motor, dt: number): void {
+    const pes = this.pes.get(quem);
+    if (!pes) return;
+    pes.faisca += dt;
+    if (pes.faisca < PARTICULAS.faisca) return;
+    pes.faisca %= PARTICULAS.faisca;
+    const { x, y, z } = motor.posicao;
+    _cor.setHex(COLORS.super);
+    // Uma labareda larga e fraca, que e' o que se ve' de longe, e um grao vivo,
+    // que e' o que se ve' de perto. As duas mais cobrem que somam: rosa somado
+    // na areia clara vira branco.
+    for (const larga of [true, false]) {
+      const ang = Math.random() * Math.PI * 2;
+      const raio = larga ? sorte(0.05, 0.3) : sorte(0.28, 0.5);
+      const p = this.brilho(
+        GRAO, x + Math.cos(ang) * raio, y + sorte(0, larga ? 1.1 : 1.5), z + Math.sin(ang) * raio,
+        larga ? sorte(0.24, 0.36) : sorte(0.03, 0.055), larga ? 0.05 : 0.008, sorte(0.4, 0.8), larga ? 0.45 : 1, _cor, larga ? 1.4 : 1.15,
+      );
+      p.soma = larga ? 0.25 : 0; p.vy = sorte(0.9, 2); p.arrasto = 0.8; p.relogio = false;
+    }
+  }
+
   /** Papel picado caindo em volta de um ponto. */
   papel(x: number, z: number, meiaX: number, meiaZ: number, quantos: number, cores: readonly number[]): void {
     for (let i = 0; i < quantos; i++) {
@@ -317,7 +343,7 @@ export class Particulas {
     const { x, z } = motor.posicao;
     let p = this.pes.get(quem);
     if (!p) {
-      p = { x, z, andou: 0, noChao: motor.noChao, mergulhando: false, raspando: 0 };
+      p = { x, z, andou: 0, noChao: motor.noChao, mergulhando: false, raspando: 0, faisca: 0 };
       this.pes.set(quem, p);
     }
     const passo = Math.hypot(x - p.x, z - p.z);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI_SKILL, ATAQUE, ATHLETE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, ONLINE, PASSEIO, RASTRO, SURFACE, TOQUE, VIBRACAO, type AiSkill } from '../config';
+import { AI_SKILL, ATAQUE, ATHLETE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, IMPACTO, MATCH, ONLINE, PASSEIO, RASTRO, SURFACE, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
@@ -23,7 +23,7 @@ import { nomeDaTecla, teclaDa } from './teclas';
 import { Conexao, type Papel } from '../online/Conexao';
 import { EntradaRemota } from '../online/EntradaRemota';
 import {
-  A, BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
+  A, ACOES, BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
 } from '../online/protocolo';
 import { preverBola } from '../online/previsao';
 import { RelogioDoAnfitriao } from '../online/relogio';
@@ -34,6 +34,8 @@ import { lerCarga } from '../players/carga';
 import { Fantoche } from '../players/Fantoche';
 import { direcaoDoTeclado, miraDoPonteiro } from '../players/controle';
 import { pontoDeJogo, type MotivoDoPonto } from '../match/Match';
+import type { Destaque } from '../match/jogadas';
+import type { Acao } from '../players/Hitter';
 import { DURACAO, escolherDica, textoDaDica, type Dispositivo, type IdDaDica } from './dicas';
 
 /** Onde ficam as dicas ja' vistas. Separado do save do jogo: e' do jogador, nao da partida. */
@@ -155,6 +157,8 @@ interface EstadoOnline {
   desdeOComando: number;
   comandoMudou: boolean;
   sonsVistos: [number, number, number] | null;
+  /** Quantos toques o MEU atleta tinha na ultima foto desenhada: e' o que diz quem bateu. */
+  toquesVistos: number;
   placarVisto: string;
   saqueVisto: string;
   /** A mira do visitante, em mundo, pro anel dele. Null = sem mira. */
@@ -414,6 +418,11 @@ export class Game {
   private queimouHa = 0;
   /** Pontos perdidos na partida atual: os poderes so' sao ensinados depois de fazer falta. */
   private pontosPerdidos = 0;
+  /** O resto do que as dicas precisam lembrar: quantos saques eu dei, e se ja' me bloquearam. */
+  private meusSaques = 0;
+  private fuiBloqueado = false;
+  /** O meu medidor da SUPER ja' estava cheio no quadro passado? O aviso e' na virada. */
+  private superEstavaPronta = false;
   private dicasLigadas = true;
   /** O `body.controle` esta' posto? Guardado pra nao mexer em classe todo quadro. */
   private classeDeControle = false;
@@ -446,11 +455,13 @@ export class Game {
    */
   private readonly ouvinteDaBola: OuvinteDaBola = {
     tocada: (velocidade: number, por: Tocador | null) => {
-      // A qualidade do toque ja' esta' no Hitter de quem bateu: ele mede antes
-      // de mandar a bola. Queimou, o som sai abafado.
-      const hitter = (por as { hitter?: { ultimaQualidade: number } } | null)?.hitter;
+      // O que o toque foi ja' esta' no Hitter de quem bateu: ele anota antes de
+      // mandar a bola. Queimou, o som sai abafado.
+      const hitter = (por as { hitter?: { ultimaQualidade: number; ultimaAcao: Acao | null } } | null)?.hitter;
       const limpo = !hitter || hitter.ultimaQualidade >= TOQUE.qualidadeMinima;
-      this.sentirOGolpe(velocidade, por?.side ?? null, por !== null && por === this.player, limpo);
+      const acao = hitter?.ultimaAcao ?? null;
+      this.sentirOGolpe(velocidade, por?.side ?? null, por !== null && por === this.player, limpo, acao);
+      if (acao === 'bloqueio' && this.player && por !== this.player) this.fuiBloqueado = true;
       if (this.online) this.online.sons[0]++;
       // Toque novo, lance novo: o rastro mostra so' o que veio depois dele.
       this.gravadorDoLance.zerar();
@@ -1146,7 +1157,7 @@ export class Game {
       papel, conexao, codigo, jogando: false, visualDoOutro: null,
       entrada: null, remoto: null, desdeAFoto: 0, sons: [0, 0, 0], eco: -1,
       fotos: new BufferDeFotos(), relogio: new RelogioDoAnfitriao(), colocacaoVista: -1,
-      carga: 0, carregando: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
+      toquesVistos: 0, carga: 0, carregando: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
       comando: comandoParado(), desdeOComando: 0,
       comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', mira: null,
     };
@@ -1206,9 +1217,9 @@ export class Game {
       }
       case 'ponto':
         if (o.papel !== 'visitante') break;
-        this.hud.ponto(m.lado, m.motivo as MotivoDoPonto, chamadaDoPonto(m.lado === 'home' ? NOME_DO_AMIGO : MEU_NOME));
-        this.som.apito();
-        if (m.lado === 'home') this.vibrar(VIBRACAO.pontoContra);
+        // O protocolo ja' conferiu os dois textos (`lerMensagem`).
+        this.anunciarOPonto(m.lado, m.motivo as MotivoDoPonto, m.destaque as Destaque | null,
+          m.lado === 'home' ? NOME_DO_AMIGO : MEU_NOME, m.lado === 'away');
         break;
       case 'fim': {
         if (o.papel !== 'visitante') break;
@@ -1428,16 +1439,19 @@ export class Game {
     // O som segue os contadores do anfitriao: subiu, aconteceu.
     if (o.sonsVistos) {
       if (f.sn[0] > o.sonsVistos[0]) {
-        // Quem bateu esta' do lado em que a bola esta'; e se foi eu, como saiu.
-        const meu = f.b[2] > 0;
-        const v = (meu ? f.away : f.home)[A.velocidade]!;
-        const q = (meu ? f.away : f.home)[A.qualidade]!;
-        this.sentirOGolpe(v, meu ? 'away' : 'home', meu, q >= TOQUE.qualidadeMinima);
+        // Quem bateu e' quem tem um toque a mais. Pelo lado da bola nao da': no
+        // bloqueio ela esta' em cima da rede.
+        const meu = f.away[A.toques]! > o.toquesVistos;
+        const v = meu ? f.away : f.home;
+        this.sentirOGolpe(
+          v[A.velocidade]!, meu ? 'away' : 'home', meu, v[A.qualidade]! >= TOQUE.qualidadeMinima, ACOES[v[A.acao]!] ?? null,
+        );
       }
       if (f.sn[1] > o.sonsVistos[1]) this.sentirOQuique(Math.abs(f.bv[1]) / SURFACE.sand.restitution);
       if (f.sn[2] > o.sonsVistos[2]) this.som.rede();
     }
     o.sonsVistos = [f.sn[0], f.sn[1], f.sn[2]];
+    o.toquesVistos = f.away[A.toques]!;
   }
 
   /**
@@ -1449,7 +1463,7 @@ export class Game {
     const o = this.online!;
     const meu = arena.away;
     const v = ultima.away;
-    const toquesAntes = meu.hitter.toques;
+    const primeira = o.colocacaoVista < 0;
     if (v[A.colocado] !== o.colocacaoVista) {
       aplicarAtleta(v, meu, arena.court);
       o.colocacaoVista = v[A.colocado]!;
@@ -1457,8 +1471,9 @@ export class Game {
       aplicarDiscreto(v, meu);
     }
     // A primeira foto traz os toques que ja' foram: nao sao novidade.
-    if (toquesAntes === 0) this.ultimoToqueVisto = meu.hitter.toques;
+    if (primeira) this.ultimoToqueVisto = meu.hitter.toques;
     this.avisarQualidadeDoToque(meu);
+    this.mostrarEnergia(arena, meu);
   }
 
   /**
@@ -1545,7 +1560,9 @@ export class Game {
   private barraDoVisitante(): void {
     const o = this.online!;
     const leitura = lerCarga(o.carga);
-    this.hud.carga(o.carregando ? o.carga / ATAQUE.cargaMaxima : -1, leitura.naZona, leitura.passou);
+    this.hud.carga(
+      o.carregando ? o.carga / ATAQUE.cargaMaxima : -1, leitura.naZona, leitura.passou, this.arenaEmFoco.away.energia >= 1,
+    );
   }
 
   /**
@@ -1986,6 +2003,7 @@ export class Game {
       contexto: this.player || this.online?.jogando ? 'quadra' : 'areia',
       podeTrocarDeLugar: this.online?.jogando ? false : this.player ? this.modo === 'amistoso' : this.quadraAoAlcance,
       cameraLonge: this.rig.estaLonge,
+      largar: this.daPraLargar,
     });
 
     this.iluminacao.atualizar(dt);
@@ -2070,10 +2088,12 @@ export class Game {
       this.player?.carregandoAtaque ? this.player.forcaDoAtaque : -1,
       carga?.naZona ?? false,
       carga?.passou ?? false,
+      (this.player?.energia ?? 0) >= 1 && !this.player?.sacando,
     );
     const comABola = foco.match.rallyVivo ? foco.court.ladoDe(foco.ball.posicao) : null;
     this.hud.toques(comABola, comABola ? foco.match.toquesDoLado(comABola) : 0);
     if (this.player) this.avisarQualidadeDoToque(this.player);
+    this.mostrarEnergia(foco, this.minhaArena === foco ? this.player : null);
     this.atualizarDicas(dt);
     const relogio = this.minhaArena?.match.segundosParaSacar ?? null;
     this.hud.relogioDoSaque(relogio);
@@ -2094,13 +2114,18 @@ export class Game {
    * A pancada inteira, de quem quer que seja: som, congelada, tremor, clarao e a
    * cauda na cor de quem bateu. O visitante do online chama daqui tambem.
    */
-  private sentirOGolpe(velocidade: number, lado: Side | null, meu: boolean, limpo: boolean): void {
-    this.som.toque(intensidadeDoToque(velocidade), limpo);
+  private sentirOGolpe(velocidade: number, lado: Side | null, meu: boolean, limpo: boolean, acao: Acao | null): void {
+    const ehSuper = limpo && acao === 'super';
+    if (ehSuper) this.som.super();
+    else if (acao === 'bloqueio') this.som.bloqueio(intensidadeDoToque(velocidade));
+    else this.som.toque(intensidadeDoToque(velocidade), limpo);
+
     const { posicao, velocidade: rumo } = this.arenaEmFoco.ball;
-    const cor = lado === 'home' ? COLORS.home : lado === 'away' ? COLORS.away : 0xffffff;
-    this.cauda.bater(cor);
+    const cor = ehSuper ? COLORS.super : lado === 'home' ? COLORS.home : lado === 'away' ? COLORS.away : 0xffffff;
+    this.cauda.bater(cor, ehSuper);
     if (!limpo) return;
-    this.particulas.estalo(posicao, rumo, this.impacto.golpe(velocidade, meu), cor);
+    const f = ehSuper ? this.impacto.golpeSuper() * IMPACTO.daSuper.clarao : this.impacto.golpe(velocidade, meu);
+    this.particulas.estalo(posicao, rumo, f, cor);
     _noQuadro.copy(posicao).project(this.camera);
     this.imagem.foco.set((_noQuadro.x + 1) / 2, (_noQuadro.y + 1) / 2);
   }
@@ -2122,6 +2147,7 @@ export class Game {
     for (const quem of [arena.home, arena.away]) {
       const caiu = this.particulas.seguir(quem, quem.motor, dtJogo);
       if (caiu > 0 && this.particulas.fofo) this.som.areia(caiu);
+      if (quem.energia >= 1) this.particulas.faiscas(quem, quem.motor, dtJogo);
     }
     if (!this.player && !this.online) this.particulas.seguir(this.banhista, this.banhista.motor, dtJogo);
     this.particulas.update(dtJogo, dt);
@@ -2154,6 +2180,9 @@ export class Game {
       carregando: p.carregandoAtaque,
       acabouDeQueimar: this.queimouHa > 0,
       pontosPerdidos: this.pontosPerdidos,
+      meusSaques: this.meusSaques,
+      superPronta: p.energia >= 1,
+      fuiBloqueado: this.fuiBloqueado,
     }, this.dicasVistas, this.desdeAUltimaDica);
     if (!id) return;
 
@@ -2186,7 +2215,10 @@ export class Game {
   private nomeDaAcao(acao: string): string {
     if (this.dispositivo === 'controle') return NOME_NO_CONTROLE[acao] ?? acao.toUpperCase();
     if (this.dispositivo === 'toque') {
-      return ({ tocar: 'TOQUE', mergulho: 'MERGULHO', lento: 'LENTO', entrar: 'ENTRAR' } as Record<string, string>)[acao] ?? acao.toUpperCase();
+      const botoes: Record<string, string> = {
+        tocar: 'TOQUE', mergulho: 'MERGULHO', lento: 'LENTO', entrar: 'ENTRAR', pular: 'PULAR', levantar: 'LARGAR',
+      };
+      return botoes[acao] ?? acao.toUpperCase();
     }
     const id = acao === 'entrar' ? 'tocar' : acao;
     return nomeDaTecla(teclaDa(this.screens.teclas, id)) || acao.toUpperCase();
@@ -2206,12 +2238,8 @@ export class Game {
    * Conta pro jogador como saiu o toque que ele acabou de dar.
    *
    * O gatilho e' o CONTADOR do Hitter, e nao a qualidade: dois toques seguidos
-   * podem sair identicos, e comparar qualidade perderia o segundo.
-   *
-   * Num ataque ou num saque, quem manda no aviso e' a BARRA: o tempo do dedo e'
-   * o que o jogador acabou de decidir, e dizer "NA PONTA" pra quem passou da
-   * zona mandaria consertar a coisa errada. Nos outros, o contato. E queimar
-   * vence os dois: a bola nem saiu como golpe.
+   * podem sair identicos, e comparar qualidade perderia o segundo. O que se
+   * escreve e' decidido em `ui/avisoDoToque.ts`.
    */
   private avisarQualidadeDoToque(eu: Athlete): void {
     const h = eu.hitter;
@@ -2219,11 +2247,28 @@ export class Game {
     this.ultimoToqueVisto = h.toques;
 
     this.vibrar(vibracaoDoToque(h.ultimaAcao ?? ''));
-    const queimou = h.ultimaQualidade < TOQUE.qualidadeMinima;
-    if (queimou) this.queimouHa = 1.5;
+    if (h.ultimaQualidade < TOQUE.qualidadeMinima) this.queimouHa = 1.5;
+    if (h.ultimaAcao === 'saque' || h.ultimaAcao === 'viagem') this.meusSaques++;
+    this.hud.toqueDado({
+      acao: h.ultimaAcao, qualidade: h.ultimaQualidade, leitura: h.ultimaLeitura, velocidade: h.ultimaVelocidade,
+    });
+  }
 
-    if (h.ultimaLeitura && !queimou) this.hud.avisoDaCarga(h.ultimaLeitura, h.ultimaVelocidade);
-    else this.hud.qualidadeDoToque(h.ultimaQualidade);
+  /** O medidor da SUPER dos dois, e o aviso no quadro em que o meu enche. */
+  private mostrarEnergia(arena: Arena, eu: Athlete | null): void {
+    this.hud.energia(arena.home.energia, arena.away.energia);
+    const pronta = eu !== null && eu.energia >= 1;
+    if (pronta && !this.superEstavaPronta) {
+      this.som.energiaCheia();
+      this.hud.golpe('SUPER PRONTA', 'super');
+    }
+    this.superEstavaPronta = pronta;
+  }
+
+  /** No ar e perto da rede, o botao de levantar LARGA. O do toque muda de nome na hora. */
+  private get daPraLargar(): boolean {
+    const eu = this.online?.papel === 'visitante' ? this.arenaEmFoco.away : this.player;
+    return eu !== null && !eu.motor.noChao && !eu.motor.mergulhando && eu.daPraLargar();
   }
 
   /**
@@ -2254,15 +2299,20 @@ export class Game {
     _noQuadro.set(pes.x, pes.y, pes.z).project(this.camera);
     const yDosPes = _noQuadro.y;
     _noQuadro.set(pes.x, pes.y + ATHLETE.height, pes.z).project(this.camera);
-    const corpo = ((_noQuadro.y - yDosPes) / 2) * altura;
-    this.hud.ancorar(
-      ((_noQuadro.x + 1) / 2) * largura,
-      ((1 - (_noQuadro.y + yDosPes) / 2) / 2) * altura,
-      Math.abs(corpo),
-    );
+    const corpo = Math.abs(((_noQuadro.y - yDosPes) / 2) * altura);
+    const xDoCorpo = ((_noQuadro.x + 1) / 2) * largura;
+    const yDoCorpo = ((1 - (_noQuadro.y + yDosPes) / 2) / 2) * altura;
+
+    // O aviso do toque sai do lado pra onde a bola NAO vai: em cima dela, ele
+    // tampava justo o que se precisa ver em seguida. Subindo reto, vai pro lado
+    // da tela em que sobra espaco.
+    const bola = foco.ball.mesh.position;
+    _noQuadro.copy(bola).addScaledVector(foco.ball.velocidade, 0.35).project(this.camera);
+    const desvio = _noQuadro.z > 1 ? 0 : ((_noQuadro.x + 1) / 2) * largura - xDoCorpo;
+    const livre = Math.abs(desvio) < corpo * 0.2 ? (xDoCorpo < largura / 2 ? 1 : -1) : desvio > 0 ? -1 : 1;
+    this.hud.ancorar(xDoCorpo, yDoCorpo, corpo, livre);
 
     const vivo = visitante ? this.online!.fotos.ultima?.e === 'rally' : foco.match.rallyVivo;
-    const bola = foco.ball.mesh.position;
     const abertura = vivo ? eu.aberturaDoToque : null;
     if (abertura === null) foco.markers.esconderAnel();
     else foco.markers.mostrarAnel(bola, abertura, this.meusToquesNaJogada(eu, visitante) >= foco.match.maxToques - 1);
@@ -2566,19 +2616,13 @@ export class Game {
     arena.match.eventos.saqueMudou = (lado) => {
       this.hud.saque(lado, arena.humano !== null && arena.humano.side === lado);
     };
-    arena.match.eventos.pontoFeito = (lado, motivo) => {
-      this.hud.ponto(lado, motivo, chamadaDoPonto(nomeDe(lado)));
-      this.som.apito();
-      if (this.online?.jogando) this.online.conexao.enviar({ tipo: 'ponto', lado, motivo });
+    arena.match.eventos.pontoFeito = (lado, motivo, destaque) => {
+      const meu = arena.humano ? arena.humano.side === lado : null;
+      this.anunciarOPonto(lado, motivo, destaque, nomeDe(lado), meu);
+      if (this.online?.jogando) this.online.conexao.enviar({ tipo: 'ponto', lado, motivo, destaque });
       const quem = arena.ball.ultimoTocador?.side;
       this.rastro.mostrar(this.gravadorDoLance, quem === 'home' ? COLORS.home : quem === 'away' ? COLORS.away : 0xffffff);
-      // Ponto seu anima mais o publico, e rally comprido tambem. Na praia ele e' menor.
-      const meu = arena.humano?.side === lado;
-      this.som.torcida((meu ? 0.75 : 0.35) * (this.quadraUnica ? 1 : 0.7) + this.animo * 0.25);
-      if (arena.humano && arena.humano.side !== lado) {
-        this.vibrar(VIBRACAO.pontoContra);
-        this.pontosPerdidos++;
-      }
+      if (meu === false) this.pontosPerdidos++;
     };
     arena.ball.ouvinte = this.ouvinteDaBola;
     arena.match.eventos.partidaAcabou = (vencedor) => {
@@ -2592,6 +2636,20 @@ export class Game {
         this.gravadorDoLance.zerar();
       }
     };
+  }
+
+  /**
+   * O ponto, na tela e no ouvido. O visitante do online chama daqui tambem,
+   * quando a noticia chega. `meu` e' null pra quem so' assiste.
+   */
+  private anunciarOPonto(lado: Side, motivo: MotivoDoPonto, destaque: Destaque | null, nome: string, meu: boolean | null): void {
+    this.hud.ponto(lado, motivo, chamadaDoPonto(nome), destaque);
+    this.som.apito();
+    // Ponto seu anima mais o publico; jogada com nome e rally comprido, tambem.
+    // Na praia ele e' menor.
+    const grito = (meu ? 0.75 : 0.35) + (destaque ? 0.2 : 0);
+    this.som.torcida(grito * (this.quadraUnica ? 1 : 0.7) + this.animo * 0.25);
+    if (meu === false) this.vibrar(VIBRACAO.pontoContra);
   }
 
   /** Desliga o HUD de uma arena, pra ela jogar em silencio. */

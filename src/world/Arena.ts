@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { ESTADIO, COLORS, COURT, MATCH, REDE } from '../config';
+import { ESTADIO, COLORS, COURT, MATCH, REDE, SUPER } from '../config';
 import { Ball } from '../ball/Ball';
+import { lerBloqueio } from '../match/jogadas';
 import { LigacaoDoRally, Match, type EventosDaPartida } from '../match/Match';
 import { AIPlayer } from '../players/AI';
 import type { Corpos } from '../players/montarCorpo';
 import type { Athlete } from '../players/Athlete';
 import { Human } from '../players/Human';
 import { Court, sinalDe, type Side } from './Court';
+import { PASSO } from './Physics';
 import type { Motor } from '../players/Motor';
 import { construirQuadra, type Colisores } from './buildCourt';
 import { construirRede, type RedeConstruida } from './buildRede';
@@ -74,8 +76,8 @@ export class Arena {
   private placas: PaineisConstruidos | null = null;
   /** A torcida, sentada na arquibancada. Nasce e morre com o estadio. */
   private torcida: TorcidaConstruida | null = null;
-  /** O placar do quadro passado, so' pra saber que ele andou. Ver `animarTorcida`. */
-  private pontosVistos = 0;
+  /** O placar do quadro passado, so' pra saber que ele andou. Ver `contarOsPontos`. */
+  private readonly pontosVistos = { home: 0, away: 0 };
   /**
    * Quem mais comemora um ponto desta quadra: o publico da praia, que e' do
    * mundo e nao dela. O `Game` liga uma vez e ninguem mais escreve aqui.
@@ -132,7 +134,18 @@ export class Arena {
     this.match = new Match(this.court, this.ball, this.home, this.away, eventos);
     this.rally.match = this.match;
 
-    this.ball.aoTocar = (por) => this.match.registrarToque(por.side);
+    this.ball.aoTocar = (por) => {
+      const quem = por.side === 'home' ? this.home : this.away;
+      quem.contarOToque();
+      this.match.registrarToque(por.side, quem.hitter.ultimaAcao);
+    };
+    this.apresentar();
+  }
+
+  /** Cada um sabe quem esta' do outro lado: a CPU le' o pulo e o lugar dele. */
+  private apresentar(): void {
+    this.home.adversario = this.away;
+    this.away.adversario = this.home;
   }
 
   /**
@@ -290,6 +303,7 @@ export class Arena {
 
     if (quem.objeto.parent !== this.raiz) this.raiz.add(quem.objeto);
     this.match.trocarAtleta(lado, quem);
+    this.apresentar();
 
     /**
      * Se a bola estava na mao de quem saiu, ela vai pra mao de quem entrou.
@@ -344,10 +358,38 @@ export class Arena {
     this.match.update(dt);
     this.home.update(dt);
     this.away.update(dt);
+    this.tentarBloqueio(dt);
     this.ball.update(dt);
     this.sentirARede(dt);
     this.atualizarMarcadores();
-    this.animarTorcida(dt);
+    this.contarOsPontos(dt);
+  }
+
+  /**
+   * A bola vai encontrar as maos de alguem na rede neste quadro?
+   *
+   * Pergunta ANTES da bola andar, olhando o caminho dela ate' o quadro que vem
+   * (mais um passo, que e' o que o acumulador pode guardar): depois, a 24 m/s,
+   * ela ja' estaria do outro lado.
+   *
+   * Saque nao se bloqueia, e bloqueio nao se bloqueia de volta.
+   */
+  private tentarBloqueio(dt: number): void {
+    if (!this.match.rallyVivo || this.ball.presa || !this.ball.ultimoTocador) return;
+    const deQuem = this.ball.ultimoTocador.side;
+    const [ataca, defende] = deQuem === 'home' ? [this.home, this.away] : [this.away, this.home];
+    if (!defende.podeBloquear) return;
+    const acao = ataca.hitter.ultimaAcao;
+    if (acao === 'saque' || acao === 'viagem' || acao === 'bloqueio') return;
+
+    const b = lerBloqueio(
+      this.court.paraLocal(this.ball.posicao, _bola),
+      _vel.copy(this.ball.velocidade).applyQuaternion(this.court.quaternionInv),
+      this.court.paraLocal(defende.posicao, _local),
+      sinalDe(defende.side),
+      dt + PASSO,
+    );
+    if (b) defende.bloquear(b);
   }
 
   /** O mundo congelou num golpe: so' o gesto de quem bateu continua. Ver `Athlete.terminarGesto`. */
@@ -428,7 +470,8 @@ export class Arena {
   }
 
   /**
-   * A torcida comemora quando o PLACAR MUDA — lido aqui, e nao por evento.
+   * A torcida comemora (e o medidor da SUPER anda) quando o PLACAR MUDA — lido
+   * aqui, e nao por evento.
    *
    * Pendurar num `pontoFeito` foi a primeira tentativa e nao para de pe': os
    * campos de `match.eventos` sao do `Game`, que os SOBRESCREVE ao focar uma
@@ -439,15 +482,19 @@ export class Arena {
    * Comparar dois inteiros por quadro custa nada e nao tem dono. E a regra fica
    * dita do jeito que ela e': quem comemora, comemora porque o placar andou.
    */
-  private animarTorcida(dt: number): void {
+  private contarOsPontos(dt: number): void {
     const { home, away } = this.match.placar;
-    const total = home + away;
+    const vistos = this.pontosVistos;
     // So' pra CIMA: fim de partida zera o placar, e ninguem comemora isso.
-    if (total > this.pontosVistos) {
+    if (home + away > vistos.home + vistos.away) {
+      const g = SUPER.ganho;
+      this.home.ganharEnergia(home > vistos.home ? g.ponto : g.pontoPerdido);
+      this.away.ganharEnergia(away > vistos.away ? g.ponto : g.pontoPerdido);
       this.torcida?.comemorar();
       this.aoPontuar?.();
     }
-    this.pontosVistos = total;
+    vistos.home = home;
+    vistos.away = away;
     if (!this.torcida) return;
 
     // O `dt` e' o do JOGO: em camera lenta a arquibancada arrasta junto com o
@@ -538,6 +585,8 @@ export class Arena {
 }
 
 const _queda = new THREE.Vector3();
+const _bola = new THREE.Vector3();
+const _vel = new THREE.Vector3();
 const _local = new THREE.Vector3();
 const _empurrao = new THREE.Vector3();
 

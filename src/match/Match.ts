@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { MATCH } from '../config';
 import type { Ball } from '../ball/Ball';
 import type { EstadoDoRally } from '../players/Athlete';
+import type { Acao } from '../players/Hitter';
 import { oposto, type Court, type Side } from '../world/Court';
+import { destaqueDoPonto, type Destaque } from './jogadas';
 
 export type EstadoDaPartida = 'parada' | 'esperandoSaque' | 'rally' | 'intervalo' | 'acabou';
 
@@ -47,12 +49,15 @@ export interface AtletaDaPartida {
   prepararSaque(): void;
   aoComecarORally(): void;
   aoTerminarOPonto(): void;
+  /** Placar zerado: o que o atleta guardou da partida anterior nao vale mais. */
+  aoComecarAPartida?(): void;
 }
 
 export interface EventosDaPartida {
   placarMudou?(home: number, away: number): void;
   saqueMudou?(lado: Side): void;
-  pontoFeito?(lado: Side, motivo: MotivoDoPonto): void;
+  /** `destaque` e' o nome do ponto quando o golpe foi que matou a bola, ou null. */
+  pontoFeito?(lado: Side, motivo: MotivoDoPonto, destaque: Destaque | null): void;
   partidaAcabou?(vencedor: Side): void;
   estadoMudou?(estado: EstadoDaPartida): void;
 }
@@ -84,6 +89,15 @@ export class Match implements EstadoDoRally {
    * chao dentro da quadra marcaria dois — e o placar andaria sozinho.
    */
   private pontoResolvido = false;
+
+  /**
+   * O rally contado pro NOME do ponto (`destaqueDoPonto`): a ultima acao de cada
+   * lado, quantos toques o outro deu depois dela, e quantas vezes a bola cruzou
+   * a rede. Nao entra em regra nenhuma.
+   */
+  private readonly ultimaAcao: Record<Side, Acao | null> = { home: null, away: null };
+  private readonly respostas: Record<Side, number> = { home: 0, away: 0 };
+  private travessias = 0;
 
   vencedor: Side | null = null;
 
@@ -145,6 +159,8 @@ export class Match implements EstadoDoRally {
     this.awayScore = 0;
     this.vencedor = null;
     this.sacador = 'home';
+    this.home.aoComecarAPartida?.();
+    this.away.aoComecarAPartida?.();
 
     // Sair de "acabou" ANTES de sacar: iniciarSaque recusa nesse estado, e o
     // botao de jogar novamente ficaria sem efeito.
@@ -192,6 +208,7 @@ export class Match implements EstadoDoRally {
     this.ladoDaBola = atual;
     this.toquesHome = 0;
     this.toquesAway = 0;
+    this.travessias++;
   }
 
   private iniciarSaque(): void {
@@ -202,6 +219,11 @@ export class Match implements EstadoDoRally {
     this.pontoResolvido = false;
     this.ladoDaBola = this.sacador;
     this.tempoDeSaque = MATCH.tempoLimiteDeSaque;
+    this.ultimaAcao.home = null;
+    this.ultimaAcao.away = null;
+    this.respostas.home = 0;
+    this.respostas.away = 0;
+    this.travessias = 0;
 
     const sacador = this.sacador === 'home' ? this.home : this.away;
     const recebedor = this.sacador === 'home' ? this.away : this.home;
@@ -221,13 +243,17 @@ export class Match implements EstadoDoRally {
    *
    * Fica aqui, e nao num callback da bola, porque a bola nao deve saber o que
    * e' um saque nem o que e' o quarto toque.
+   *
+   * O BLOQUEIO nao conta toque, e zera a contagem dos dois: quem atacou e levou
+   * a bola de volta tem tres toques de novo, e quem bloqueou tambem.
    */
-  registrarToque(lado: Side): void {
+  registrarToque(lado: Side, acao: Acao | null = null): void {
     if (this.estado === 'esperandoSaque') {
       // So' o lado que saca inicia o rally. Um toque do outro lado antes disso
       // e' ruido, nao jogada.
       if (lado !== this.sacador) return;
 
+      this.anotar(lado, acao);
       this.ladoDaBola = this.sacador;
       this.toquesHome = 0;
       this.toquesAway = 0;
@@ -240,8 +266,21 @@ export class Match implements EstadoDoRally {
 
     if (this.estado !== 'rally') return;
 
+    this.anotar(lado, acao);
+    if (acao === 'bloqueio') {
+      this.toquesHome = 0;
+      this.toquesAway = 0;
+      return;
+    }
+
     const toques = lado === 'home' ? ++this.toquesHome : ++this.toquesAway;
     if (toques > MATCH.maxTouches) this.darPonto(oposto(lado), 'QUATRO TOQUES');
+  }
+
+  private anotar(lado: Side, acao: Acao | null): void {
+    this.ultimaAcao[lado] = acao;
+    this.respostas[lado] = 0;
+    this.respostas[oposto(lado)]++;
   }
 
   private aoTocarOChao(tipo: 'chao' | 'fora', ponto: THREE.Vector3): void {
@@ -267,7 +306,9 @@ export class Match implements EstadoDoRally {
     else this.awayScore++;
 
     this.avisarPlacar();
-    this.eventos.pontoFeito?.(lado, motivo);
+    this.eventos.pontoFeito?.(lado, motivo, destaqueDoPonto({
+      acao: this.ultimaAcao[lado], respostas: this.respostas[lado], travessias: this.travessias,
+    }));
 
     // Rally point: quem faz o ponto passa a sacar.
     this.sacador = lado;

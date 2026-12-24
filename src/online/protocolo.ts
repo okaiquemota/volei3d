@@ -1,4 +1,5 @@
 import { ATAQUE } from '../config';
+import { DESTAQUES } from '../match/jogadas';
 
 /**
  * O protocolo do jogo online. Logica pura, com teste.
@@ -50,7 +51,10 @@ export function lerCodigo(texto: string): string | null {
 
 // --------------------------------------------------------------- atletas
 
-export const ACOES = ['manchete', 'levantamento', 'cortada', 'ataque', 'saque'] as const;
+/** No fio vai o indice: acao nova entra no FIM. */
+export const ACOES = [
+  'manchete', 'levantamento', 'cortada', 'ataque', 'saque', 'largada', 'bloqueio', 'viagem', 'super',
+] as const;
 export type AcaoNoFio = typeof ACOES[number];
 /** Como a barra foi lida no golpe. No fio vai o indice; -1 e' "nao valeu". */
 export const LEITURAS = ['cedo', 'zona', 'passou'] as const;
@@ -75,8 +79,10 @@ export const A = {
   colocado: 17,
   /** Como saiu o ultimo toque: e' o que o visitante escreve em cima do proprio atleta. */
   qualidade: 18, leitura: 19, velocidade: 20,
+  /** O medidor da SUPER, de 0 a 1. */
+  energia: 21,
 } as const;
-export const TAMANHO_DO_ATLETA = 21;
+export const TAMANHO_DO_ATLETA = 22;
 
 /** Os campos que andam continuamente (interpolam). O resto e' discreto. */
 const CONTINUOS: readonly number[] = [A.px, A.py, A.pz, A.vhx, A.vhz, A.vv, A.fx, A.fz, A.levantar, A.pouso, A.deitado];
@@ -159,7 +165,7 @@ export type Mensagem =
   | { tipo: 'ola'; versao: number; visual: unknown; cenario?: string }
   | { tipo: 'foto'; foto: Foto }
   | { tipo: 'comando'; comando: Comando }
-  | { tipo: 'ponto'; lado: LadoNoFio; motivo: string }
+  | { tipo: 'ponto'; lado: LadoNoFio; motivo: string; destaque: string | null }
   | { tipo: 'fim'; vencedor: LadoNoFio; placar: [number, number] }
   | { tipo: 'recomecar' }
   // Do servidor:
@@ -220,7 +226,11 @@ export function lerMensagem(texto: string): Mensagem | null {
       o.comando.k = Math.min(ATAQUE.cargaMaxima, Math.max(0, o.comando.k));
       return { tipo: 'comando', comando: o.comando };
     }
-    case 'ponto': return lado(o.lado) && typeof o.motivo === 'string' ? { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40) } : null;
+    case 'ponto': {
+      if (!lado(o.lado) || typeof o.motivo !== 'string') return null;
+      const destaque = (DESTAQUES as readonly unknown[]).includes(o.destaque) ? o.destaque as string : null;
+      return { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40), destaque };
+    }
     // O placar vai junto: a ultima foto pode ter saido antes do ponto final.
     case 'fim': return lado(o.vencedor) && vetor(o.placar, 2) ? { tipo: 'fim', vencedor: o.vencedor, placar: [o.placar[0]!, o.placar[1]!] } : null;
     case 'recomecar': case 'chegou': case 'saiu': case 'cheia': case 'semSala': return { tipo: o.tipo };
