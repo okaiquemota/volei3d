@@ -14,7 +14,7 @@ import {
 import { COLORS } from '../src/config';
 import { Corpos, ESFERA_DO_CORPO, MALHA_DO_CORPO, malhasDoVisual, type ArquivoDeCorpo } from '../src/players/montarCorpo';
 import { Animador, estadoDoMotor } from '../src/players/Animador';
-import type { EstadoDoCorpo } from '../src/players/animacoes';
+import { A_TOA, type Preparo } from '../src/players/animacoes';
 import { Motor } from '../src/players/Motor';
 
 /**
@@ -519,7 +519,7 @@ test('apertando varias teclas, o sapato nao estica e nenhum clipe salta de peso'
     const repouso = { L: vao('L'), R: vao('R') };
 
     const motor = new Motor((p, out) => out.copy(p));
-    const estado = { gesto: null, marcaDoGesto: 0, segurandoBola: false } as unknown as EstadoDoCorpo;
+    const estado = { ...A_TOA };
     const sorte = semente(11);
     const teclas = [[0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1]];
     const dir = new THREE.Vector3(0, 0, 1);
@@ -584,4 +584,43 @@ test('os dois times nunca ficam com a mesma camisa, e quem e de casa fica com a 
   }
   const outros = camisasDosTimes(com(0xd8402f), com(0x2f7fe0));
   assert.deepEqual(outros, { casa: 0xd8402f, fora: 0x2f7fe0 });
+});
+
+/**
+ * A CPU arma a manchete, desiste, arma o ataque: a preparacao troca em menos de um
+ * decimo de segundo. Com o `fadeIn` do three o peso da camada recomecava do zero a cada
+ * troca, e a mao pulava 55 cm num quadro. Trocando de ideia o tempo todo ela tem que
+ * andar como um braco anda: rapido, e sem pular.
+ */
+test('trocando de preparacao a toda hora, a mao nao salta', async () => {
+  const c = await corpos();
+  const corpo = c.montar(visualDaFonte('masculino', 'worker'));
+  const anim = new Animador(corpo, c.animacoes('masculino'));
+  const mao = corpo.getObjectByName('WristR')!;
+  const preparos: ReadonlyArray<Preparo | null> = ['manchete', 'levantamento', 'ataque', 'passada', null];
+  const estado = { ...A_TOA, postura: 'pronta' as const, preparo: null as Preparo | null };
+  const sorte = semente(5);
+  const antes = new THREE.Vector3();
+  const agora = new THREE.Vector3();
+  let ate = 0;
+  let maior = 0;
+  for (let i = 0; i < 60 * 12; i++) {
+    if (i / 60 >= ate) {
+      estado.preparo = preparos[Math.floor(sorte() * preparos.length)]!;
+      ate = i / 60 + 0.03 + sorte() * 0.25;
+    }
+    anim.update(estado, 1 / 60);
+    corpo.updateMatrixWorld(true);
+    mao.getWorldPosition(agora);
+    if (i > 0) maior = Math.max(maior, agora.distanceTo(antes));
+    antes.copy(agora);
+  }
+  assert.ok(maior < 0.28, `a mao andou ${(maior * 100).toFixed(0)} cm num quadro`);
+
+  // E assentada, a camada manda nos bracos: a plataforma esta' formada.
+  estado.preparo = 'manchete';
+  for (let i = 0; i < 30; i++) anim.update(estado, 1 / 60);
+  corpo.updateMatrixWorld(true);
+  const outra = corpo.getObjectByName('WristL')!.getWorldPosition(new THREE.Vector3());
+  assert.ok(mao.getWorldPosition(agora).distanceTo(outra) < 0.26, `maos a ${agora.distanceTo(outra).toFixed(2)} m na plataforma`);
 });

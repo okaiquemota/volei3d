@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { AI, BALL, COURT, DUPLA, FESTA, HIT, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
-import { aberturaDoAnel, tempoAteOAlcance } from '../core/contato';
+import { AI, BALL, CONTATO, COURT, DUPLA, FESTA, HIT, LARGADA, MAOS, MERGULHO, PLAYER, PREPARO, VIAGEM } from '../config';
+import { aberturaDoAnel, anelDaHora, horaDoToque, tempoAteOAlcance, type Hora } from '../core/contato';
 import { clamp, clamp01 } from '../core/math';
 import type { NaQuadra } from '../match/dupla';
 import { energiaDoToque, type Bloqueio } from '../match/jogadas';
@@ -11,9 +11,10 @@ import { Corpos } from './montarCorpo';
 import { VISUAL_PADRAO, chaveDoVisual, comACamisa, type Visual } from './corpos';
 import { Animador, estadoDoMotor } from './Animador';
 import type { Dupla } from './Dupla';
-import type { EstadoDoCorpo, Humor } from './animacoes';
+import { A_TOA, type EstadoDoCorpo, type Humor, type Postura, type Preparo } from './animacoes';
 import { Hitter, type Acao } from './Hitter';
 import { duracaoDoToque } from './poses';
+import { MaosNaBola } from './maosNaBola';
 import { Motor } from './Motor';
 import { Olhar } from './olhar';
 
@@ -28,10 +29,17 @@ const _defesa: NaQuadra[] = [{ x: 0, rede: 0 }, { x: 0, rede: 0 }];
 const _defesaDeUm: NaQuadra[] = [_defesa[0]!];
 /** Do osso da palma ate' a pele, com a mao virada pra cima. */
 const MEIA_MAO = 0.02;
-const _estado: EstadoDoCorpo = {
-  noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false,
-  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, humor: null,
+const _estado: EstadoDoCorpo = { ...A_TOA };
+
+const _hora: Hora = { em: 0, x: 0, y: 0, z: 0 };
+const _mao = new THREE.Vector3();
+/** De 0 a 1 sem quina. Fora disso, para nas pontas. */
+const suave = (t: number): number => {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
 };
+/** O toque que falta menos que isto (s) e' agora: o quadro que vem ja' passaria dele. */
+const MEIO_QUADRO = 0.01;
 
 /** O que o atleta precisa saber sobre o rally, sem conhecer o Match inteiro. */
 export interface EstadoDoRally {
@@ -42,6 +50,8 @@ export interface EstadoDoRally {
   readonly maxToques: number;
   /** A bola esta' em jogo? (nao e' intervalo nem fim de partida) */
   readonly rallyVivo: boolean;
+  /** Ha' rally, ou alguem com a bola na mao pra comecar um? E' quando se fica pronto. */
+  readonly emJogo: boolean;
   /** O proximo ponto pode acabar com o set, pra qualquer um dos lados? */
   readonly valeOSet: boolean;
 }
@@ -96,6 +106,7 @@ export abstract class Athlete implements Tocador {
   private camisaDoTime: number | null = null;
   private animador: Animador | null = null;
   private olhar: Olhar | null = null;
+  private maos: MaosNaBola | null = null;
   /** Os dois ossos que marcam a palma esquerda: a bola do saque vai em cima. */
   private palma: readonly [THREE.Object3D, THREE.Object3D] | null = null;
 
@@ -109,6 +120,12 @@ export abstract class Athlete implements Tocador {
   private gesto: Acao | null = null;
   private tempoDoGesto = 0;
   private toquesVistos = 0;
+  /** O ultimo contato: onde foi, e ha' quantos segundos. As maos ainda estao la' por um instante. */
+  private readonly contato = new THREE.Vector3();
+  private desdeOContato = Infinity;
+
+  /** O salto de agora e' pra bater? Null no chao. Ver `lerOSalto`. */
+  private saltoDeAtaque: boolean | null = null;
 
   /** Comemorando ou lamentando o ultimo ponto. Dura ate' a partida recomecar. */
   protected humor: Humor | null = null;
@@ -322,6 +339,7 @@ export abstract class Athlete implements Tocador {
     this.animador?.dispose();
     this.animador = null;
     this.olhar = null;
+    this.maos = null;
     this.palma = null;
     this.visual.ancoraDeSaque.position.set(BOLA_NA_MAO.lado, COURT.serveBallHeight, BOLA_NA_MAO.frente);
 
@@ -331,6 +349,7 @@ export abstract class Athlete implements Tocador {
       this.animador = new Animador(this.corpo, this.corpos.animacoes(v.familia));
       // Depois de pendurar na raiz: o olhar mede a frente da cabeca contra ela.
       this.olhar = new Olhar(this.visual.root, this.corpo);
+      this.maos = new MaosNaBola(this.visual.root, this.corpo);
       const base = this.corpo.getObjectByName('Middle1L');
       const ponta = this.corpo.getObjectByName('Middle2L');
       this.palma = base && ponta ? [base, ponta] : null;
@@ -356,9 +375,14 @@ export abstract class Athlete implements Tocador {
       this.toquesVistos = this.hitter.toques;
       this.gesto = this.hitter.ultimaAcao;
       this.tempoDoGesto = this.gesto ? duracaoDoToque(this.gesto) : 0;
-    } else if (this.tempoDoGesto > 0) {
-      this.tempoDoGesto -= dt;
-      if (this.tempoDoGesto <= 0) this.gesto = null;
+      this.contato.copy(this.ondeToquei);
+      this.desdeOContato = 0;
+    } else {
+      this.desdeOContato += dt;
+      if (this.tempoDoGesto > 0) {
+        this.tempoDoGesto -= dt;
+        if (this.tempoDoGesto <= 0) this.gesto = null;
+      }
     }
 
     const estado = estadoDoMotor(this.motor, _estado);
@@ -366,11 +390,102 @@ export abstract class Athlete implements Tocador {
     estado.marcaDoGesto = this.toquesVistos;
     estado.segurandoBola = this.sacando;
     estado.humor = this.humor;
+    estado.vaiBater = this.lerOSalto();
+    estado.postura = this.lerAPostura();
+    estado.preparo = this.lerOPreparo();
 
     this.olhar?.antesDoClipe();
+    this.maos?.antesDoClipe();
     this.animador.update(estado, dt);
+    this.levarAsMaos(estado.vaiBater, dt);
     this.olhar?.depoisDoClipe(this.paraOndeOlha(), dt);
   }
+
+  /**
+   * As maos na bola: indo, no ultimo instante antes do toque, e ficando nela o instante
+   * seguinte. No quadro do toque o peso e' cheio, tenha dado pra prever ou nao.
+   */
+  private levarAsMaos(vaiBater: boolean, dt: number): void {
+    if (!this.maos) return;
+    const { motor } = this;
+    const noAr = !motor.noChao && !motor.mergulhando;
+    const alto = noAr ? clamp01((motor.posicao.y - this.court.floorY) / motor.pulo) : 0;
+    const sobe = alto * (vaiBater ? MAOS.saltoDeAtaque : MAOS.salto);
+
+    let acao = this.hitter.ultimaAcao ?? 'manchete';
+    let peso = 1 - suave((this.desdeOContato - MAOS.segura) / MAOS.volta);
+    if (peso > 0) _mao.copy(this.contato);
+    else {
+      const vem = this.vaiTocar ? this.toqueQueVem() : null;
+      if (vem) {
+        acao = noAr ? 'cortada' : vem.y <= HIT.bumpMaxHeight ? 'manchete' : this.querAtacar ? 'ataque' : 'levantamento';
+        peso = suave(1 - vem.em / (acao === 'cortada' || acao === 'ataque' ? MAOS.antesDeBater : MAOS.antes));
+        _mao.set(vem.x, vem.y, vem.z).add(motor.posicao);
+      }
+    }
+    this.maos.depoisDoClipe(_mao, acao, peso, sobe, !noAr, dt);
+  }
+
+  /** O proximo toque, medido dos pes: no chao, `minhaHora`; no ar, quando a bola desce ate' a mao. */
+  private toqueQueVem(): Hora | null {
+    if (this.ball.presa || !this.hitter.pronto || !this.bolaEhMinha || !this.bolaNoMeuLado() || !this.rally.podeTocar(this)) return null;
+    const { motor } = this;
+    if (motor.mergulhando) return null;
+    if (motor.noChao) return this.minhaHora();
+    const { posicao: p, velocidade: v } = this.ball;
+    const caindo = motor.velocidadeVertical - v.y;
+    const acima = p.y - motor.posicao.y - HIT.maoNoAlto;
+    if (acima > 0 && caindo <= 0) return null;
+    const em = acima > 0 ? acima / caindo : 0;
+    const corro = motor.velocidadeHorizontal;
+    _hora.em = em;
+    _hora.x = p.x - motor.posicao.x + (v.x - corro.x) * em;
+    _hora.y = Math.min(p.y - motor.posicao.y, HIT.maoNoAlto);
+    _hora.z = p.z - motor.posicao.z + (v.z - corro.z) * em;
+    return Math.hypot(_hora.x, _hora.z) <= HIT.reachRadius ? _hora : null;
+  }
+
+  /** Vou tocar nesta bola, se ela chegar? As maos so' vao na bola que vai ser tocada. */
+  protected get vaiTocar(): boolean { return false; }
+  /** Onde foi o meu ultimo toque. O fantoche nao tocou em nada: a bola dele esta' onde a foto diz. */
+  protected get ondeToquei(): THREE.Vector3 { return this.hitter.contato; }
+
+  /**
+   * Este salto e' pra bater, ou pra bloquear? Decidido na saida do chao, e vale o
+   * salto todo: a bola que passa do bloqueio nao vira cortada no meio do voo.
+   */
+  private lerOSalto(): boolean {
+    if (this.motor.noChao) this.saltoDeAtaque = null;
+    else this.saltoDeAtaque ??= this.sacando || (!this.ball.presa && this.bolaNoMeuLado() && this.bolaEhMinha);
+    return this.saltoDeAtaque ?? false;
+  }
+
+  /** Parado com a bola em jogo ninguem fica a' toa: quem esta' na rede poe as maos no alto. */
+  private lerAPostura(): Postura {
+    if (!this.rally.emJogo || this.sacando) return 'solta';
+    const naRede = Math.abs(this.court.distanciaAteRede(this.motor.posicao)) < PREPARO.naRede;
+    return naRede && (this.ball.presa || !this.bolaNoMeuLado()) ? 'rede' : 'pronta';
+  }
+
+  /** O que os bracos vao armando pro toque que vem. E' so' desenho: quem toca e' o `Hitter`. */
+  private lerOPreparo(): Preparo | null {
+    if (!this.rally.emJogo) return null;
+    if (this.sacando) return this.armandoOSaque ? 'saque' : null;
+    if (this.naUltimaPassada) return 'passada';
+    if (this.armandoOAtaque) return 'ataque';
+    if (this.ball.presa || this.deixaPassar || !this.bolaEhMinha || !this.rally.podeTocar(this)) return null;
+    const hora = this.minhaHora();
+    if (!hora || hora.em > PREPARO.antes) return null;
+    if (hora.y <= HIT.bumpMaxHeight) return 'manchete';
+    return this.querAtacar ? 'ataque' : 'levantamento';
+  }
+
+  // O que so' quem manda no corpo sabe. Ver `lerOPreparo`.
+  protected get armandoOSaque(): boolean { return false; }
+  protected get armandoOAtaque(): boolean { return false; }
+  protected get naUltimaPassada(): boolean { return false; }
+  /** Julguei que ela vai fora, e nao vou nela. */
+  protected get deixaPassar(): boolean { return false; }
 
   /** O ponto que a cabeca segue. Null e' "pra frente". */
   private paraOndeOlha(): THREE.Vector3 | null {
@@ -430,9 +545,9 @@ export abstract class Athlete implements Tocador {
    * Quao aberto esta' o anel em volta da bola, de 1 (ela vem vindo) a 0 (bata
    * agora). Null: nao ha' toque a caminho. Ver `core/contato.ts`.
    *
-   * Dentro do alcance e' a qualidade que o `Hitter` vai cobrar no toque de
-   * verdade, e nao uma estimativa parecida: um anel que promete uma conta e o
-   * jogo que faz outra e' pior que anel nenhum.
+   * No chao e' a mesma hora que o toque espera (`minhaHora`); no ar, dentro do
+   * alcance, a qualidade que o `Hitter` vai cobrar. Nunca uma estimativa parecida:
+   * um anel que promete uma conta e o jogo que faz outra e' pior que anel nenhum.
    *
    * Em dupla, so' na bola que e' MINHA: o anel e' o que diz "vai voce". Quem quiser
    * tomar a do parceiro chega antes dele, e ela muda de dono (`Dupla`).
@@ -443,6 +558,10 @@ export abstract class Athlete implements Tocador {
   get aberturaDoToque(): number | null {
     if (this.sacando || this.ball.presa || !this.hitter.pronto || !this.bolaEhMinha || !this.rally.podeTocar(this)) return null;
     const eu = this.motor;
+    if (eu.noChao) {
+      const hora = this.minhaHora();
+      return hora && anelDaHora(hora.em);
+    }
     if (this.hitter.alcanca(this.ball, eu.posicao)) {
       return aberturaDoAnel(this.hitter.qualidadeDoContato(this.ball, eu.posicao), 0);
     }
@@ -452,6 +571,22 @@ export abstract class Athlete implements Tocador {
       p.x - eu.posicao.x, p.y - eu.posicao.y, p.z - eu.posicao.z,
       v.x - eu.velocidadeHorizontal.x, v.y - eu.velocidadeVertical, v.z - eu.velocidadeHorizontal.z,
     ));
+  }
+
+  /**
+   * A bola que vem e' pra passar por cima da rede? Entao ela se pega mais alta. Ver
+   * `CONTATO`.
+   */
+  protected get querAtacar(): boolean { return this.precisaCruzarARede(); }
+
+  /** O meu toque nesta bola, com os pes no chao. O objeto e' reaproveitado: leia e largue. */
+  protected minhaHora(): Hora | null {
+    const { posicao: eu, velocidadeHorizontal: corro } = this.motor;
+    const { posicao: p, velocidade: v } = this.ball;
+    return horaDoToque(
+      p.x - eu.x, p.y - eu.y, p.z - eu.z, v.x, v.y, v.z, corro.x, corro.z,
+      this.querAtacar ? CONTATO.atacar : CONTATO.levantar, _hora,
+    );
   }
 
   /** Direcao horizontal, em mundo, que aponta deste atleta pra rede. */
@@ -474,13 +609,8 @@ export abstract class Athlete implements Tocador {
    *
    * `hitter.alcanca` responde "da' pra tocar", e o PRIMEIRO quadro em que ela
    * responde sim e' justamente o pior: a bola acabou de entrar no cilindro de
-   * alcance, a 1,3 m do corpo, na ponta do braco.
-   *
-   * Vale igual pros dois lados, por motivos diferentes que dao no mesmo. A IA
-   * batia no primeiro quadro e queimava metade dos toques. O humano tem o
-   * buffer de toque, que existe pra nao perder um clique adiantado — e um
-   * buffer que dispara no pior quadro da janela nao esta' perdoando nada, esta'
-   * escolhendo o pior momento por ele.
+   * alcance, na ponta do braco, longe de qualquer mao. No chao quem diz o instante
+   * bom e' `minhaHora`, e vale igual pra CPU e pro clique que ja' foi dado.
    *
    * No ar quase nao se espera: quem pulou pra cortar bate no alto, e esperar
    * significa ver a bola passar. So' o palmo que falta pra ela descer ate' a mao
@@ -489,12 +619,12 @@ export abstract class Athlete implements Tocador {
    */
   protected esperarPelaBola(): boolean {
     if (this.motor.mergulhando) return this.aindaChegando();
-    if (!this.motor.noChao) return this.acimaDaMao();
-    if (this.hitter.qualidadeDoContato(this.ball, this.motor.posicao) >= AI.qualidadeParaBater) return false;
-
-    // Ultima chance: a bola esta' saindo da faixa alcancavel pra baixo.
-    const altura = this.ball.posicao.y - this.motor.posicao.y;
-    return !(altura <= AI.alturaDaUltimaChance && this.ball.velocidade.y < 0);
+    // No ar, a bola que ainda sobe e' o passe do parceiro: a CPU deixa ela subir.
+    if (!this.motor.noChao) return this.acimaDaMao() || (!this.ehHumano && this.ball.velocidade.y > 0);
+    const hora = this.minhaHora();
+    // Ela sobe e nao volta pra perto de mim: quem clicou quer agora, e a CPU corre atras.
+    if (!hora) return !this.ehHumano && this.ball.velocidade.y > 0;
+    return hora.em > MEIO_QUADRO;
   }
 
   /**

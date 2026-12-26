@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI, AI_SKILL, ATHLETE, BALL, BLOQUEIO, DUPLA, HIT, LARGADA, MERGULHO, PLAYER, type AiSkill } from '../config';
+import { AI, AI_SKILL, ATHLETE, BALL, BLOQUEIO, CONTATO, DUPLA, HIT, LARGADA, MERGULHO, PLAYER, PREPARO, type AiSkill } from '../config';
 import { clamp, randomInCircle } from '../core/math';
 import { quaoVazio, type NaQuadra } from '../match/dupla';
 import { CORPO_PADRAO, fichaDe } from '../match/habilidade';
@@ -71,6 +71,8 @@ export class AIPlayer extends Athlete {
   private vendoElePular = 0;
   /** Se correndo nao der, eu me jogo nesta bola? */
   private podeMergulhar = false;
+  /** Segundos ate' sair do chao pra cortar, ou infinito. So' o desenho da passada le'. */
+  private faltaPraPular = Infinity;
   /** Este saque e' pulando? */
   private deViagem = false;
 
@@ -137,6 +139,12 @@ export class AIPlayer extends Athlete {
     }
   }
 
+  protected override get querAtacar(): boolean { return !this.armando; }
+  protected override get armandoOSaque(): boolean { return this.esperaDoSaque < PREPARO.saque; }
+  protected override get naUltimaPassada(): boolean { return this.faltaPraPular < PREPARO.passada; }
+  protected override get deixaPassar(): boolean { return this.deixarSair; }
+  protected override get vaiTocar(): boolean { return !this.deixarSair; }
+
   override prepararSaque(): void {
     super.prepararSaque();
     this.esperaDoSaque = this.habilidade.serveDelay + (this.rally.valeOSet ? AI.respiroNoPontoDeJogo : 0);
@@ -164,6 +172,7 @@ export class AIPlayer extends Athlete {
   override update(dt: number): void {
     this.hitter.update(dt);
     this.hitter.estendido = this.motor.mergulhando;
+    this.faltaPraPular = Infinity;
 
     if (this.sacando) this.atualizarSaque(dt);
     else if (this.humor && !this.rally.rallyVivo) this.mostrarOHumor(dt);
@@ -264,7 +273,9 @@ export class AIPlayer extends Athlete {
       return;
     }
 
-    _desejado.set(_pouso.x + this.erroDeLeitura.x, 0, _pouso.z + this.erroDeLeitura.y);
+    this.atrasDaBola(_desejado);
+    _desejado.x += this.erroDeLeitura.x;
+    _desejado.z += this.erroDeLeitura.y;
     this.court.limitarArea(_desejado, this.side, this.alvoDeCorrida);
     this.talvezMergulhar(emQuanto);
 
@@ -272,6 +283,19 @@ export class AIPlayer extends Athlete {
     this.querCortar = !this.armando && this.daPraCortar();
 
     this.esperaDeDecisao = AI.decisionCooldown;
+  }
+
+  /**
+   * Onde se plantar pra esta bola: um braco ATRAS de onde ela passa na altura da
+   * manchete, e nao em cima de onde ela cairia. Uma cortada rasa cai um metro e meio
+   * depois de passar pela cintura: esperando no pouso, ela era pega no tornozelo.
+   */
+  private atrasDaBola(out: THREE.Vector3): THREE.Vector3 {
+    this.ball.preverPouso(this.court.floorY + CONTATO.manchete[1], out);
+    _direcao.subVectors(_pouso, out).setY(0);
+    const resto = _direcao.length();
+    if (resto > AI.umBraco) _direcao.multiplyScalar(AI.umBraco / resto);
+    return out.add(_direcao).setY(0);
   }
 
   /** Onde fico enquanto a bola nao e' minha. */
@@ -547,10 +571,12 @@ export class AIPlayer extends Athlete {
   /** O corpo e a bola chegam no alto juntos? Entao e' agora. */
   private devePularAgora(): boolean {
     const emQuanto = this.ball.preverPouso(this.court.floorY + this.motor.pulo + AI.golpe.mao, _golpe);
-    if (emQuanto > this.motor.tempoAteOAlto * AI.golpe.antes) return false;
+    const falta = emQuanto - this.motor.tempoAteOAlto * AI.golpe.antes;
+    this.faltaPraPular = falta;
+    if (falta > 0) return false;
     // No ar o corpo ainda anda: pula-se de tras do ponto do golpe.
-    const falta = Math.hypot(_golpe.x - this.motor.posicao.x, _golpe.z - this.motor.posicao.z);
-    return falta <= HIT.reachRadius * 0.6 + this.motor.corrida * emQuanto;
+    const longe = Math.hypot(_golpe.x - this.motor.posicao.x, _golpe.z - this.motor.posicao.z);
+    return longe <= HIT.reachRadius * 0.6 + this.motor.corrida * emQuanto;
   }
 
   /**

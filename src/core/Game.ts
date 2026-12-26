@@ -1770,6 +1770,7 @@ export class Game {
       }
       o.estadoVisto = ultima.e;
     }
+    arena.rally.emJogoLa = ultima.e === 'rally' || ultima.e === 'esperandoSaque';
     // A primeira foto traz os toques que ja' foram: nao sao novidade.
     if (primeira) this.ultimoToqueVisto = meu.hitter.toques;
     this.avisarQualidadeDoToque(meu);
@@ -1815,6 +1816,7 @@ export class Game {
       o.carga = Math.min(ATAQUE.cargaMaxima, o.carga + dt / ATAQUE.tempoDeCarga);
     }
     if (o.carregando && (!tq || o.carga >= ATAQUE.cargaMaxima)) o.carregando = false;
+    if (meu instanceof Fantoche) meu.carga = o.carregando ? o.carga : null;
 
     m.update(dt);
   }
@@ -1942,6 +1944,7 @@ export class Game {
     if (!o.jogando) return;
 
     const arena = o.papel === 'anfitriao' ? this.minhaArena ?? this.arenaEmFoco : this.arenaEmFoco;
+    arena.rally.emJogoLa = null;
     // Os bots voltam pro lugar de quem jogava pela rede.
     if (o.papel === 'anfitriao') arena.liberar('away');
     else { arena.liberar('home'); arena.liberar('away'); }

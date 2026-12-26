@@ -39,6 +39,16 @@ export const CLIPE_DO_HUMOR: Readonly<Record<Humor, string>> = {
   vibra: 'Vibra', comemora: 'Comemora', lamenta: 'Lamenta',
 };
 
+/** Como o corpo espera, parado: a' toa, pronto pra bola que vem, ou de maos no alto na rede. */
+export type Postura = 'solta' | 'pronta' | 'rede';
+
+/** O que os bracos ja' vao armando, ANTES do toque. Ver `armar`, em `poses.ts`. */
+export type Preparo = 'manchete' | 'levantamento' | 'ataque' | 'passada' | 'saque';
+
+export const CLIPE_DO_PREPARO: Readonly<Record<Preparo, string>> = {
+  manchete: 'ArmaAManchete', levantamento: 'ArmaOLevantamento', ataque: 'Armada', passada: 'Passada', saque: 'ArmaOSaque',
+};
+
 /** O que o corpo esta' fazendo agora. Tudo sai do `Motor` e do `Hitter`. */
 export interface EstadoDoCorpo {
   noChao: boolean;
@@ -66,6 +76,12 @@ export interface EstadoDoCorpo {
   pousando: boolean;
   /** Esperando pra sacar, com a bola na mao. Ver `camadaDoCorpo`. */
   segurandoBola: boolean;
+  /** Este salto e' pra bater: o corpo sobe em arco, e nao com as duas maos de quem bloqueia. */
+  vaiBater: boolean;
+  postura: Postura;
+  preparo: Preparo | null;
+  /** Tocando a mao do parceiro. */
+  cumprimentando: boolean;
   /** Comemorando ou lamentando o ponto. So' aparece no corpo parado: andando, as pernas mandam. */
   humor: Humor | null;
   /** Modulo da velocidade horizontal, em m/s. */
@@ -78,6 +94,13 @@ export interface EstadoDoCorpo {
    */
   anguloDoAndar: number;
 }
+
+/** De pe', a' toa: o estado de quem nao tem nada pra fazer. */
+export const A_TOA: Readonly<EstadoDoCorpo> = {
+  noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false, vaiBater: false,
+  postura: 'solta', preparo: null, cumprimentando: false, humor: null, gesto: null, marcaDoGesto: 0,
+  velocidade: 0, anguloDoAndar: 0,
+};
 
 /** Abaixo disto o corpo esta' parado, e nao "andando bem devagar". */
 const PARADO = 0.5;
@@ -148,7 +171,7 @@ export function clipeDoCorpo(estado: EstadoDoCorpo, anterior = ''): string {
   // Quem pula comemorando nao esta' indo a' bola: o V dos bracos continua no ar,
   // e o pouso nao recolhe eles.
   const emFesta = estado.humor === 'comemora';
-  if (!estado.noChao) return emFesta ? 'SaltoDeFesta' : 'Pulo';
+  if (!estado.noChao) return emFesta ? 'SaltoDeFesta' : estado.vaiBater ? 'SaltoDeAtaque' : 'Pulo';
 
   /**
    * O pouso so' vale abaixo da corrida.
@@ -161,7 +184,9 @@ export function clipeDoCorpo(estado: EstadoDoCorpo, anterior = ''): string {
 
   const andando = anterior === 'Walk' || Object.hasOwn(CENTRO_DA_CORRIDA, anterior);
   if (estado.velocidade < PARADO - (andando ? FOLGA_DO_PARADO : 0)) {
-    return estado.humor ? CLIPE_DO_HUMOR[estado.humor] : 'Idle';
+    if (estado.cumprimentando) return 'TocaAqui';
+    if (estado.humor) return CLIPE_DO_HUMOR[estado.humor];
+    return CLIPE_DA_POSTURA[estado.postura];
   }
 
   const a = estado.anguloDoAndar;
@@ -182,16 +207,19 @@ export function clipeDoCorpo(estado: EstadoDoCorpo, anterior = ''): string {
   return a > 0 ? 'Run_Right' : 'Run_Left';
 }
 
+const CLIPE_DA_POSTURA: Readonly<Record<Postura, string>> = { solta: 'Idle', pronta: 'Pronto', rede: 'ProntoNaRede' };
+
 /**
- * O clipe que toca POR CIMA do corpo, so' nos bracos, ou null.
+ * O clipe que toca POR CIMA do corpo, so' nos bracos e no tronco, ou null.
  *
- * Existe por um caso: o sacador segura a bola e pode andar pela linha de fundo
- * escolhendo de onde sacar. As pernas sao de `clipeDoCorpo` (parado ou
- * andando); o braco que segura e' daqui. Pulando, mergulhando ou batendo, a
- * camada sai — o gesto e o pulo sao do corpo inteiro.
+ * As pernas sao de `clipeDoCorpo`, e continuam correndo ate' a bola: quem arma a
+ * manchete arma correndo, e o sacador anda pela linha de fundo com a bola na mao.
+ * Pulando, mergulhando ou batendo a camada sai: ai' o gesto e' do corpo inteiro.
  */
 export function camadaDoCorpo(estado: EstadoDoCorpo): string | null {
-  if (!estado.segurandoBola || estado.gesto) return null;
-  if (!estado.noChao || estado.mergulhando || estado.levantando) return null;
-  return 'EsperaDoSaque';
+  if (estado.gesto || !estado.noChao || estado.mergulhando || estado.levantando) return null;
+  if (estado.segurandoBola) return estado.preparo === 'saque' ? CLIPE_DO_PREPARO.saque : 'EsperaDoSaque';
+  if (estado.preparo) return CLIPE_DO_PREPARO[estado.preparo];
+  const passeando = estado.velocidade >= PARADO - FOLGA_DO_PARADO && estado.velocidade < CORRENDO - FOLGA_DA_CORRIDA;
+  return estado.postura !== 'solta' && passeando ? 'ProntoAndando' : null;
 }

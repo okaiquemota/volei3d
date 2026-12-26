@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ATAQUE, BALL, HIT, LARGADA, MERGULHO, SUPER, TOQUE, VIAGEM } from '../config';
 import { folgaSobreARede, arcoPorApice, arcoPorTempo, corrigirArrasto } from '../core/ballistics';
+import { dureza, estica } from '../core/contato';
 import { clamp, randomInCircle } from '../core/math';
 import type { Ball, Tocador } from '../ball/Ball';
 import { voltaDoBloqueio, type Bloqueio } from '../match/jogadas';
@@ -109,6 +110,9 @@ export class Hitter {
    */
   defesa = 0;
 
+  /** Onde a bola estava no ultimo toque, em mundo: e' pra la' que as maos vao. */
+  readonly contato = new THREE.Vector3();
+
   get pronto(): boolean { return this.espera <= 0; }
 
   update(dt: number): void {
@@ -179,20 +183,9 @@ export class Hitter {
      * certo de tocar em tudo. O que o mergulho estica e' so' o DENOMINADOR: o
      * metro a mais existe, e ele e' todo na faixa cara.
      */
-    const zonaLimpa = HIT.reachRadius * TOQUE.zonaLimpa;
-    const estica = clamp(
-      (distancia - zonaLimpa) / Math.max(0.01, this.alcance - zonaLimpa),
-      0,
-      1,
-    );
+    const custoDeEsticar = estica(distancia, this.alcance);
 
     const velocidade = ball.velocidade.length();
-    const dureza = clamp(
-      (velocidade - TOQUE.velocidadeFacil) / (TOQUE.velocidadeDificil - TOQUE.velocidadeFacil),
-      0,
-      1,
-    );
-
     /**
      * Deitado, o corpo inteiro amortece.
      *
@@ -201,11 +194,11 @@ export class Hitter {
      * somado ao estica de uma bola na ponta do alcance TODO mergulho queimaria.
      */
     const defesa = clamp(this.defesa + (this.estendido ? MERGULHO.defesaExtra : 0), 0, 1);
-    const custoDaVelocidade = dureza * TOQUE.pesoDaVelocidade * (1 - defesa);
+    const custoDaVelocidade = dureza(velocidade) * TOQUE.pesoDaVelocidade * (1 - defesa);
     // Acima do que qualquer cortada da': so' a SUPER chega aqui, e ela queima a
     // mao de quem defende bem e de quem defende mal.
     const quente = clamp((velocidade - SUPER.quente) / (SUPER.velocidade - SUPER.quente), 0, 1);
-    return clamp(1 - estica - custoDaVelocidade - quente * SUPER.custo, 0, 1);
+    return clamp(1 - custoDeEsticar - custoDaVelocidade - quente * SUPER.custo, 0, 1);
   }
 
   /**
@@ -410,6 +403,7 @@ export class Hitter {
     this.ultimaLeitura = leitura;
     this.ultimaVelocidade = _velocidade.length();
     this.toques++;
+    this.contato.copy(ball.posicao);
     ball.bater(_velocidade, por);
   }
 

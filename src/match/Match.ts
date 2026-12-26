@@ -149,6 +149,7 @@ export class Match implements EstadoDoRally {
   // ---- EstadoDoRally ---------------------------------------------------
   get maxToques(): number { return MATCH.maxTouches; }
   get rallyVivo(): boolean { return this.estado === 'rally'; }
+  get emJogo(): boolean { return this.estado === 'rally' || this.estado === 'esperandoSaque'; }
   get valeOSet(): boolean { return pontoDeJogo(this.homeScore, this.awayScore, this.pontosParaVencer) !== null; }
 
   toquesDoLado(lado: Side): number {
@@ -432,6 +433,8 @@ export class Match implements EstadoDoRally {
  */
 export class LigacaoDoRally implements EstadoDoRally {
   match: Match | null = null;
+  /** No navegador de quem entrou numa sala a partida daqui nao roda: quem diz se ha' jogo e' a foto. */
+  emJogoLa: boolean | null = null;
 
   toquesDoLado(lado: Side): number {
     return this.match?.toquesDoLado(lado) ?? 0;
@@ -441,5 +444,6 @@ export class LigacaoDoRally implements EstadoDoRally {
 
   get maxToques(): number { return MATCH.maxTouches; }
   get rallyVivo(): boolean { return this.match?.rallyVivo ?? false; }
+  get emJogo(): boolean { return this.emJogoLa ?? this.match?.emJogo ?? false; }
   get valeOSet(): boolean { return this.match?.valeOSet ?? false; }
 }

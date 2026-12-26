@@ -470,6 +470,8 @@ export class Arena {
       );
       if (!b) continue;
       defende.bloquear(b);
+      // Os atletas ja' andaram neste quadro: sem isto as maos so' chegariam no outro.
+      defende.sincronizarVisual(dt);
       return;
     }
   }

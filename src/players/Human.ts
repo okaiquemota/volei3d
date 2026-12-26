@@ -254,18 +254,18 @@ export class Human extends Athlete {
     if (!this.hitter.alcanca(this.ball, this.motor.posicao)) return;
 
     /**
-     * O clique fica armado e o toque sai quando a bola chega no corpo.
+     * O clique fica armado e o toque sai quando a bola chega na mao.
      *
      * E' o que o buffer sempre prometeu: nao perder um clique adiantado. Sem
      * isto ele disparava no primeiro quadro em que a bola entra no alcance, que
      * e' o quadro em que ela esta' MAIS LONGE — o buffer perdoava o clique e
-     * entregava o pior contato possivel.
-     *
-     * A janela inteira dura 0,18 s. Exigir o quadro certo dentro dela seria um
-     * teste de reflexo de tres quadros, e nao a leitura de jogo que o resto do
-     * toque cobra.
+     * entregava o pior contato possivel. Com a bola ja' no alcance ele nao vence:
+     * a espera e' do jogo, e nao de quem clicou.
      */
-    if (this.esperarPelaBola()) return;
+    if (this.esperarPelaBola()) {
+      this.bufferDeToque += dt;
+      return;
+    }
 
     const acao = this.escolherAcao();
     this.escolherAlvo(acao, _alvoDoToque);
@@ -288,6 +288,19 @@ export class Human extends Athlete {
       this.bufferDeToque = 0;
       this.esquecerAtaque();
     }
+  }
+
+  protected override get vaiTocar(): boolean { return this.bufferDeToque > 0; }
+  protected override get armandoOSaque(): boolean { return this.carregando; }
+  protected override get armandoOAtaque(): boolean {
+    return this.carregando && this.carga >= ATAQUE.cargaMinimaParaAtacar;
+  }
+
+  /** Segurando a barra no ponto de atacar, ou ja' soltou ela: a bola se pega no alto. */
+  protected override get querAtacar(): boolean {
+    if (this.precisaCruzarARede()) return true;
+    if (this.levantarPendente) return false;
+    return this.ataquePendente || this.armandoOAtaque;
   }
 
   /** Pra onde o jogador quer correr, em mundo: do teclado daqui, ou do navegador de la'. */

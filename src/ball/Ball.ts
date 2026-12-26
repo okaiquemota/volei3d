@@ -50,6 +50,8 @@ export class Ball {
 
   private acumulador = 0;
   private dormindo = false;
+  /** Bateram nela AGORA: este quadro ainda e' o do contato, com ela na mao. Ver `update`. */
+  private naMao = false;
 
   /**
    * A bola dentro da malha da rede: de que lado entrou e quanto afunda.
@@ -178,6 +180,7 @@ export class Ball {
     this.ultimoTocador = por;
     this.tempoDesdeOToque = 0;
     this.toques++;
+    this.naMao = true;
     this.amassar(velocidade, velocidade.length());
 
     if (por) this.aoTocar?.(por);
@@ -193,6 +196,14 @@ export class Ball {
     }
 
     if (this.dormindo) return;
+
+    // Sem isto ela ja' aparecia a um palmo da mao no quadro do toque — e e' ele que a
+    // congelada do golpe segura na tela.
+    if (this.naMao) {
+      this.naMao = false;
+      this.desenhar(dt);
+      return;
+    }
 
     // Passo fixo com acumulador. O teto de sub-passos evita a espiral da morte:
     // se um quadro demorou demais, perde-se tempo de jogo em vez de travar.

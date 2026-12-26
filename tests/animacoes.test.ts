@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import * as THREE from 'three';
 
-import { camadaDoCorpo, clipeDoCorpo, type EstadoDoCorpo } from '../src/players/animacoes';
+import { A_TOA, camadaDoCorpo, clipeDoCorpo, type EstadoDoCorpo } from '../src/players/animacoes';
 import { estadoDoMotor } from '../src/players/Animador';
 import { Motor } from '../src/players/Motor';
 
@@ -20,10 +20,7 @@ import { Motor } from '../src/players/Motor';
  * um passo cruzado que parece so' "meio estranho".
  */
 
-const corpo = (p: Partial<EstadoDoCorpo> = {}): EstadoDoCorpo => ({
-  noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false,
-  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, humor: null, ...p,
-});
+const corpo = (p: Partial<EstadoDoCorpo> = {}): EstadoDoCorpo => ({ ...A_TOA, ...p });
 
 test('parado e parado, e quase parado tambem', () => {
   assert.equal(clipeDoCorpo(corpo()), 'Idle');
@@ -101,6 +98,41 @@ test('mergulhando, o mergulho ganha ate do gesto', () => {
  * A batida de pe' e a cortada ja' foram o mesmo clipe, e a cortada saia de
  * perna reta no ar. Agora sao dois: o braco e' o mesmo gesto, a perna nao.
  */
+test('quem sobe pra bater sobe diferente de quem bloqueia', () => {
+  assert.equal(clipeDoCorpo(corpo({ noChao: false, vaiBater: true })), 'SaltoDeAtaque');
+  assert.equal(clipeDoCorpo(corpo({ noChao: false })), 'Pulo');
+  assert.equal(clipeDoCorpo(corpo({ noChao: false, vaiBater: true, gesto: 'cortada' })), 'Cortada');
+  assert.equal(clipeDoCorpo(corpo({ noChao: false, vaiBater: true, humor: 'comemora' })), 'SaltoDeFesta');
+});
+
+test('com a bola em jogo ninguem espera a toa: pronto no fundo, maos no alto na rede', () => {
+  assert.equal(clipeDoCorpo(corpo({ postura: 'pronta' })), 'Pronto');
+  assert.equal(clipeDoCorpo(corpo({ postura: 'rede' })), 'ProntoNaRede');
+  // Andando, as pernas sao do pack; devagar, o tronco continua pronto.
+  assert.equal(clipeDoCorpo(corpo({ postura: 'pronta', velocidade: 2 })), 'Walk');
+  assert.equal(camadaDoCorpo(corpo({ postura: 'pronta', velocidade: 2 })), 'ProntoAndando');
+  assert.equal(camadaDoCorpo(corpo({ postura: 'pronta', velocidade: 6 })), null, 'correndo, os bracos correm');
+  assert.equal(camadaDoCorpo(corpo({ postura: 'pronta' })), null, 'parado, o clipe ja e inteiro');
+  assert.equal(camadaDoCorpo(corpo({ velocidade: 2 })), null, 'no intervalo se anda solto');
+});
+
+test('os bracos armam antes do toque, com as pernas ainda correndo — e largam no gesto e no ar', () => {
+  const armado = { postura: 'pronta', preparo: 'manchete', velocidade: 6 } as const;
+  assert.equal(clipeDoCorpo(corpo(armado)), 'Run');
+  assert.equal(camadaDoCorpo(corpo(armado)), 'ArmaAManchete');
+  assert.equal(camadaDoCorpo(corpo({ ...armado, preparo: 'levantamento' })), 'ArmaOLevantamento');
+  assert.equal(camadaDoCorpo(corpo({ ...armado, preparo: 'ataque' })), 'Armada');
+  assert.equal(camadaDoCorpo(corpo({ ...armado, preparo: 'passada' })), 'Passada');
+  assert.equal(camadaDoCorpo(corpo({ ...armado, gesto: 'manchete' })), null);
+  assert.equal(camadaDoCorpo(corpo({ ...armado, noChao: false })), null);
+  assert.equal(camadaDoCorpo(corpo({ ...armado, mergulhando: true })), null);
+});
+
+test('o toca-aqui e de quem esta parado, e ganha do humor', () => {
+  assert.equal(clipeDoCorpo(corpo({ cumprimentando: true, humor: 'vibra' })), 'TocaAqui');
+  assert.equal(clipeDoCorpo(corpo({ cumprimentando: true, velocidade: 3 })), 'Walk');
+});
+
 test('a batida de pe e a cortada tem clipes proprios', () => {
   assert.equal(clipeDoCorpo(corpo({ gesto: 'ataque' })), 'Ataque');
   assert.equal(clipeDoCorpo(corpo({ gesto: 'cortada', noChao: false })), 'Cortada');
@@ -193,6 +225,10 @@ test('quem espera pra sacar segura a bola parado e andando, e larga pra bater', 
   // As pernas continuam sendo do corpo.
   assert.equal(clipeDoCorpo(corpo({ segurandoBola: true })), 'Idle');
   assert.equal(clipeDoCorpo(corpo({ segurandoBola: true, velocidade: 2 })), 'Walk');
+
+  // Segurando o botao, o braco que bate vai pra tras; armar outra coisa nao solta a bola.
+  assert.equal(camadaDoCorpo(corpo({ segurandoBola: true, preparo: 'saque' })), 'ArmaOSaque');
+  assert.equal(camadaDoCorpo(corpo({ segurandoBola: true, preparo: 'manchete' })), 'EsperaDoSaque');
 
   assert.equal(camadaDoCorpo(corpo()), null);
   assert.equal(camadaDoCorpo(corpo({ segurandoBola: true, gesto: 'saque' })), null, 'bateu segurando');

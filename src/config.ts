@@ -865,18 +865,88 @@ export const DUPLA = {
 } as const;
 
 /**
+ * A HORA do toque de quem esta' com os pes no chao (`horaDoToque`, em `core/contato.ts`).
+ *
+ * O alcance diz onde DA' pra tocar; isto diz onde e' BOM, que e' onde o corpo tem
+ * mao: na testa, no alto do braco, ou na plataforma. Alturas em metros dos pes.
+ */
+export const CONTATO = {
+  /** O levantamento: a bola logo acima da testa, com o cotovelo ainda dobrado. */
+  levantar: [1.75, 2.1],
+  /** Batendo de pe': no alto do braco esticado. Mais baixo que isso, a fita come o golpe. */
+  atacar: [2.05, 2.4],
+  /** A manchete: entre a coxa e a cintura de quem dobrou o joelho. */
+  manchete: [0.7, 1],
+  /**
+   * O que custa, em qualidade, cada metro fora dessas faixas e cada metro longe do
+   * corpo. So' escolhem o instante: a qualidade cobrada no toque continua a do `TOQUE`.
+   */
+  foraDaMao: 0.5,
+  longe: 0.12,
+  /** Quanto a bola mansa prefere a mao na testa a' manchete: sem isto quase ninguem levantava de toque. */
+  mansaPorCima: 0.16,
+  /** Segundos depois de a bola entrar no alcance em que o melhor contato pode estar. */
+  espera: 0.35,
+} as const;
+
+/**
+ * O corpo se preparando antes do toque (`Athlete.lerOPreparo`). Em segundos ate' ele.
+ * So' desenho: nada aqui muda quando nem como a bola sai.
+ */
+export const PREPARO = {
+  /** A plataforma, as maos na testa ou o braco armado. Antes disso ele ainda esta' correndo. */
+  antes: 0.3,
+  /** O braco do saque da CPU vai pra tras. */
+  saque: 0.45,
+  /** A ultima passada de quem vai pular pra cortar. */
+  passada: 0.26,
+  /** Mais perto da rede que isto (m), quem espera poe as maos no alto. */
+  naRede: 2.8,
+} as const;
+
+/**
+ * As maos indo ate' a bola no toque (`players/maosNaBola.ts`). So' desenho.
+ */
+export const MAOS = {
+  /** Segundos antes do toque em que os bracos comecam a ir. Quem bate vai de uma vez: e' uma pancada. */
+  antes: 0.16,
+  antesDeBater: 0.07,
+  /** Depois dele: quanto a mao fica onde a bola estava, e quanto leva pra voltar ao gesto. */
+  segura: 0.05,
+  volta: 0.16,
+  /** O corpo vai junto: no maximo isto pro lado (m), inclinando ate' aqui (rad) antes de escorregar. */
+  vai: 0.5,
+  inclina: 0.24,
+  /** Altura do ombro, que e' o braco da inclinacao. */
+  ombro: 1.4,
+  /** Pra cima: na ponta do pe', ou no ar. */
+  naPontaDoPe: 0.08,
+  noAr: 0.18,
+  /** O corpo chega em ~0,1 s. Mais rapido que isso ele salta de lugar. */
+  rapidez: 28,
+  /**
+   * O tanto a mais (m) que o salto APARECE, no alto. A bola se corta a 2,25 m dos pes
+   * (`HIT.maoNoAlto`) e a mao deste modelo chega a 1,95: quem sobe mais alcanca, e
+   * esticar o braco daria um boneco de borracha. O `Motor` nao sabe de nada disso.
+   */
+  saltoDeAtaque: 0.34,
+  salto: 0.1,
+} as const;
+
+/**
  * O anel que fecha em volta da bola: a leitura do QUANDO (ver `core/contato.ts`).
  */
 export const ANEL = {
   /**
-   * Segundos antes do alcance em que o anel surge.
+   * Segundos antes do toque em que o anel surge.
    *
    * A bola fica no alcance por 0,18 s, menos que o tempo de reacao de qualquer
-   * pessoa. Surgindo 0,55 s antes, sobra tempo de ver o anel, sentir o ritmo
-   * dele e clicar na hora — e nao e' tanto que vire uma bola com anel o jogo
-   * inteiro.
+   * pessoa. Surgindo antes, sobra tempo de ver o anel, sentir o ritmo dele e clicar
+   * na hora — e nao e' tanto que vire uma bola com anel o jogo inteiro.
    */
-  antecedencia: 0.55,
+  antecedencia: 0.62,
+  /** Segundos antes do toque em que ele ja' esta' fechado: o clique no dourado sai na hora. */
+  agora: 0.05,
   /** Quao aberto ele esta' quando a bola chega na ponta do braco. */
   naBorda: 0.34,
   /** Raio do anel, em raios da bola: fechado (abraca a bola) e recem-surgido. */
@@ -1041,27 +1111,14 @@ export const AI = {
   /** Intervalo entre recalculos do alvo de perseguicao. */
   decisionCooldown: 0.08,
 
-  /**
-   * Qualidade de contato que vale a pena esperar, pra IA e pro humano.
-   *
-   * Sem isto ela batia no primeiro quadro em que a bola entra no alcance — e
-   * esse quadro e' o PIOR de todos, com a bola a 1,3 m do corpo, na ponta do
-   * braco. Medido: metade dos toques dela queimava, e o motivo campeao de ponto
-   * virou "quatro toques", porque bola queimada fica em casa.
-   *
-   * Quem joga volei nao estoura o braco na primeira bola que passa perto: deixa
-   * ela chegar. Abaixo disto a IA espera, e so' bate mesmo se for a ultima
-   * chance.
-   */
-  qualidadeParaBater: 0.7,
+  /** Quantos metros atras da bola a CPU se planta pra manchete: e' o braco estendido, com o tronco em cima dele. */
+  umBraco: 0.45,
 
   /**
-   * Altura (a partir dos pes) em que esperar deixa de ser opcao.
-   *
-   * Abaixo disto a bola esta' saindo da faixa alcancavel: ou bate agora, mal,
-   * ou nao bate. Bater mal e' melhor que ver a bola cair.
+   * No AR, a qualidade de contato em que ja' se bate, pra IA e pro humano. Com os
+   * pes no chao quem escolhe o instante e' `CONTATO`.
    */
-  alturaDaUltimaChance: 0.5,
+  qualidadeParaBater: 0.7,
 
   /**
    * O bloqueio da CPU: vai pra rede quando a bola do outro vai descer a menos

@@ -51,16 +51,24 @@ const GESTOS: ReadonlySet<string> = new Set(Object.values(CLIPE_DO_TOQUE));
  */
 const CRUZAMENTO_DO_POUSO = 0.08;
 
+/** A do salto de ataque: os bracos vem de tras, e o corpo ja' esta' subindo. */
+const CRUZAMENTO_DO_SALTO = 0.1;
+
 /**
- * O peso da CAMADA contra o clipe de baixo.
+ * Quanto a CAMADA inteira manda nos ossos que escreve, de 0 a 1.
  *
  * O mixer do three nao tem mascara por osso: ele faz a media ponderada de
- * todo clipe ativo em cada osso. A camada so' escreve bracos e peito, entao
- * nas pernas o clipe de baixo continua sozinho (peso 1 de 1); nos bracos, 10
- * contra 1 da' 91% da camada — a mao segura a bola e ainda balanca um fio com
- * o passo, que e' o que uma mao de verdade faz.
+ * todo clipe ativo em cada osso. A camada so' escreve bracos e tronco, entao
+ * nas pernas o clipe de baixo continua sozinho; nos bracos sobram 9% dele — a
+ * mao segura a bola e ainda balanca um fio com o passo, que e' o que uma mao de
+ * verdade faz. Com 100% nao haveria peso que desse a conta (ver `misturarCamadas`).
  */
-const PESO_DA_CAMADA = 10;
+const TETO_DA_CAMADA = 0.91;
+/** Segundos pra uma camada entrar ou sair. Quem arma um golpe tem uns 0,3 s ate' a bola. */
+const CRUZAMENTO_DA_CAMADA = 0.13;
+
+/** As posturas de espera: cada atleta entra num ponto diferente delas, senao os quatro balancam juntos. */
+const ESPERAS: ReadonlySet<string> = new Set(['Pronto', 'ProntoNaRede']);
 
 /** Os ciclos de andar: trocar entre eles continua o passo, e nao recomeca. */
 const CICLOS: ReadonlySet<string> = new Set(['Walk', 'Run', 'Run_Back', 'Run_Left', 'Run_Right']);
@@ -127,6 +135,12 @@ export class Animador {
   private marcaTocada = -1;
   private camada: THREE.AnimationAction | null = null;
   private nomeDaCamada: string | null = null;
+  /**
+   * Quanto cada camada manda agora, de 0 a `TETO_DA_CAMADA`. A' mao pelo mesmo motivo
+   * dos `pesos`: a CPU arma a manchete, desiste e arma o ataque em menos de um decimo.
+   */
+  private readonly camadas = new Map<THREE.AnimationAction, number>();
+  private ritmoDaCamada = TETO_DA_CAMADA / CRUZAMENTO_DA_CAMADA;
   private readonly pes: PesNaCanela;
 
   constructor(private readonly raiz: THREE.Object3D, clipes: readonly THREE.AnimationClip[]) {
@@ -175,6 +189,7 @@ export class Animador {
     this.trocar(clipeDoCorpo(estado, this.nomeAtual), reiniciar);
     this.trocarCamada(camadaDoCorpo(estado));
     this.misturar(dt);
+    this.misturarCamadas(dt);
     this.mixer.update(dt);
     // Depois do mixer, sempre: e' a mistura que separa o pe' da canela.
     this.pes.aplicar();
@@ -183,16 +198,43 @@ export class Animador {
   /**
    * Liga, troca ou desliga a camada de cima.
    *
-   * Sai rapido (a mistura do gesto) porque quem a desliga quase sempre e' um
-   * gesto comecando — o saque — e a mao que segurava tem que largar a bola no
-   * mesmo instante em que o braco de bater sobe.
+   * Num gesto ela sai na mistura DELE: os bracos ja' estao na pose do contato, e a
+   * mao que segurava a bola do saque tem que larga-la quando o braco de bater sobe.
    */
   private trocarCamada(nome: string | null): void {
     if (nome === this.nomeDaCamada) return;
-    this.camada?.fadeOut(CRUZAMENTO_DO_GESTO);
-    this.camada = nome ? this.acoes.get(nome) ?? null : null;
-    this.camada?.reset().setEffectiveTimeScale(1).setEffectiveWeight(PESO_DA_CAMADA).fadeIn(CRUZAMENTO).play();
     this.nomeDaCamada = nome;
+    this.ritmoDaCamada = TETO_DA_CAMADA / (GESTOS.has(this.nomeAtual) ? CRUZAMENTO_DO_GESTO : CRUZAMENTO_DA_CAMADA);
+    this.camada = nome ? this.acoes.get(nome) ?? null : null;
+    if (!this.camada || this.camadas.has(this.camada)) return;
+    this.camada.reset().play();
+    this.camadas.set(this.camada, 0);
+  }
+
+  /**
+   * As que saem descem, a de agora sobe ate' o que sobrou do teto. O three pede PESO, e
+   * nao fracao: com o corpo somando 1, quem manda `i` pesa `i / (1 - todas)`.
+   */
+  private misturarCamadas(dt: number): void {
+    const passo = dt * this.ritmoDaCamada;
+    let todas = 0;
+    for (const [acao, quanto] of this.camadas) {
+      if (acao === this.camada) continue;
+      const novo = quanto - passo;
+      if (novo <= 1e-4) {
+        acao.stop();
+        this.camadas.delete(acao);
+        continue;
+      }
+      this.camadas.set(acao, novo);
+      todas += novo;
+    }
+    if (this.camada) {
+      const novo = Math.min(this.camadas.get(this.camada)! + passo, TETO_DA_CAMADA - todas);
+      this.camadas.set(this.camada, Math.max(0, novo));
+      todas += Math.max(0, novo);
+    }
+    for (const [acao, quanto] of this.camadas) acao.setEffectiveWeight(quanto / (1 - todas));
   }
 
   private trocar(nome: string, reiniciar = false): void {
@@ -219,6 +261,7 @@ export class Animador {
 
     const mistura = GESTOS.has(nome) ? CRUZAMENTO_DO_GESTO
       : nome === 'Aterrissagem' ? CRUZAMENTO_DO_POUSO
+      : nome === 'SaltoDeAtaque' ? CRUZAMENTO_DO_SALTO
       : CRUZAMENTO;
     this.ritmo = 1 / mistura;
 
@@ -240,7 +283,7 @@ export class Animador {
         const novo = proxima.getClip();
         const fase = this.atual.time / velho.duration - (PISADA.get(velho) ?? 0) + (PISADA.get(novo) ?? 0);
         proxima.time = (((fase % 1) + 1) % 1) * novo.duration;
-      }
+      } else if (ESPERAS.has(nome)) proxima.time = Math.random() * proxima.getClip().duration;
     }
     if (!vinhaSaindo) this.pesos.set(proxima, 0);
 
@@ -299,9 +342,8 @@ export class Animador {
  * as mesmas animacoes — e a conta do angulo e' o tipo de coisa que, duplicada,
  * fica certa num lugar e invertida no outro.
  *
- * NAO mexe em `gesto`, `marcaDoGesto`, `segurandoBola` nem `humor`: toque, saque
- * e ponto nao sao assunto do Motor, sao do `Hitter` e do `Match`. Quem tem um
- * preenche depois; o banhista deixa como esta'.
+ * So' o que e' do Motor: gesto, saque, preparo, postura e humor sao do `Hitter`, da
+ * partida e do lance. Quem tem um preenche depois; o banhista deixa como esta'.
  */
 export function estadoDoMotor(motor: Motor, out: EstadoDoCorpo): EstadoDoCorpo {
   _andar.copy(motor.velocidadeHorizontal);

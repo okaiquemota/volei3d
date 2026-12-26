@@ -36,12 +36,29 @@ function mix(...partes: Array<[number[], number]>): number[] {
 /** Uma pose: por osso, pra onde a ponta dele aponta. Osso ausente fica em repouso. */
 export type Pose = Record<string, number[]>;
 
+/**
+ * Onde os pes pisam, quando nao e' embaixo do quadril. Tudo em metros.
+ *
+ * Com os dois pes colados, todo gesto de pe' tinha a mesma metade de baixo: um
+ * soldado em posicao de sentido. Quem joga pisa largo, com um pe' na frente.
+ */
+export interface Base {
+  /** Cada pe' pra fora do quadril. */
+  abrir: number;
+  /** O pe' esquerdo este tanto a' frente, e o direito este tanto atras. */
+  passo?: number;
+  /** O quadril sai do meio dos pes: pra esquerda do corpo, e pra frente. */
+  peso?: readonly [number, number];
+}
+
 /** Um quadro-chave: um instante e a pose nele. */
 export interface Quadro {
   t: number;
   pose: Pose;
   /** Quanto o quadril desce, em metros. Ver `pernasDe`. */
   descer: number;
+  /** Sem ela, os pes ficam embaixo do quadril. */
+  base?: Base;
   /**
    * Torcao de um osso em torno de si mesmo, em radianos, depois de apontar.
    *
@@ -128,20 +145,38 @@ export interface MedidaDaPerna {
 }
 
 /**
- * As pernas que mantem o pe' no chao com o quadril `descer` metros mais baixo.
+ * As pernas que mantem os pes no chao com o quadril `descer` metros mais baixo, e
+ * o eixo em que cada joelho dobra.
  *
- * Coxa pra frente e canela pra tras, no MESMO angulo: assim o tornozelo desce
- * reto, sem sair de baixo do quadril. O angulo sai do cosseno do vao.
+ * Coxa e canela tem o mesmo comprimento, entao as duas fazem o MESMO angulo com a
+ * reta que vai do quadril ao tornozelo: a coxa pra frente dela, a canela pra tras.
+ * O angulo sai do cosseno do vao. Com os pes embaixo do quadril a reta e' a
+ * vertical; com a perna aberta ela inclina, e o eixo do joelho inclina junto —
+ * joelho e' dobradica, e os dois ossos dela tem que girar no mesmo eixo.
  */
-function pernasDe(descer: number, perna: MedidaDaPerna): Pose {
-  const vao = perna.quadril - descer - perna.tornozelo;
-  const cos = Math.min(1, Math.max(-1, vao / (2 * perna.osso)));
-  const dobra = Math.tan(Math.acos(cos));
-  return {
-    UpperLegR: mix([B, 1], [F, dobra]), LowerLegR: mix([B, 1], [T, dobra]),
-    UpperLegL: mix([B, 1], [F, dobra]), LowerLegL: mix([B, 1], [T, dobra]),
-  };
+function pernasDe(descer: number, perna: MedidaDaPerna, base: Base = PES_JUNTOS): { pose: Pose; joelho: Pose } {
+  const desce = perna.quadril - descer - perna.tornozelo;
+  const [pesoX, pesoZ] = base.peso ?? [0, 0];
+  const pose: Pose = {};
+  const joelho: Pose = {};
+  for (const [lado, s] of [['L', 1], ['R', -1]] as const) {
+    const x = s * base.abrir - pesoX;
+    const z = s * (base.passo ?? 0) - pesoZ;
+    const longe = Math.hypot(x, desce, z);
+    const u = [x / longe, -desce / longe, z / longe];
+    // A frente, sem a parte dela que vai ao longo da perna.
+    const k = [-u[2]! * u[0]!, -u[2]! * u[1]!, 1 - u[2]! * u[2]!];
+    const kk = Math.hypot(k[0]!, k[1]!, k[2]!);
+    const cos = Math.min(1, longe / (2 * perna.osso));
+    const sen = Math.sqrt(1 - cos * cos) / kk;
+    pose[`UpperLeg${lado}`] = u.map((c, i) => c * cos + k[i]! * sen);
+    pose[`LowerLeg${lado}`] = u.map((c, i) => c * cos - k[i]! * sen);
+    joelho[`UpperLeg${lado}`] = joelho[`LowerLeg${lado}`] = [desce, x, 0];
+  }
+  return { pose, joelho };
 }
+
+const PES_JUNTOS: Base = { abrir: 0 };
 
 /** Os ossos que `pernasDe` escreve. Entram em todo clipe, escritos ou nao. */
 const PERNAS = ['UpperLegR', 'LowerLegR', 'UpperLegL', 'LowerLegL'] as const;
@@ -171,6 +206,11 @@ const PES = [['FootL', 'LowerLegL'], ['FootR', 'LowerLegR']] as const;
  */
 function quadro(t: number, descer: number, pose: Pose, giros?: Record<string, number>): Quadro {
   return giros ? { t, descer, pose, giros } : { t, descer, pose };
+}
+
+/** Os mesmos quadros, pisando nesta base. */
+function sobre(base: Base, ...quadros: Quadro[]): Quadro[] {
+  return quadros.map((q) => ({ ...q, base }));
 }
 
 /** A pose do contato de um golpe, parada por `CONTATO` segundos. */
@@ -277,7 +317,8 @@ const MERGULHO: Receita = {
 const ATAQUE: Receita = {
   nome: 'Ataque',
   duracao: 0.5,
-  quadros: [
+  // O pe' contrario ao braco vai na frente: e' quem segura o corpo que vem atras do golpe.
+  quadros: sobre({ abrir: 0.07, passo: 0.15 },
     ...segurando(0, {
       // Quase na vertical e esticado: a mao tem que ser, sozinha, o ponto mais
       // alto do corpo.
@@ -305,7 +346,7 @@ const ATAQUE: Receita = {
       UpperArmL: mix([B, 3], [F, 0.6]), LowerArmL: mix([B, 3], [F, 0.6]),
       Chest: mix([C, 8], [F, 1]),
     }),
-  ],
+  ),
 };
 
 /**
@@ -437,7 +478,7 @@ const BLOQUEIO: Receita = {
 const MANCHETE: Receita = {
   nome: 'Manchete',
   duracao: 0.4,
-  quadros: [
+  quadros: sobre({ abrir: 0.17, passo: 0.07 },
     quadro(0, 0.15, {
       UpperArmR: mix([B, 2], [F, 1.5], [E, 0.5]), LowerArmR: mix([B, 2], [F, 1.6], [E, 0.4]),
       UpperArmL: mix([B, 2], [F, 1.5], [D, 0.5]), LowerArmL: mix([B, 2], [F, 1.6], [D, 0.4]),
@@ -458,7 +499,7 @@ const MANCHETE: Receita = {
       Abdomen: mix([C, 1], [F, 0.3]),
       Chest: mix([C, 7], [F, 1]),
     }),
-  ],
+  ),
 };
 
 /**
@@ -474,7 +515,7 @@ const MANCHETE: Receita = {
 const LEVANTAMENTO: Receita = {
   nome: 'Levantamento',
   duracao: 0.35,
-  quadros: [
+  quadros: sobre({ abrir: 0.08, passo: -0.09 },
     quadro(0, 0.12, {
       /**
        * Cotovelo QUASE na horizontal e antebraco subindo pra dentro. A mao para
@@ -498,39 +539,42 @@ const LEVANTAMENTO: Receita = {
       UpperArmL: mix([C, 1], [E, 2.5], [F, 0.8]), LowerArmL: mix([C, 1], [F, 0.8]),
       Chest: mix([C, 8], [F, 1]),
     }),
-  ],
+  ),
 };
 
 /**
- * SAQUE.
+ * SAQUE — por baixo, tirando a bola da palma.
  *
- * Quase o ataque, sem pulo e sem recolher perna. O que ele tem de proprio e' o
- * braco ESQUERDO: no contato ele ainda esta' no alto, caindo do lancamento —
- * porque a ancora da bola no saque fica do lado esquerdo do corpo, e uma mao
- * esquerda ja' recolhida faria a bola aparecer sozinha no ar.
+ * Era uma batida por cima da cabeca, e a bola saia da mao esquerda, na altura do
+ * peito: a mao que batia passava a 60 cm dela. O saque com os pes no chao sai da
+ * palma, entao o braco vem de baixo e de tras, como quem saca uma Jornada nas
+ * Estrelas — que e' o que a carga baixa ja' fazia. Por cima da cabeca e' o VIAGEM.
+ *
+ * O corpo passa do pe' de tras pro da frente enquanto o braco sobe.
  */
 const SAQUE: Receita = {
   nome: 'Saque',
   duracao: 0.55,
   quadros: [
-    ...segurando(0, {
-      UpperArmR: mix([C, 4], [F, 1]), LowerArmR: mix([C, 4], [F, 1.2]),
-      // Esticada pra FRENTE, na altura do ombro: e' a mao que acabou de largar
-      // a bola e ficou apontando pra ela. No alto, ao lado da outra, lia como
-      // comemoracao — e igual ao pulo e ao levantamento.
-      UpperArmL: mix([F, 2], [C, 0.5], [E, 0.6]), LowerArmL: mix([F, 2], [C, 0.4], [E, 0.3]),
-      Chest: mix([C, 9], [F, 1]),
-    }),
-    quadro(0.26, 0.04, {
-      UpperArmR: mix([F, 1.5], [B, 2]), LowerArmR: mix([B, 3], [F, 1]),
-      UpperArmL: mix([B, 1.5], [F, 1], [E, 0.5]), LowerArmL: mix([B, 2], [F, 1]),
-      Chest: mix([C, 5], [F, 2]),
-    }),
-    quadro(0.55, 0.06, {
-      UpperArmR: mix([B, 3], [F, 1]), LowerArmR: mix([B, 3], [F, 1]),
-      UpperArmL: mix([B, 3], [F, 0.6]), LowerArmL: mix([B, 3], [F, 0.6]),
-      Chest: mix([C, 8], [F, 1]),
-    }),
+    ...sobre({ abrir: 0.05, passo: 0.17, peso: [0, 0.05] },
+      ...segurando(0.05, {
+        UpperArmR: mix([F, 2], [B, 1.5], [E, 1]), LowerArmR: mix([F, 2], [B, 0.1], [E, 1]),
+        UpperArmL: mix([B, 1.6], [F, 1], [E, 0.9]), LowerArmL: mix([F, 1.6], [B, 0.4], [E, 0.8]),
+        Abdomen: mix([C, 3], [F, 0.7]),
+        Chest: mix([C, 6], [F, 1]),
+      })),
+    ...sobre({ abrir: 0.05, passo: 0.17, peso: [0, 0.1] },
+      quadro(0.24, 0.01, {
+        // O braco segue a bola pra cima, e para apontando pra onde ela foi.
+        UpperArmR: mix([F, 1.4], [C, 1.3], [E, 0.3]), LowerArmR: mix([C, 1.5], [F, 1]),
+        UpperArmL: mix([B, 2], [E, 1], [F, 0.2]), LowerArmL: mix([B, 1.6], [F, 1], [E, 0.4]),
+        Chest: mix([C, 9], [F, 0.4]),
+      }),
+      quadro(0.55, 0.05, {
+        UpperArmR: mix([B, 2.5], [F, 1.2]), LowerArmR: mix([B, 1.6], [F, 1.6]),
+        UpperArmL: mix([B, 3], [F, 0.6]), LowerArmL: mix([B, 3], [F, 0.8]),
+        Chest: mix([C, 8], [F, 1]),
+      })),
   ],
 };
 
@@ -545,7 +589,7 @@ const SAQUE: Receita = {
 const ATERRISSAGEM: Receita = {
   nome: 'Aterrissagem',
   duracao: 0.3,
-  quadros: [
+  quadros: sobre({ abrir: 0.14, passo: 0.05 },
     quadro(0, 0.17, {
       UpperArmR: mix([B, 3], [F, 1], [D, 0.4]), LowerArmR: mix([B, 2], [F, 1.2]),
       UpperArmL: mix([B, 3], [F, 1], [E, 0.4]), LowerArmL: mix([B, 2], [F, 1.2]),
@@ -556,7 +600,7 @@ const ATERRISSAGEM: Receita = {
       UpperArmL: mix([B, 4], [F, 0.5]), LowerArmL: mix([B, 4], [F, 0.6]),
       Chest: mix([C, 8], [F, 0.6]),
     }),
-  ],
+  ),
 };
 
 /**
@@ -591,9 +635,210 @@ const ESPERA_DO_SAQUE: Receita = {
   ],
 };
 
+/**
+ * O braco que vai sacar: pra tras e pra baixo, enquanto a esquerda segura a bola.
+ * Entra quando o jogador segura o botao, e o tronco se inclina em cima dela.
+ */
+const ARMA_O_SAQUE: Receita = {
+  nome: 'ArmaOSaque',
+  duracao: 0.45,
+  camada: true,
+  quadros: [
+    quadro(0, 0, {
+      ...ESPERA_DO_SAQUE.quadros[0]!.pose,
+      UpperArmR: mix([B, 3], [T, 0.8], [D, 0.5]), LowerArmR: mix([B, 3], [F, 0.3]),
+    }, ESPERA_DO_SAQUE.quadros[0]!.giros),
+    quadro(0.45, 0, {
+      ...ESPERA_DO_SAQUE.quadros[0]!.pose,
+      UpperArmR: mix([B, 1.5], [T, 2], [D, 0.6]), LowerArmR: mix([B, 1.7], [T, 1.7], [D, 0.3]),
+      Abdomen: mix([C, 4], [F, 1]),
+      Chest: mix([C, 5], [F, 1]),
+    }, ESPERA_DO_SAQUE.quadros[0]!.giros),
+  ],
+};
+
+/**
+ * ARMAR — o corpo se preparando ANTES de a bola chegar.
+ *
+ * Todo gesto aqui comeca no contato, porque o toque so' se sabe depois de dado. Mas
+ * que a bola VEM da' pra saber antes, e e' a preparacao que faz o olho entender o
+ * golpe: plataforma formada esperando a bola, maos na testa, braco armado atras da
+ * cabeca. Sao camadas (as pernas continuam correndo ate' a bola), e cada uma termina
+ * onde o gesto dela comeca.
+ */
+function armar(nome: string, gesto: Receita): Receita {
+  const { Chest, Abdomen, UpperArmR, LowerArmR, UpperArmL, LowerArmL } = gesto.quadros[0]!.pose;
+  const pose: Pose = {
+    UpperArmR: UpperArmR!, LowerArmR: LowerArmR!, UpperArmL: UpperArmL!, LowerArmL: LowerArmL!, Chest: Chest!,
+    ...(Abdomen ? { Abdomen } : {}),
+  };
+  return { nome, duracao: 0.2, camada: true, quadros: [quadro(0, 0, pose), quadro(0.2, 0, pose)] };
+}
+
+const ARMA_A_MANCHETE = armar('ArmaAManchete', MANCHETE);
+const ARMA_O_LEVANTAMENTO = armar('ArmaOLevantamento', LEVANTAMENTO);
+
+/**
+ * O arco de quem vai bater: cotovelo direito atras e no alto, mao ao lado da
+ * orelha; o esquerdo aponta a bola. O peito gira junto, abrindo o ombro que bate.
+ */
+const BRACO_ARMADO: Pose = {
+  // Aberto pro LADO: atras da cabeca, a camera de jogo (nas costas) nao via braco nenhum.
+  UpperArmR: mix([D, 2.2], [C, 0.9], [T, 0.9]), LowerArmR: mix([C, 1.7], [T, 0.9], [D, 0.1]),
+  UpperArmL: mix([C, 1.2], [F, 1.3], [E, 0.8]), LowerArmL: mix([C, 1.8], [F, 1.1], [E, 0.4]),
+  Chest: mix([C, 6], [T, 1]),
+};
+const PEITO_ABERTO = { Chest: -0.45 };
+
+/** Vai atacar com os pes no chao: e' o que se ve' enquanto a barra enche. */
+const ARMADA: Receita = {
+  nome: 'Armada',
+  duracao: 0.3,
+  camada: true,
+  quadros: [quadro(0, 0, BRACO_ARMADO, { Chest: -0.25 }), quadro(0.3, 0, BRACO_ARMADO, PEITO_ABERTO)],
+};
+
+/** A ultima passada antes de pular pra cortar: os dois bracos vao pra tras. */
+const PASSADA: Receita = {
+  nome: 'Passada',
+  duracao: 0.22,
+  camada: true,
+  quadros: [
+    quadro(0, 0, {
+      UpperArmR: mix([B, 2], [T, 0.8], [D, 0.4]), LowerArmR: mix([B, 2], [T, 0.4]),
+      UpperArmL: mix([B, 2], [T, 0.8], [E, 0.4]), LowerArmL: mix([B, 2], [T, 0.4]),
+      Abdomen: mix([C, 3], [F, 0.8]), Chest: mix([C, 4], [F, 1]),
+    }),
+    quadro(0.22, 0, {
+      UpperArmR: mix([B, 1], [T, 2], [D, 0.5]), LowerArmR: mix([B, 0.7], [T, 2], [D, 0.2]),
+      UpperArmL: mix([B, 1], [T, 2], [E, 0.5]), LowerArmL: mix([B, 0.7], [T, 2], [E, 0.2]),
+      Abdomen: mix([C, 2], [F, 1]), Chest: mix([C, 3], [F, 1.2]),
+    }),
+  ],
+};
+
+/**
+ * SALTO DE ATAQUE — o corpo em arco, no ar, esperando a bola descer.
+ *
+ * O `Pulo` e' de quem bloqueia: dois bracos retos. Quem sobe pra bater sobe com os
+ * dois e abre: um arma, o outro aponta. E' a silhueta que diz ao adversario, de
+ * longe, que vem pancada.
+ */
+const SALTO_DE_ATAQUE: Receita = {
+  nome: 'SaltoDeAtaque',
+  duracao: 0.34,
+  quadros: [
+    quadro(0, 0, {
+      UpperArmR: mix([F, 1.4], [C, 0.9], [D, 0.5]), LowerArmR: mix([C, 1.4], [F, 0.8]),
+      UpperArmL: mix([F, 1.4], [C, 0.9], [E, 0.4]), LowerArmL: mix([C, 1.4], [F, 0.9]),
+      Chest: mix([C, 8], [F, 0.4]),
+      UpperLegR: mix([B, 6], [T, 0.2]), LowerLegR: mix([B, 6], [T, 1]),
+      UpperLegL: mix([B, 6], [F, 0.3]), LowerLegL: mix([B, 6], [T, 0.8]),
+    }),
+    quadro(0.16, 0, {
+      ...BRACO_ARMADO,
+      UpperLegR: mix([B, 4], [F, 0.1]), LowerLegR: mix([B, 1.5], [T, 1.7]),
+      UpperLegL: mix([B, 4], [F, 0.5]), LowerLegL: mix([B, 1.7], [T, 1.5]),
+    }, PEITO_ABERTO),
+    quadro(0.34, 0, {
+      ...BRACO_ARMADO,
+      Chest: mix([C, 5], [T, 1.1]),
+      UpperLegR: mix([B, 3], [F, 0.1]), LowerLegR: mix([B, 1], [T, 2]),
+      UpperLegL: mix([B, 3], [F, 0.4]), LowerLegL: mix([B, 1.2], [T, 1.8]),
+    }, PEITO_ABERTO),
+  ],
+};
+
+/**
+ * TOCA AQUI — a mao direita vai no alto, ao encontro da do parceiro.
+ *
+ * Os dois ficam de frente, e a direita de um fica na frente da esquerda do outro:
+ * por isso a mao puxa pro meio. Quem junta as duas no mesmo ponto e' `Alcance`.
+ */
+const TOCA_AQUI: Receita = {
+  nome: 'TocaAqui',
+  duracao: 0.62,
+  quadros: sobre({ abrir: 0.08, passo: -0.1 },
+    quadro(0, 0.02, {
+      UpperArmR: mix([D, 1], [C, 0.6], [T, 0.2]), LowerArmR: mix([C, 2], [F, 0.3]),
+      UpperArmL: mix([B, 3], [E, 0.7]), LowerArmL: mix([B, 1.5], [F, 1]),
+      Chest: mix([C, 9], [T, 0.5]),
+    }),
+    quadro(0.16, 0, {
+      UpperArmR: mix([F, 1.6], [C, 0.9], [E, 0.3]), LowerArmR: mix([C, 1.5], [F, 1.2], [E, 0.3]),
+      UpperArmL: mix([B, 3], [E, 0.8], [T, 0.4]), LowerArmL: mix([B, 1.6], [F, 1]),
+      Chest: mix([C, 8], [F, 0.8]),
+    }),
+    quadro(0.27, 0, {
+      UpperArmR: mix([F, 1.6], [C, 0.8], [E, 0.3]), LowerArmR: mix([C, 1.5], [F, 1.2], [E, 0.3]),
+      UpperArmL: mix([B, 3], [E, 0.8], [T, 0.4]), LowerArmL: mix([B, 1.6], [F, 1]),
+      Chest: mix([C, 8], [F, 0.8]),
+    }),
+    quadro(0.62, 0.02, {
+      UpperArmR: mix([B, 3], [F, 0.7], [D, 0.3]), LowerArmR: mix([B, 2], [F, 1]),
+      UpperArmL: mix([B, 3], [E, 0.4]), LowerArmL: mix([B, 2.4], [F, 0.8]),
+      Chest: mix([C, 9], [F, 0.4]),
+    }),
+  ),
+};
+
 /** O mesmo quadro do comeco, no fim: e' o que fecha um ciclo sem tranco. */
 function emCiclo(duracao: number, ...quadros: Quadro[]): Quadro[] {
   return [...quadros, { ...quadros[0]!, t: duracao }];
+}
+
+/**
+ * PRONTO — quem espera a bola do outro lado.
+ *
+ * O `Idle` do pack e' de quem espera um onibus: com a bola em jogo, os tres que nao
+ * iam nela pareciam estatuas. Aqui o corpo desce, pisa largo, poe as maos na frente
+ * e troca o peso de um pe' pro outro. As maos ficam BAIXAS e separadas: juntas elas
+ * diriam manchete antes da hora.
+ */
+const PRONTO: Receita = {
+  nome: 'Pronto',
+  duracao: 1.16,
+  ciclo: true,
+  quadros: emCiclo(1.16, ...balanco(1.16, 0.15, 0.03, { abrir: 0.2, passo: 0.06 }, 0.045, (alto) => ({
+    UpperArmR: mix([B, 2], [F, 1], [D, 0.75]), LowerArmR: mix([F, 2], [B, 0.55 - alto * 0.2], [E, 0.35]),
+    UpperArmL: mix([B, 2], [F, 1], [E, 0.75]), LowerArmL: mix([F, 2], [B, 0.55 - alto * 0.2], [D, 0.35]),
+    Abdomen: mix([C, 1], [F, 0.42]),
+    Chest: mix([C, 4], [F, 1]),
+  }))),
+};
+
+/**
+ * PRONTO NA REDE — quem espera pra bloquear: em pe', joelho solto, as maos na altura
+ * do rosto. De longe e' a diferenca entre "vai defender" e "vai subir".
+ */
+const PRONTO_NA_REDE: Receita = {
+  nome: 'ProntoNaRede',
+  duracao: 1,
+  ciclo: true,
+  quadros: emCiclo(1, ...balanco(1, 0.09, 0.03, { abrir: 0.12 }, 0.035, (alto) => ({
+    UpperArmR: mix([D, 1], [B, 0.6], [F, 1.2]), LowerArmR: mix([C, 2.4 + alto * 0.3], [F, 0.9]),
+    UpperArmL: mix([E, 1], [B, 0.6], [F, 1.2]), LowerArmL: mix([C, 2.4 + alto * 0.3], [F, 0.9]),
+    Abdomen: mix([C, 5], [F, 1]),
+    Chest: mix([C, 8], [F, 1]),
+  }))),
+};
+
+/** Andando devagar com a bola em jogo: as pernas do `Walk`, e o tronco de quem esta' pronto. */
+const PRONTO_ANDANDO: Receita = {
+  nome: 'ProntoAndando',
+  duracao: 0.2,
+  camada: true,
+  quadros: [0, 0.2].map((t) => quadro(t, 0, PRONTO.quadros[0]!.pose)),
+};
+
+/** O peso indo de um pe' pro outro em quatro tempos: em cima deles o corpo sobe um palmo de nada. */
+function balanco(
+  duracao: number, descer: number, sobe: number, base: Base, peso: number, pose: (alto: number) => Pose,
+): Quadro[] {
+  return [1, 0, -1, 0].map((lado, i) => ({
+    ...quadro((i * duracao) / 4, descer - (i % 2) * sobe, pose(i % 2)),
+    base: { ...base, peso: [lado * peso, 0.02] as const },
+  }));
 }
 
 /**
@@ -610,7 +855,7 @@ const VIBRA: Receita = {
   duracao: 0.58,
   ciclo: true,
   punho: true,
-  quadros: emCiclo(0.58,
+  quadros: emCiclo(0.58, ...sobre({ abrir: 0.15, passo: 0.05 },
     quadro(0, 0.01, {
       UpperArmR: mix([D, 1.6], [C, 0.9], [F, 0.3]), LowerArmR: mix([C, 3], [D, 0.3], [F, 0.3]),
       UpperArmL: mix([B, 2], [E, 0.9], [T, 0.4]), LowerArmL: mix([F, 1.6], [B, 0.5], [D, 0.4]),
@@ -627,7 +872,7 @@ const VIBRA: Receita = {
       UpperArmL: mix([B, 2], [E, 1], [T, 0.6]), LowerArmL: mix([F, 1.7], [D, 0.4]),
       Chest: mix([C, 7], [F, 0.4]),
     }),
-  ),
+  )),
 };
 
 /**
@@ -641,7 +886,7 @@ const COMEMORA: Receita = {
   nome: 'Comemora',
   duracao: 0.66,
   ciclo: true,
-  quadros: emCiclo(0.66,
+  quadros: emCiclo(0.66, ...sobre({ abrir: 0.13 },
     quadro(0, 0, {
       UpperArmR: mix([C, 2], [D, 1.7]), LowerArmR: mix([C, 2.6], [D, 1]),
       UpperArmL: mix([C, 2], [E, 1.7]), LowerArmL: mix([C, 2.6], [E, 1]),
@@ -652,7 +897,7 @@ const COMEMORA: Receita = {
       UpperArmL: mix([C, 1.1], [E, 2]), LowerArmL: mix([C, 2.4], [E, 0.7], [F, 0.3]),
       Chest: mix([C, 8], [F, 0.6]),
     }),
-  ),
+  )),
 };
 
 /** SALTO DE FESTA — a mesma comemoracao no ar: o V se abre e os pes vao pra tras. */
@@ -687,7 +932,7 @@ const SALTO_DE_FESTA: Receita = {
 const LAMENTA: Receita = {
   nome: 'Lamenta',
   duracao: 1.5,
-  quadros: [
+  quadros: sobre({ abrir: 0.07 },
     quadro(0, 0.02, {
       UpperArmR: mix([C, 0.6], [D, 2], [F, 0.8]), LowerArmR: mix([C, 1.5], [E, 1.1]),
       UpperArmL: mix([C, 0.6], [E, 2], [F, 0.8]), LowerArmL: mix([C, 1.5], [D, 1.1]),
@@ -705,12 +950,13 @@ const LAMENTA: Receita = {
       Abdomen: mix([C, 3], [F, 0.9]),
       Chest: mix([C, 4], [F, 1.2]),
     }),
-  ],
+  ),
 };
 
 export const RECEITAS: readonly Receita[] = [
-  PULO, MERGULHO, ATAQUE, CORTADA, LARGADA, BLOQUEIO, MANCHETE, LEVANTAMENTO, SAQUE, ATERRISSAGEM, ESPERA_DO_SAQUE,
-  VIBRA, COMEMORA, SALTO_DE_FESTA, LAMENTA,
+  PULO, MERGULHO, ATAQUE, CORTADA, LARGADA, BLOQUEIO, MANCHETE, LEVANTAMENTO, SAQUE, ATERRISSAGEM, SALTO_DE_ATAQUE,
+  ESPERA_DO_SAQUE, ARMA_O_SAQUE, ARMA_A_MANCHETE, ARMA_O_LEVANTAMENTO, ARMADA, PASSADA,
+  PRONTO, PRONTO_NA_REDE, PRONTO_ANDANDO, TOCA_AQUI, VIBRA, COMEMORA, SALTO_DE_FESTA, LAMENTA,
 ];
 
 /**
@@ -932,7 +1178,10 @@ export function montarClipes(
        * `pernasDe` sobe o tornozelo, e o pe' era gravado `descer` metros acima
        * da areia — 12 cm no fim do ataque. O teste da sola pegou.
        */
-      corpo?.position.set(corpoRepouso.x, corpoRepouso.y - quadro.descer, corpoRepouso.z);
+      const [pesoX, pesoZ] = quadro.base?.peso ?? [0, 0];
+      const quadrilX = corpoRepouso.x + pesoX;
+      const quadrilZ = corpoRepouso.z + pesoZ;
+      corpo?.position.set(quadrilX, corpoRepouso.y - quadro.descer, quadrilZ);
       // Quadril reto e tronco compensado, como a caminhada do pack. A camada
       // nao: ela toca por cima do Idle, que mantem o quadril virado.
       if (!camada) {
@@ -942,7 +1191,8 @@ export function montarClipes(
       raiz.updateMatrixWorld(true);
 
       // As pernas por baixo, o que a receita escreveu por cima.
-      const pose: Pose = camada ? quadro.pose : { ...pernasDe(quadro.descer, perna), ...quadro.pose };
+      const pernas = pernasDe(quadro.descer, perna, quadro.base);
+      const pose: Pose = camada ? quadro.pose : { ...pernas.pose, ...quadro.pose };
 
       for (const nome of emOrdem) {
         const direcao = pose[nome];
@@ -950,7 +1200,9 @@ export function montarClipes(
         if (!direcao && !giro) continue;   // nada neste quadro: fica no repouso
 
         const osso = ossos.get(nome)!;
-        if (direcao && ehPerna(nome)) orientarPerna(osso, perna.lateral.get(nome)!, direcao, _local);
+        if (direcao && ehPerna(nome)) {
+          orientarPerna(osso, perna.lateral.get(nome)!, direcao, nome in quadro.pose ? E : pernas.joelho[nome]!, _local);
+        }
         else if (direcao) apontar(osso, eixos.get(nome)!, direcao, _local, ref);
         else _local.copy(osso.quaternion);
         if (giro) _local.multiply(_torcao.setFromAxisAngle(eixos.get(nome)!, giro));
@@ -963,7 +1215,7 @@ export function montarClipes(
         valores.get(nome)!.push(q.x, q.y, q.z, q.w);
       }
 
-      alturas.push(corpoRepouso.x, corpoRepouso.y - quadro.descer, corpoRepouso.z);
+      alturas.push(quadrilX, corpoRepouso.y - quadro.descer, quadrilZ);
 
       const noAr = PERNAS.some((n) => n in quadro.pose);
       pes.forEach((pe, i) => {
@@ -1081,12 +1333,14 @@ function ortogonal(v: THREE.Vector3, eixo: THREE.Vector3): THREE.Vector3 {
 /**
  * O quaternion LOCAL da coxa ou da canela, apontada pra `direcao` e sem torcao.
  *
- * Duas bases: a do mundo (o lado do corpo, a direcao, e o que sobra) e a do
- * osso (o eixo do joelho, o +Y, e o que sobra). O giro leva uma na outra.
+ * Duas bases: a do mundo (`joelho`, a direcao, e o que sobra) e a do osso (o eixo
+ * do joelho, o +Y, e o que sobra). O giro leva uma na outra.
  */
-function orientarPerna(osso: THREE.Bone, lateral: THREE.Vector3, direcao: number[], out: THREE.Quaternion): void {
+function orientarPerna(
+  osso: THREE.Bone, lateral: THREE.Vector3, direcao: number[], joelho: number[], out: THREE.Quaternion,
+): void {
   _by.set(direcao[0]!, direcao[1]!, direcao[2]!).normalize();
-  ortogonal(_bx.set(1, 0, 0), _by);
+  ortogonal(_bx.set(joelho[0]!, joelho[1]!, joelho[2]!), _by);
   _bz.crossVectors(_bx, _by);
   _giroMundo.setFromRotationMatrix(_base.makeBasis(_bx, _by, _bz));
 
