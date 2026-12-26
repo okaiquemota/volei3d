@@ -63,6 +63,14 @@ export class Hitter {
   /** Erro aleatorio aplicado ao alvo, em metros. Zero no humano. */
   ruidoDeMira = 0;
 
+  /**
+   * Quanto desse erro vale quando a bola fica em casa, e ate' onde ela sobe la'.
+   * Sozinho, quem arma arma pra si mesmo e precisa do tempo; em dupla o parceiro
+   * ja' esta' embaixo (`DUPLA`).
+   */
+  erroAoArmar = 1;
+  apices: { passe: number; levantamento: number } = { passe: HIT.bumpApex, levantamento: HIT.setApex };
+
   /** Ultima acao executada — o HUD e a depuracao leem daqui. */
   ultimaAcao: Acao | null = null;
 
@@ -248,7 +256,8 @@ export class Hitter {
     // proprio campo, e tremer ali so' estragaria a jogada.
     const ehAtaque = ehPancada(acao);
     const base = ehAtaque ? ATAQUE.espalhamentoDaBatida : 0;
-    this.aplicarRuido(alvoNoChao, _alvo, qualidade, erroDaCarga + base);
+    const emCasa = !ehAtaque && acao !== 'largada' && !this.cruzaARede(court, de, alvoNoChao);
+    this.aplicarRuido(alvoNoChao, _alvo, qualidade, erroDaCarga + base, emCasa ? this.erroAoArmar : 1);
     // A largada mira a um palmo da rede: o erro nao pode trazer o alvo pro lado
     // de quem largou, senao a bola cairia no pe' dele "de proposito".
     if (acao === 'largada') this.manterDoOutroLado(court, por.side, _alvo);
@@ -405,7 +414,7 @@ export class Hitter {
   }
 
   private apicePara(acao: Acao, alturaDeContato: number): number {
-    const base = acao === 'manchete' ? HIT.bumpApex : HIT.setApex;
+    const base = acao === 'manchete' ? this.apices.passe : this.apices.levantamento;
 
     // O apice tem que estar acima do ponto de contato, senao nao ha' parabola.
     return Math.max(base, alturaDeContato + 0.6);
@@ -556,10 +565,11 @@ export class Hitter {
     out: THREE.Vector3,
     qualidade = 1,
     erroDaCarga = 0,
+    fatorDaMira = 1,
   ): void {
     out.copy(alvo);
 
-    const espalhamento = this.ruidoDeMira
+    const espalhamento = this.ruidoDeMira * fatorDaMira
       + (1 - clamp(qualidade, 0, 1)) * TOQUE.erroMaximo
       + Math.max(0, erroDaCarga);
     if (espalhamento <= 0.001) return;

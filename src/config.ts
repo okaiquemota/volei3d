@@ -390,6 +390,8 @@ export const HIT = {
   reachRadius: 1.3,
   /** Altura maxima alcancavel, a partir dos pes. */
   verticalReach: 2.7,
+  /** Onde a mao esta' com o braco esticado pra cima: e' ate' aqui que a bola desce na cortada. */
+  maoNoAlto: 2.3,
   /** Quanto abaixo dos pes ainda conta como alcance (bola rasteira). */
   lowReach: 0.35,
   /** Intervalo minimo entre dois toques do mesmo atleta. */
@@ -742,6 +744,96 @@ export const TOQUE = {
 } as const;
 
 /**
+ * DUPLAS: dois de cada lado, que e' como se joga na praia (`match/dupla.ts`).
+ *
+ * Tudo em metros do campo de quem joga: `x` e' de lado, `rede` e' a distancia
+ * ate' a rede (0 nela, 8 na linha de fundo).
+ */
+export const DUPLA = {
+  /** Esperando o saque ou o ataque: a quadra dividida ao meio, um de cada lado. */
+  base: { x: 2, rede: 5.3 },
+  /** Quem nao saca espera aqui, perto da rede: e' de onde se sobe pro bloqueio. */
+  frente: { x: 1.4, rede: 2.3 },
+  /** Com um na rede, o outro cuida do fundo sozinho, na diagonal da bola. */
+  fundo: { diagonal: 0.4, rede: 5.8 },
+  /** Mais perto da rede que isto, o corpo conta como "la' na frente". */
+  naRede: 3,
+
+  /**
+   * De quem e' a bola: de quem chega antes. Tres vantagens, em segundos de
+   * corrida (0,1 s sao uns 65 cm):
+   * - `quemJoga`: na duvida ela e' sua. Quem passa e' quem corta, e o jogo e' seu;
+   * - `troca`: quanto o outro tem que chegar ANTES pra tomar uma bola que ja' tem
+   *   dono. Sem isso ela trocava de mao a cada passo de voces dois;
+   * - `caido`: o preco de estar no chao ou no ar.
+   * Faltando `decidida` segundos pra cair, ela nao muda mais de dono — so' se quem
+   * ia nao chega e o outro chega.
+   */
+  dono: { quemJoga: 0.12, troca: 0.22, caido: 0.7, decidida: 0.5 },
+  /**
+   * "Minha!" leva um instante pra ser dito: segundos que a CPU soma a' reacao dela
+   * na bola que vem do outro lado. `chamar` e' em toda bola; `noMeio` e' o que a
+   * bola exatamente entre os dois custa a mais, e some quando um deles chega
+   * `folga` segundos antes do outro. E' o que faz do meio um bom lugar pra atacar.
+   */
+  hesita: { chamar: 0.08, noMeio: 0.12, folga: 0.3 },
+
+  /**
+   * O passe vai pro meio, perto da rede, um pouco puxado pra quem passou e pra
+   * quem vai levantar. Puxado demais pro corpo deles, passe e levantamento se
+   * empilhavam na lateral, e quem cortava ficava espremido contra a antena.
+   */
+  passe: { rede: 2, doPassador: 0.25, doLevantador: 0.2, limite: 1.5, espera: 0.2 },
+  /**
+   * O levantamento: na faixa de quem vai cortar, a um passo da rede, e nunca em
+   * cima de quem levantou (`afasta`): dois corpos no mesmo lugar e nenhum corta.
+   */
+  levantamento: { rede: 1.15, afasta: 1.5, limite: 3.1 },
+  /** Onde quem vai cortar espera a bola subir: longe o bastante pra ter passada. */
+  passada: { rede: 3.7, limite: 2.9 },
+  /** Atras de quem corta, pro bloqueio que volta. */
+  cobertura: { rede: 3.6, meio: 0.45 },
+
+  /**
+   * Apices do passe e do levantamento (m). Mais baixos que os do um contra um
+   * (`HIT`): quem vai na bola ja' esta' perto dela, e a bola nao sai do quadro.
+   */
+  apiceDoPasse: 4.3,
+  apiceDoLevantamento: 4.7,
+  /** O erro de mira da CPU ao armar, em fracao do de ataque: o alvo esta' do lado. */
+  erroAoArmar: 0.45,
+
+  /**
+   * Devolver de primeira, em dupla, e' jogar fora um parceiro: a chance de NAO
+   * armar (`chanceDeArmar`) cai a esta fracao. O FACIL ainda devolve um quarto das
+   * bolas; o DIFICIL, quase nenhuma.
+   */
+  devolveDePrimeira: 0.35,
+  /** Chance de atacar de segunda, no lugar de levantar, com a bola colada na rede. */
+  ataqueDeSegunda: 0.1,
+  /**
+   * O bloqueio da CPU em dupla: a chance dela vezes `vezes`, mais `mais`, ate' o
+   * teto. Com alguem cuidando do fundo subir na rede custa menos que sozinho.
+   */
+  bloqueio: { vezes: 1.4, mais: 0.1, teto: 0.85 },
+  /**
+   * Com dois defendendo, mira sorteada cai quase sempre no colo de alguem. A CPU
+   * sorteia ate' este tanto de alvos e fica com o mais longe dos dois: quantos,
+   * depende da LEITURA dela.
+   */
+  olhadas: 4,
+  /** Quem passa pela frente das maos do bloqueio perde isto (m) na escolha do alvo. */
+  contraOBloqueio: 2.5,
+  /**
+   * Os dois parceiros nao se atravessam: mais perto que isto (m), quem nao vai na
+   * bola e' empurrado (m/s² por metro). A 45 cm da' 52, mais que os 45 que as pernas
+   * dele fazem contra.
+   */
+  espaco: 0.85,
+  empurraoDoEspaco: 130,
+} as const;
+
+/**
  * O anel que fecha em volta da bola: a leitura do QUANDO (ver `core/contato.ts`).
  */
 export const ANEL = {
@@ -854,15 +946,17 @@ export interface AiSkill {
   chanceDeViagem: number;
   /** Chance de se jogar na bola que correndo nao da'. Um sorteio por bola lida. */
   chanceDeMergulhar: number;
+  /** Em dupla, quanto ela procura o buraco na defesa antes de bater, de 0 a 1. Ver `DUPLA.olhadas`. */
+  visao: number;
 }
 
 export const AI_SKILL: Record<'facil' | 'normal' | 'dificil', AiSkill> = {
   facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.4, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85,
-    chanceDeLargada: 0.06, chanceDeBloquear: 0, chanceDeViagem: 0, chanceDeMergulhar: 0.1 },
+    chanceDeLargada: 0.06, chanceDeBloquear: 0, chanceDeViagem: 0, chanceDeMergulhar: 0.1, visao: 0 },
   normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 1.1, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4,
-    chanceDeLargada: 0.1, chanceDeBloquear: 0.2, chanceDeViagem: 0.15, chanceDeMergulhar: 0.3 },
+    chanceDeLargada: 0.1, chanceDeBloquear: 0.2, chanceDeViagem: 0.15, chanceDeMergulhar: 0.3, visao: 0.35 },
   dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.8, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15,
-    chanceDeLargada: 0.12, chanceDeBloquear: 0.45, chanceDeViagem: 0.5, chanceDeMergulhar: 0.6 },
+    chanceDeLargada: 0.12, chanceDeBloquear: 0.45, chanceDeViagem: 0.5, chanceDeMergulhar: 0.6, visao: 1 },
 };
 
 /**
@@ -939,10 +1033,30 @@ export const AI = {
   bloqueio: { perto: 3.4, daRede: 0.55, reacao: 0.45 },
 
   /**
-   * Quando a CPU larga mais: o outro esta' no ar na rede (o bloqueio dele nao
-   * alcanca a largada), ou parado la' atras (`fundo`, em metros da rede).
+   * Quando a CPU larga mais: alguem esta' no ar na rede (o bloqueio nao alcanca a
+   * largada), ou nao ha' ninguem mais perto dela que `fundo` metros. A dois a base
+   * ja' e' atras, e `fundoDaDupla` e' ela com um passo de folga.
    */
-  largada: { contraBloqueio: 3, contraFundo: 1.6, fundo: 5.4, teto: 0.8 },
+  largada: { contraBloqueio: 3, contraFundo: 1.6, fundo: 5.4, fundoDaDupla: 4.7, teto: 0.8 },
+
+  /**
+   * A cortada da CPU: o ponto em que a bola DESCE pela altura da mao dela la' em
+   * cima (o pulo mais `mao`, em metros).
+   *
+   * - fica `atras` dele: bate-se com a bola na frente do corpo;
+   * - so' sai correndo na hora de chegar junto (com `folga` segundos): e' a passada
+   *   que vira pulo. Chegando cedo ela esperava parada embaixo da bola e subia reta,
+   *   como quem alcanca uma prateleira. A menos de `passada` metros nao ha' corrida
+   *   pra guardar;
+   * - pula com a bola a `antes` do tempo de subir, pra os dois estarem no alto juntos.
+   */
+  golpe: { mao: 2.2, atras: 0.35, folga: 0.14, passada: 0.9, antes: 0.95 },
+  /**
+   * Quem so' esta' se posicionando nao corre a toda: solta o passo nos ultimos
+   * `perto` metros, ate' esta fracao, e so' sai do lugar se faltar mais que `sai`.
+   * Sem o `sai`, seguir a bola de lado virava um passinho por quadro.
+   */
+  posicionar: { perto: 1.8, minimo: 0.45, sai: 0.5 },
 
   /**
    * O peixinho da CPU: so' com a bola a caminho do chao ha' menos de `cedo`

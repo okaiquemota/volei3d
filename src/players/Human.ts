@@ -45,6 +45,8 @@ export class Human extends Athlete {
   /** Pediu levantamento no botao direito e ainda nao bateu. */
   private levantarPendente = false;
 
+  override get ehHumano(): boolean { return true; }
+
   camera: THREE.PerspectiveCamera | null = null;
   /**
    * De onde vem as teclas. O `Input` deste navegador, ou — no atleta remoto do
@@ -247,7 +249,8 @@ export class Human extends Athlete {
       return;
     }
 
-    if (!this.rally.rallyVivo) return;
+    // A bola que acabei de tocar e' do parceiro: o clique espera, nao vira nada.
+    if (!this.rally.rallyVivo || !this.rally.podeTocar(this)) return;
     if (!this.hitter.alcanca(this.ball, this.motor.posicao)) return;
 
     /**

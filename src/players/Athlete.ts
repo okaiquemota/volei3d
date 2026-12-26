@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI, BALL, COURT, FESTA, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
+import { AI, BALL, COURT, DUPLA, FESTA, HIT, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
 import { aberturaDoAnel, tempoAteOAlcance } from '../core/contato';
 import { clamp, clamp01 } from '../core/math';
 import { energiaDoToque, type Bloqueio } from '../match/jogadas';
@@ -9,6 +9,7 @@ import { BOLA_NA_MAO, construirAtleta, type AtletaVisual } from './buildAthlete'
 import { Corpos } from './montarCorpo';
 import { VISUAL_PADRAO, chaveDoVisual, type Visual } from './corpos';
 import { Animador, estadoDoMotor } from './Animador';
+import type { Dupla } from './Dupla';
 import type { EstadoDoCorpo, Humor } from './animacoes';
 import { Hitter, type Acao } from './Hitter';
 import { duracaoDoToque } from './poses';
@@ -33,6 +34,8 @@ const _estado: EstadoDoCorpo = {
 export interface EstadoDoRally {
   /** Quantos toques o lado ja' deu na jogada atual. */
   toquesDoLado(lado: Side): number;
+  /** Este atleta pode encostar na bola agora? Em dupla, nao duas vezes seguidas. */
+  podeTocar(quem: Tocador): boolean;
   readonly maxToques: number;
   /** A bola esta' em jogo? (nao e' intervalo nem fim de partida) */
   readonly rallyVivo: boolean;
@@ -59,7 +62,9 @@ export abstract class Athlete implements Tocador {
   energia = 0;
 
   /** Quem esta' do outro lado da rede. Quem liga e' a arena, e religa quando alguem troca. */
-  adversario: Athlete | null = null;
+  adversarios: readonly Athlete[] = [];
+  /** O jogo a dois deste lado, ou null sozinho. Tambem da arena: ver `jogarEmDupla`. */
+  protected dupla: Dupla | null = null;
 
   /** O corpo de modelo, quando ha' um. Null enquanto o atleta e' capsula. */
   private corpo: THREE.Object3D | null = null;
@@ -136,6 +141,22 @@ export abstract class Athlete implements Tocador {
     this.voltarParaOSpawn();
   }
 
+  /** Tem alguem com o controle na mao deste corpo? */
+  get ehHumano(): boolean { return false; }
+
+  /** Joga junto com alguem, ou sozinho. Os arcos e o erro ao armar mudam junto: ver `DUPLA`. */
+  jogarEmDupla(dupla: Dupla | null): void {
+    this.dupla = dupla;
+    this.hitter.erroAoArmar = dupla ? DUPLA.erroAoArmar : 1;
+    this.hitter.apices = dupla
+      ? { passe: DUPLA.apiceDoPasse, levantamento: DUPLA.apiceDoLevantamento }
+      : { passe: HIT.bumpApex, levantamento: HIT.setApex };
+  }
+
+  get parceiro(): Athlete | null { return this.dupla?.parceiroDe(this) ?? null; }
+  /** A bola que vem e' minha? Sozinho, toda bola e'. */
+  get bolaEhMinha(): boolean { return !this.dupla || this.dupla.dono === this; }
+
   get objeto(): THREE.Object3D { return this.visual.root; }
   get posicao(): THREE.Vector3 { return this.motor.posicao; }
   get ancoraDeSaque(): THREE.Object3D { return this.visual.ancoraDeSaque; }
@@ -146,6 +167,7 @@ export abstract class Athlete implements Tocador {
   prepararSaque(): void {
     this.reagir(null);
     this.sacando = true;
+    this.dupla?.aoComecarOSaque(this);
     this.hitter.zerarEspera();
     this.motor.colocarEm(
       this.court.posicaoDeSaque(this.side, _ponto),
@@ -215,17 +237,21 @@ export abstract class Athlete implements Tocador {
     this.hitter.bloquear(this.ball, this.court, this, b);
   }
 
-  /** Chamado quando o ponto termina: hora de voltar pra base. */
-  aoTerminarOPonto(): void {
+  /** Chamado quando o ponto termina: hora de voltar pra base. Ver `AtletaDaPartida`. */
+  aoTerminarOPonto(parceiroSaca = false): void {
     this.reagir(null);
     this.sacando = false;
     this.hitter.zerarEspera();
-    this.voltarParaOSpawn();
+    if (!parceiroSaca) this.dupla?.aoComecarOSaque(null);
+    this.voltarParaOSpawn(parceiroSaca);
   }
 
-  voltarParaOSpawn(): void {
+  /** Em dupla, quem nao saca espera na rede se o saque e' do parceiro, e no fundo se nao e'. */
+  private voltarParaOSpawn(parceiroSaca = false): void {
     this.motor.colocarEm(
-      this.court.posicaoDeSpawn(this.side, _ponto),
+      this.dupla
+        ? this.dupla.lugarNoSaque(this, parceiroSaca, _ponto)
+        : this.court.posicaoDeSpawn(this.side, _ponto),
       this.court.direcaoParaRede(this.side, _direcao),
     );
     this.sincronizarVisual();
@@ -388,7 +414,7 @@ export abstract class Athlete implements Tocador {
    * proprio lance por um `Fantoche`. Se ha' rally ou nao, quem chama e' que sabe.
    */
   get aberturaDoToque(): number | null {
-    if (this.sacando || this.ball.presa || !this.hitter.pronto) return null;
+    if (this.sacando || this.ball.presa || !this.hitter.pronto || !this.rally.podeTocar(this)) return null;
     const eu = this.motor;
     if (this.hitter.alcanca(this.ball, eu.posicao)) {
       return aberturaDoAnel(this.hitter.qualidadeDoContato(this.ball, eu.posicao), 0);
@@ -429,18 +455,33 @@ export abstract class Athlete implements Tocador {
    * buffer que dispara no pior quadro da janela nao esta' perdoando nada, esta'
    * escolhendo o pior momento por ele.
    *
-   * No ar nao se espera: quem pulou pra cortar bate no alto e na frente do
-   * corpo, e esperar significa ver a bola passar. Menos deitado: no peixinho o
-   * corpo ainda esta' indo pra bola, e o quadro bom e' mais adiante no voo.
+   * No ar quase nao se espera: quem pulou pra cortar bate no alto, e esperar
+   * significa ver a bola passar. So' o palmo que falta pra ela descer ate' a mao
+   * (`acimaDaMao`). Deitado, sim: no peixinho o corpo ainda esta' indo pra bola, e
+   * o quadro bom e' mais adiante no voo.
    */
   protected esperarPelaBola(): boolean {
     if (this.motor.mergulhando) return this.aindaChegando();
-    if (!this.motor.noChao) return false;
+    if (!this.motor.noChao) return this.acimaDaMao();
     if (this.hitter.qualidadeDoContato(this.ball, this.motor.posicao) >= AI.qualidadeParaBater) return false;
 
     // Ultima chance: a bola esta' saindo da faixa alcancavel pra baixo.
     const altura = this.ball.posicao.y - this.motor.posicao.y;
     return !(altura <= AI.alturaDaUltimaChance && this.ball.velocidade.y < 0);
+  }
+
+  /**
+   * No ar, a bola ja' ao alcance mas ainda acima do braco esticado, e descendo.
+   *
+   * O alcance vai 40 cm alem da mao (`HIT.verticalReach`), e quem batia no primeiro
+   * quadro dele batia no ar: a bola saia sem ninguem ter encostado. Sao uns 6
+   * centesimos de espera, menos do que se sente no dedo.
+   */
+  private acimaDaMao(): boolean {
+    const eu = this.motor;
+    if (this.ball.posicao.y - eu.posicao.y <= HIT.maoNoAlto) return false;
+    return this.ball.velocidade.y < eu.velocidadeVertical
+      && this.hitter.qualidadeDoContato(this.ball, eu.posicao) >= AI.qualidadeParaBater;
   }
 
   /** No peixinho: a bola e o corpo ainda se aproximam, e ha' altura pra esperar. */
@@ -472,9 +513,11 @@ export abstract class Athlete implements Tocador {
    *
    * O X acompanha a posicao do atleta (limitado a 75% da meia-largura, pra nao
    * armar em cima da linha) e a profundidade e' fixa por acao: a manchete sobe
-   * mais atras, o levantamento mais perto da rede.
+   * mais atras, o levantamento mais perto da rede. Em dupla, quem manda e' onde o
+   * parceiro esta' (`Dupla.alvoDeArmar`).
    */
   protected alvoDeArmacao(profundidade: number, out: THREE.Vector3): THREE.Vector3 {
+    if (this.dupla) return this.dupla.alvoDeArmar(this, out);
     this.court.paraLocal(this.motor.posicao, _local);
     const normalizado = Math.max(-0.75, Math.min(0.75, _local.x / Math.max(0.01, this.court.halfWidth)));
     return this.court.pontoDaQuadra(this.side, normalizado, profundidade, out);

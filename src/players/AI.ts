@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI, AI_SKILL, ATHLETE, BALL, BLOQUEIO, HIT, LARGADA, MERGULHO, PLAYER, type AiSkill } from '../config';
+import { AI, AI_SKILL, ATHLETE, BALL, BLOQUEIO, DUPLA, HIT, LARGADA, MERGULHO, PLAYER, type AiSkill } from '../config';
 import { clamp, randomInCircle } from '../core/math';
 import { CORPO_PADRAO, fichaDe } from '../match/habilidade';
 import type { Personagem } from '../match/personagens';
@@ -16,14 +16,19 @@ const _paraABola = new THREE.Vector3();
 const _alvo = new THREE.Vector3();
 const _direcao = new THREE.Vector3();
 const _local = new THREE.Vector3();
+const _daBola = new THREE.Vector3();
+const _doAlvo = new THREE.Vector3();
+const _dele = new THREE.Vector3();
+const _golpe = new THREE.Vector3();
 
 /**
- * O oponente.
+ * A CPU: o oponente, e o parceiro de quem joga em dupla.
  *
- * Ele preve onde a bola cai, corre pra la' com um erro, arma e ataca. As
+ * Ela preve onde a bola cai, corre pra la' com um erro, arma e ataca. As
  * jogadas (bloqueio, largada, viagem, peixinho) sao SORTEIOS, com a chance de
- * cada um: o que ele le' do outro e' so' o que se ve' da quadra — se ele pulou,
- * e se esta' na rede ou no fundo.
+ * cada um: o que ela le' do outro lado e' so' o que se ve' da quadra — quem
+ * pulou, e quem esta' na rede ou no fundo. De quem e' a bola, e onde fica quem
+ * nao vai nela, os dois da dupla leem do mesmo lugar (`Dupla`).
  *
  * A dificuldade e' so' um punhado de numeros — tempo de reacao, erro de
  * posicao, erro de mira, chances. Nenhum deles e' trapaca: a IA usa
@@ -41,6 +46,10 @@ export class AIPlayer extends Athlete {
   private esperaDoSaque = 0;
   private esperaDeDecisao = 0;
   private querCortar = false;
+  /** Chegando uma bola de graca perto da rede, eu crava ela de primeira? Um sorteio por bola. */
+  private cravaDePrimeira = false;
+  /** Andando pra uma posicao de espera (`AI.posicionar`). */
+  private andando = false;
 
   /**
    * Este toque fica em casa (armacao) ou cruza a rede (acabamento)?
@@ -136,8 +145,8 @@ export class AIPlayer extends Athlete {
     this.esquecerAJogada();
   }
 
-  override aoTerminarOPonto(): void {
-    super.aoTerminarOPonto();
+  override aoTerminarOPonto(parceiroSaca = false): void {
+    super.aoTerminarOPonto(parceiroSaca);
     this.alvoDeCorrida.copy(this.motor.posicao);
     this.esquecerAJogada();
   }
@@ -219,17 +228,20 @@ export class AIPlayer extends Athlete {
      * instante do toque, e nao existe cortada que passe.
      */
     const meu = this.ball.ultimoTocador?.side === this.side;
-    if (!meu && this.ball.tempoDesdeOToque < this.habilidade.reactionDelay) return;
+    const reacao = this.habilidade.reactionDelay + (this.dupla?.hesitacao ?? 0);
+    if (!meu && this.ball.tempoDesdeOToque < reacao) return;
 
     this.decidirAJogada();
 
     // Mesmo alvo do marcador: o centro da bola no contato, nao o chao.
     const emQuanto = this.ball.preverPouso(this.court.floorY + BALL.radius, _pouso);
 
-    const vemPraMim = this.court.ladoDe(_pouso) === this.side || this.bolaNoMeuLado();
+    const vemPraMim = this.dupla
+      ? this.bolaEhMinha
+      : this.court.ladoDe(_pouso) === this.side || this.bolaNoMeuLado();
     this.naRede = !vemPraMim && this.irPraRede();
     if (!vemPraMim) {
-      if (!this.naRede) this.court.posicaoDeSpawn(this.side, this.alvoDeCorrida);
+      if (!this.naRede) this.lugarDeEspera(this.alvoDeCorrida);
       this.querCortar = false;
       return;
     }
@@ -246,7 +258,7 @@ export class AIPlayer extends Athlete {
      * ainda e' meu problema, e largar ele seria largar a jogada inteira.
      */
     if (this.deixarSair) {
-      this.court.posicaoDeSpawn(this.side, this.alvoDeCorrida);
+      this.lugarDeEspera(this.alvoDeCorrida);
       this.querCortar = false;
       this.esperaDeDecisao = AI.decisionCooldown;
       return;
@@ -256,18 +268,46 @@ export class AIPlayer extends Athlete {
     this.court.limitarArea(_desejado, this.side, this.alvoDeCorrida);
     this.talvezMergulhar(emQuanto);
 
-    // Bola alta e perto da rede: vale tentar uma cortada. Armando, nao: quem
-    // arma toca pra cima e fica no chao.
-    const pertoDaRede = Math.abs(this.court.distanciaAteRede(this.alvoDeCorrida)) < this.court.halfLength * 0.45;
-    const bolaAlta = this.ball.posicao.y > this.court.netTopY + 0.4;
-
-    // Se a bola que vem e' o MEU proprio levantamento, a cortada nao e' um
-    // sorteio: foi pra isso que ela subiu.
-    const eOMeuLevantamento = this.rally.toquesDoLado(this.side) > 0;
-    this.querCortar = !this.armando && pertoDaRede && bolaAlta
-      && (eOMeuLevantamento || Math.random() < this.habilidade.spikeChance);
+    // Armando, nao: quem arma toca pra cima e fica no chao.
+    this.querCortar = !this.armando && this.daPraCortar();
 
     this.esperaDeDecisao = AI.decisionCooldown;
+  }
+
+  /** Onde fico enquanto a bola nao e' minha. */
+  private lugarDeEspera(out: THREE.Vector3): THREE.Vector3 {
+    return this.dupla ? this.dupla.lugarDe(this, out) : this.court.posicaoDeSpawn(this.side, out);
+  }
+
+  /**
+   * Bola alta, descendo perto da rede, e eu chego? Entao e' pra cortar, e o alvo de
+   * corrida passa a ser o ponto do golpe no ar, e nao mais onde ela cairia.
+   *
+   * Bola que o meu lado levantou nao e' sorteio: foi pra isso que ela subiu.
+   */
+  private daPraCortar(): boolean {
+    if (this.ball.posicao.y <= this.court.netTopY + 0.4) return false;
+    if (this.rally.toquesDoLado(this.side) === 0 && !this.cravaDePrimeira) return false;
+
+    const { mao, atras, passada, folga } = AI.golpe;
+    const emQuanto = this.ball.preverPouso(this.court.floorY + this.motor.pulo + mao, _golpe);
+    if (this.court.ladoDe(_golpe) !== this.side) return false;
+    this.court.paraLocal(_golpe, _local);
+    if (Math.abs(_local.z) > this.court.halfLength * 0.45) return false;
+
+    _local.y = 0;
+    _local.z += sinalDe(this.side) * atras;
+    // Uma bola que o parceiro acabou de levantar se le' melhor que um saque.
+    this.court.paraMundo(_local, _golpe).add(_direcao.set(this.erroDeLeitura.x, 0, this.erroDeLeitura.y).multiplyScalar(0.5));
+    this.court.limitarArea(_golpe, this.side, _golpe);
+
+    const falta = Math.hypot(_golpe.x - this.motor.posicao.x, _golpe.z - this.motor.posicao.z);
+    const corrida = falta / this.motor.corrida;
+    if (corrida > emQuanto + 0.12) return false;
+
+    const cedo = falta > passada && emQuanto > corrida + folga;
+    this.alvoDeCorrida.copy(cedo ? this.motor.posicao : _golpe);
+    return true;
   }
 
   /**
@@ -281,7 +321,7 @@ export class AIPlayer extends Athlete {
    * resposta, e as duas valem ponto.
    */
   private irPraRede(): boolean {
-    if (!this.vaiBloquear || !this.rally.rallyVivo) return false;
+    if (!this.vaiBloquear || !this.rally.rallyVivo || this.dupla?.dono) return false;
 
     this.ball.preverPouso(this.court.floorY + HIT.spikeMinHeight + ATHLETE.jumpHeight, _alvo);
     this.court.paraLocal(_alvo, _local);
@@ -295,12 +335,16 @@ export class AIPlayer extends Athlete {
 
   /** Na rede, pula quando ELE pula: a reacao e' ao corpo, que da' pra ver saindo do chao. */
   private pularNoBloqueio(dt: number): void {
-    const ele = this.adversario;
-    const vendo = this.naRede && ele !== null && !ele.motor.noChao && !ele.motor.mergulhando;
+    const vendo = this.naRede && this.alguemPulou();
     this.vendoElePular = vendo ? this.vendoElePular + dt : 0;
     if (!vendo || !this.motor.noChao) return;
     if (Math.abs(this.court.distanciaAteRede(this.motor.posicao)) > BLOQUEIO.distancia) return;
     if (this.vendoElePular >= this.habilidade.reactionDelay * AI.bloqueio.reacao) this.motor.pular();
+  }
+
+  private alguemPulou(): boolean {
+    for (const ele of this.adversarios) if (!ele.motor.noChao && !ele.motor.mergulhando) return true;
+    return false;
   }
 
   /**
@@ -355,10 +399,8 @@ export class AIPlayer extends Athlete {
 
     const toques = this.rally.toquesDoLado(this.side);
     randomInCircle(this.habilidade.positionError, this.erroDeLeitura);
-    this.armando = toques === 0
-      && this.rally.rallyVivo
-      && !this.precisaCruzarARede()
-      && Math.random() < this.habilidade.chanceDeArmar;
+    this.armando = this.rally.rallyVivo && !this.precisaCruzarARede() && this.vaiArmar(toques);
+    this.cravaDePrimeira = Math.random() < this.habilidade.spikeChance;
 
     // Bola que EU toquei nao se julga: um levantamento meu que sobra pra fora
     // ainda e' meu problema, e largar ele seria largar a jogada inteira.
@@ -369,7 +411,30 @@ export class AIPlayer extends Athlete {
     // Bloquear se decide no PRIMEIRO toque dele, e vale a posse toda: sorteado a
     // cada toque, ele iria ate' a rede no passe e desistiria no levantamento.
     const dele = this.rally.toquesDoLado(oposto(this.side));
-    if (dele <= 1) this.vaiBloquear = dele === 1 && Math.random() < this.habilidade.chanceDeBloquear;
+    if (dele <= 1) this.vaiBloquear = dele === 1 && this.vaiSubirNaRede();
+  }
+
+  /**
+   * Este toque fica em casa? Sozinho, o segundo ja' e' o ataque. Em dupla o segundo e'
+   * o levantamento — e atacar dali e' surpresa, que nao se faz com quem joga vindo
+   * cortar.
+   */
+  private vaiArmar(toques: number): boolean {
+    const { chanceDeArmar } = this.habilidade;
+    if (!this.dupla) return toques === 0 && Math.random() < chanceDeArmar;
+    if (toques === 0) return Math.random() < 1 - (1 - chanceDeArmar) * DUPLA.devolveDePrimeira;
+    return this.dupla.parceiroDe(this).ehHumano || Math.random() >= DUPLA.ataqueDeSegunda;
+  }
+
+  /** Em dupla so' um sobe, e o parceiro fica sabendo: e' ele quem cuida do fundo. */
+  private vaiSubirNaRede(): boolean {
+    const { chanceDeBloquear } = this.habilidade;
+    if (!this.dupla) return Math.random() < chanceDeBloquear;
+    if (!this.dupla.bloqueiaEste(this)) return false;
+    const { vezes, mais, teto } = DUPLA.bloqueio;
+    const vai = Math.random() < Math.min(teto, chanceDeBloquear * vezes + mais);
+    this.dupla.decidirAFrente(this, vai);
+    return vai;
   }
 
   /** O pouso previsto, lido COM erro, cai fora das linhas por uma margem? */
@@ -383,11 +448,19 @@ export class AIPlayer extends Athlete {
   private atualizarMovimento(): void {
     _paraOAlvo.subVectors(this.alvoDeCorrida, this.motor.posicao);
     _paraOAlvo.y = 0;
+    const falta = _paraOAlvo.length();
 
-    if (_paraOAlvo.length() <= AI.arriveThreshold) this.motor.moverPara(_direcao.set(0, 0, 0));
-    else this.motor.moverPara(_paraOAlvo.normalize());
+    // Atras da bola, ou subindo pro bloqueio, e' a toda. O resto e' se posicionar.
+    const comPressa = this.rally.rallyVivo && (this.bolaEhMinha || this.naRede);
+    const { perto, minimo, sai } = AI.posicionar;
+    this.andando = falta > AI.arriveThreshold && (comPressa || this.andando || falta > sai);
 
-    if (this.bolaNoMeuLado()) {
+    if (!this.andando) this.motor.moverPara(_direcao.set(0, 0, 0));
+    else this.motor.moverPara(_paraOAlvo.multiplyScalar((comPressa ? 1 : clamp(falta / perto, minimo, 1)) / falta));
+
+    // Cortando ele olha pra frente: a bola esta' em cima da cabeca, e seguir ela ali
+    // vira o corpo pra qualquer lado.
+    if (this.bolaNoMeuLado() && !this.querCortar && this.motor.noChao) {
       _paraABola.subVectors(this.ball.posicao, this.motor.posicao);
       this.motor.encarar(_paraABola);
     } else {
@@ -396,9 +469,8 @@ export class AIPlayer extends Athlete {
   }
 
   private atualizarToque(): void {
-    if (!this.rally.rallyVivo) return;
-    if (!this.bolaNoMeuLado()) return;
-    if (!this.hitter.pronto) return;
+    if (!this.rally.rallyVivo || !this.bolaNoMeuLado()) return;
+    if (!this.hitter.pronto || !this.bolaEhMinha || !this.rally.podeTocar(this)) return;
 
     if (this.querCortar && this.motor.noChao && this.devePularAgora()) {
       this.motor.pular();
@@ -450,41 +522,71 @@ export class AIPlayer extends Athlete {
 
   /** A chance dele, mais alta quando o outro esta' vendido: no ar na rede, ou plantado no fundo. */
   private chanceDeLargarAgora(): number {
-    const base = this.habilidade.chanceDeLargada;
-    const ele = this.adversario;
-    if (!ele) return base;
-    const daRede = Math.abs(this.court.distanciaAteRede(ele.posicao));
-    const vezes = !ele.motor.noChao && daRede < BLOQUEIO.distancia * 2 ? AI.largada.contraBloqueio
-      : daRede > AI.largada.fundo ? AI.largada.contraFundo
-      : 1;
-    return Math.min(AI.largada.teto, base * vezes);
+    const { contraBloqueio, contraFundo, fundo, fundoDaDupla, teto } = AI.largada;
+    let maisPerto = Infinity;
+    let noAr = false;
+    for (const ele of this.adversarios) {
+      const daRede = Math.abs(this.court.distanciaAteRede(ele.posicao));
+      maisPerto = Math.min(maisPerto, daRede);
+      noAr ||= !ele.motor.noChao && daRede < BLOQUEIO.distancia * 2;
+    }
+    const vezes = noAr ? contraBloqueio : maisPerto > (this.dupla ? fundoDaDupla : fundo) ? contraFundo : 1;
+    return Math.min(teto, this.habilidade.chanceDeLargada * vezes);
   }
 
-  /** Curta, e do lado em que o outro NAO esta'. */
+  /** Curta, e do lado mais vazio. */
   private escolherAlvoDaLargada(out: THREE.Vector3): THREE.Vector3 {
-    this.court.paraLocal(this.adversario?.posicao ?? this.motor.posicao, _local);
-    const foge = _local.x > 0 ? -1 : 1;
-    const longe = LARGADA.perto + Math.random() * (LARGADA.longe - LARGADA.perto);
-    _local.set(foge * this.court.halfWidth * (0.35 + Math.random() * 0.45), 0, sinalDe(oposto(this.side)) * longe);
-    return this.court.paraMundo(_local, out);
+    const x = 0.35 + Math.random() * 0.45;
+    const longe = (LARGADA.perto + Math.random() * (LARGADA.longe - LARGADA.perto)) / this.court.halfLength;
+    const la = oposto(this.side);
+    const daEsquerda = this.quaoVazio(this.court.pontoDaQuadra(la, -x, longe, out));
+    const daDireita = this.quaoVazio(this.court.pontoDaQuadra(la, x, longe, out));
+    return this.court.pontoDaQuadra(la, daEsquerda > daDireita ? -x : x, longe, out);
   }
 
-  /** Pula quando a bola ja' esta' em cima dele e alta o bastante pra virar ataque. */
+  /** O corpo e a bola chegam no alto juntos? Entao e' agora. */
   private devePularAgora(): boolean {
-    const dx = this.ball.posicao.x - this.motor.posicao.x;
-    const dz = this.ball.posicao.z - this.motor.posicao.z;
-    if (Math.hypot(dx, dz) > 1.3 * 1.4) return false;
-
-    const dy = this.ball.posicao.y - this.motor.posicao.y;
-    return dy > 1.75 * 0.9 && dy < 2.7 + 0.9;
+    const emQuanto = this.ball.preverPouso(this.court.floorY + this.motor.pulo + AI.golpe.mao, _golpe);
+    if (emQuanto > this.motor.tempoAteOAlto * AI.golpe.antes) return false;
+    // No ar o corpo ainda anda: pula-se de tras do ponto do golpe.
+    const falta = Math.hypot(_golpe.x - this.motor.posicao.x, _golpe.z - this.motor.posicao.z);
+    return falta <= HIT.reachRadius * 0.6 + this.motor.corrida * emQuanto;
   }
 
-  /** Um ponto aleatorio do campo adversario, longe das linhas. */
+  /**
+   * Um ponto do campo adversario, longe das linhas: qualquer um, ou o mais vazio de
+   * alguns (`AiSkill.visao`, so' em dupla).
+   */
   private escolherAlvoDeAtaque(out: THREE.Vector3, minima: number = AI.attackDepthMin): THREE.Vector3 {
-    const x = -0.72 + Math.random() * 1.44;
-    const profundidade = minima + Math.random() * (AI.attackDepthMax - minima);
+    const la = oposto(this.side);
+    const olhadas = this.dupla ? 1 + Math.round(this.habilidade.visao * (DUPLA.olhadas - 1)) : 1;
+    let melhor = -Infinity;
+    for (let i = 0; i < olhadas; i++) {
+      const x = -0.72 + Math.random() * 1.44;
+      const profundidade = minima + Math.random() * (AI.attackDepthMax - minima);
+      const vazio = this.quaoVazio(this.court.pontoDaQuadra(la, x, profundidade, _golpe));
+      if (vazio <= melhor) continue;
+      melhor = vazio;
+      out.copy(_golpe);
+    }
+    return this.court.limitarMira(out, la, 0.5, out);
+  }
 
-    this.court.pontoDaQuadra(oposto(this.side), x, profundidade, out);
-    return this.court.limitarMira(out, oposto(this.side), 0.5, out);
+  /**
+   * Quantos metros ate' o adversario mais perto deste ponto, descontado o bloqueio:
+   * bola que cruza a rede na frente das maos de alguem nao chega la'.
+   */
+  private quaoVazio(ponto: THREE.Vector3): number {
+    this.court.paraLocal(ponto, _doAlvo);
+    this.court.paraLocal(this.ball.posicao, _daBola);
+    const xNaRede = _daBola.x + (_doAlvo.x - _daBola.x) * (_daBola.z / (_daBola.z - _doAlvo.z));
+    let perto = Infinity;
+    let tapado = false;
+    for (const ele of this.adversarios) {
+      this.court.paraLocal(ele.posicao, _dele);
+      perto = Math.min(perto, Math.hypot(_dele.x - _doAlvo.x, _dele.z - _doAlvo.z));
+      tapado ||= Math.abs(_dele.z) < BLOQUEIO.distancia && Math.abs(_dele.x - xNaRede) < BLOQUEIO.largura;
+    }
+    return perto - (tapado ? DUPLA.contraOBloqueio : 0);
   }
 }

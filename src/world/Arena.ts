@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { ESTADIO, COLORS, COURT, MATCH, REDE, SUPER } from '../config';
+import { ESTADIO, COLORS, COURT, DUPLA, MATCH, REDE, SUPER } from '../config';
 import { Ball } from '../ball/Ball';
 import { lerBloqueio, reacoesAoPonto } from '../match/jogadas';
 import { LigacaoDoRally, Match, type EventosDaPartida, type Ponto } from '../match/Match';
 import { AIPlayer } from '../players/AI';
 import type { Corpos } from '../players/montarCorpo';
 import type { Athlete } from '../players/Athlete';
+import { Dupla } from '../players/Dupla';
 import { Human } from '../players/Human';
 import { Court, sinalDe, type Side } from './Court';
 import { PASSO } from './Physics';
@@ -53,9 +54,14 @@ export class Arena {
   /** Onde cada corpo estava, em z local, no quadro anterior. Ver `encostarNaRede`. */
   private readonly zAnterior = new WeakMap<object, number>();
 
-  /** Os dois lados. Qualquer um pode ser humano ou bot. */
+  /** Os dois lados. Qualquer um pode ser humano ou bot. Em dupla, e' quem abre o saque de cada um. */
   home: Athlete;
   away: Athlete;
+  /** O segundo de cada lado, com a quadra em duplas. */
+  private readonly segundos: Record<Side, Athlete | null> = { home: null, away: null };
+  /** Todo mundo que esta' jogando, os de casa primeiro. Refeita so' quando alguem troca. */
+  atletas: readonly Athlete[] = [];
+  private duplas: readonly Dupla[] = [];
 
   private readonly descartaveis: Array<{ dispose(): void }> = [];
 
@@ -135,17 +141,55 @@ export class Arena {
     this.rally.match = this.match;
 
     this.ball.aoTocar = (por) => {
-      const quem = por.side === 'home' ? this.home : this.away;
+      const quem = this.quemTocou() ?? this[por.side];
       quem.contarOToque();
       this.match.registrarToque(por.side, quem.hitter.ultimaAcao, quem.hitter.ultimaQualidade);
     };
     this.apresentar();
   }
 
-  /** Cada um sabe quem esta' do outro lado: a CPU le' o pulo e o lugar dele. */
+  /** Quem joga deste lado: um, ou os dois. */
+  doLado(lado: Side): readonly Athlete[] {
+    const segundo = this.segundos[lado];
+    return segundo ? [this[lado], segundo] : [this[lado]];
+  }
+
+  get emDupla(): boolean { return this.duplas.length > 0; }
+
+  /** O corpo que bateu na bola por ultimo, ou null (ninguem, ou ja' saiu da quadra). */
+  private quemTocou(): Athlete | null {
+    for (const a of this.atletas) if (a === this.ball.ultimoTocador) return a;
+    return null;
+  }
+
+  /**
+   * Um de cada lado, ou dois. Quem ja' joga fica: entra (ou sai) o segundo.
+   *
+   * Nao mexe no placar. Chamado no meio de um ponto, o parceiro aparece na base e
+   * joga a bola seguinte.
+   */
+  usarDupla(sim: boolean): void {
+    if (sim === this.emDupla) return;
+    for (const lado of LADOS) {
+      const antigo = this.segundos[lado];
+      if (antigo) this.tirar(antigo);
+      this.segundos[lado] = sim ? this.criarBot(lado) : null;
+      this.match.escalar(lado, this.doLado(lado));
+    }
+    this.apresentar();
+    for (const lado of LADOS) this.segundos[lado]?.aoTerminarOPonto(this[lado].sacando);
+  }
+
+  /** Cada um sabe quem esta' do outro lado, e com quem joga. */
   private apresentar(): void {
-    this.home.adversario = this.away;
-    this.away.adversario = this.home;
+    const casa = this.doLado('home');
+    const fora = this.doLado('away');
+    this.atletas = [...casa, ...fora];
+    this.duplas = [casa, fora].flatMap(([a, b]) => (a && b ? [new Dupla(a.side, this.court, this.ball, this.rally, [a, b])] : []));
+    for (const a of this.atletas) {
+      a.adversarios = a.side === 'home' ? fora : casa;
+      a.jogarEmDupla(this.duplas.find((d) => d.lado === a.side) ?? null);
+    }
   }
 
   /**
@@ -246,8 +290,7 @@ export class Arena {
   /** `null` e' "nao ha' modelo" (a carga falhou): os atletas viram capsula. */
   usarModeloDeAtleta(modelo: Corpos | null): void {
     this.modeloDoAtleta = modelo;
-    this.home.usarModelo(modelo);
-    this.away.usarModelo(modelo);
+    for (const a of this.atletas) a.usarModelo(modelo);
   }
 
   private criarBot(lado: Side): AIPlayer {
@@ -265,8 +308,13 @@ export class Arena {
     return bot;
   }
 
+  private tirar(quem: Athlete): void {
+    this.raiz.remove(quem.objeto);
+    quem.dispose();
+  }
+
   /**
-   * Poe um humano num dos lados, no lugar do bot.
+   * Poe um humano num dos lados, no lugar do bot. O parceiro, se ha', continua.
    *
    * O atleta que sai e' DESCARTADO e o que entra e' novo. Trocar o "cerebro"
    * de um atleta existente seria menos alocacao, mas obrigaria Human e AI a
@@ -290,16 +338,15 @@ export class Arena {
   }
 
   private trocar(lado: Side, quem: Athlete): void {
-    const antigo = lado === 'home' ? this.home : this.away;
-    this.raiz.remove(antigo.objeto);
-    antigo.dispose();
+    // O saque pode ser do parceiro: ai' a bola fica onde esta'.
+    const comABola = this.match.estadoAtual === 'esperandoSaque' && this.match.atletaDoSaque === this[lado];
+    this.tirar(this[lado]);
 
     // O atleta que entra herda a pele da arena. O bot recem-criado ja' vem
     // vestido pelo `criarBot`; o humano chega de fora e nao sabe de nada.
     if (this.modeloDoAtleta !== undefined) quem.usarModelo(this.modeloDoAtleta);
 
-    if (lado === 'home') this.home = quem;
-    else this.away = quem;
+    this[lado] = quem;
 
     if (quem.objeto.parent !== this.raiz) this.raiz.add(quem.objeto);
     this.match.trocarAtleta(lado, quem);
@@ -313,9 +360,11 @@ export class Arena {
      * cena, e a bola congela no ar onde o corpo antigo estava, esperando um
      * saque que nao vem mais.
      */
-    if (this.match.estadoAtual === 'esperandoSaque' && this.match.quemSaca === lado) {
+    if (comABola) {
       quem.prepararSaque();
       this.ball.prender(quem.ancoraDeSaque);
+    } else if (this.emDupla) {
+      quem.aoTerminarOPonto(this.segundos[lado]?.sacando);
     }
   }
 
@@ -348,16 +397,16 @@ export class Arena {
 
   /** O humano desta arena, se houver. O espectador nao tem. */
   get humano(): Human | null {
-    if (this.home instanceof Human) return this.home;
-    if (this.away instanceof Human) return this.away;
+    for (const a of this.atletas) if (a instanceof Human) return a;
     return null;
   }
 
   update(dt: number): void {
     this.recomecarSeAcabou(dt);
     this.match.update(dt);
-    this.home.update(dt);
-    this.away.update(dt);
+    for (const d of this.duplas) d.update();
+    for (const a of this.atletas) a.update(dt);
+    this.darEspaco();
     this.tentarBloqueio(dt);
     this.ball.update(dt);
     this.sentirARede(dt);
@@ -375,27 +424,49 @@ export class Arena {
    * Saque nao se bloqueia, e bloqueio nao se bloqueia de volta.
    */
   private tentarBloqueio(dt: number): void {
-    if (!this.match.rallyVivo || this.ball.presa || !this.ball.ultimoTocador) return;
-    const deQuem = this.ball.ultimoTocador.side;
-    const [ataca, defende] = deQuem === 'home' ? [this.home, this.away] : [this.away, this.home];
-    if (!defende.podeBloquear) return;
-    const acao = ataca.hitter.ultimaAcao;
-    if (acao === 'saque' || acao === 'viagem' || acao === 'bloqueio') return;
+    if (!this.match.rallyVivo || this.ball.presa) return;
+    const ataca = this.quemTocou();
+    const acao = ataca?.hitter.ultimaAcao;
+    if (!ataca || acao === 'saque' || acao === 'viagem' || acao === 'bloqueio') return;
 
-    const b = lerBloqueio(
-      this.court.paraLocal(this.ball.posicao, _bola),
-      _vel.copy(this.ball.velocidade).applyQuaternion(this.court.quaternionInv),
-      this.court.paraLocal(defende.posicao, _local),
-      sinalDe(defende.side),
-      dt + PASSO,
-    );
-    if (b) defende.bloquear(b);
+    for (const defende of ataca.adversarios) {
+      if (!defende.podeBloquear) continue;
+      const b = lerBloqueio(
+        this.court.paraLocal(this.ball.posicao, _bola),
+        _vel.copy(this.ball.velocidade).applyQuaternion(this.court.quaternionInv),
+        this.court.paraLocal(defende.posicao, _local),
+        sinalDe(defende.side),
+        dt + PASSO,
+      );
+      if (!b) continue;
+      defende.bloquear(b);
+      return;
+    }
+  }
+
+  /**
+   * Dois parceiros nao ocupam o mesmo lugar: quem nao vai na bola abre.
+   *
+   * E' empurrao, como o da rede, e so' em bot — ninguem tira voce do caminho.
+   */
+  private darEspaco(): void {
+    for (const { dono, jogadores: [a, b] } of this.duplas) {
+      if (!a.motor.noChao || !b.motor.noChao) continue;
+      _empurrao.subVectors(a.posicao, b.posicao);
+      const d = _empurrao.length();
+      if (d >= DUPLA.espaco) continue;
+      // Um em cima do outro nao tem lado: qualquer um serve.
+      if (d < 1e-3) _empurrao.set(1, 0, 0);
+      else _empurrao.divideScalar(d);
+      _empurrao.multiplyScalar((DUPLA.espaco - d) * DUPLA.empurraoDoEspaco);
+      if (dono !== a && !a.ehHumano) a.motor.empurrar(_empurrao.x, _empurrao.z);
+      if (dono !== b && !b.ehHumano) b.motor.empurrar(-_empurrao.x, -_empurrao.z);
+    }
   }
 
   /** O mundo congelou num golpe: so' o gesto de quem bateu continua. Ver `Athlete.terminarGesto`. */
   terminarGestos(dt: number): void {
-    this.home.terminarGesto(dt);
-    this.away.terminarGesto(dt);
+    for (const a of this.atletas) a.terminarGesto(dt);
   }
 
   /**
@@ -413,7 +484,7 @@ export class Arena {
       contato.batidaNaFita = 0;
     }
 
-    for (const atleta of [this.home, this.away]) {
+    for (const atleta of this.atletas) {
       this.encostarNaRede(atleta, atleta.posicao, !atleta.motor.noChao, dt, atleta.motor);
     }
 
@@ -488,8 +559,8 @@ export class Arena {
     // So' pra CIMA: fim de partida zera o placar, e ninguem comemora isso.
     if (home + away > vistos.home + vistos.away) {
       const g = SUPER.ganho;
-      this.home.ganharEnergia(home > vistos.home ? g.ponto : g.pontoPerdido);
-      this.away.ganharEnergia(away > vistos.away ? g.ponto : g.pontoPerdido);
+      const quemFez: Side = home > vistos.home ? 'home' : 'away';
+      for (const a of this.atletas) a.ganharEnergia(a.side === quemFez ? g.ponto : g.pontoPerdido);
       const ponto = this.match.ultimoPonto;
       if (ponto) this.reagirAoPonto(ponto, this.match.estadoAtual === 'acabou');
     }
@@ -509,10 +580,11 @@ export class Arena {
    * `update` nao roda, e ninguem conta os pontos.
    */
   reagirAoPonto({ lado, motivo, destaque }: Ponto, acabou: boolean): void {
-    const [quemFez, quemLevou] = lado === 'home' ? [this.home, this.away] : [this.away, this.home];
     const { fez, levou } = reacoesAoPonto({ destaque, erro: motivo !== 'BOLA NO CHAO', acabou });
-    quemFez.reagir(fez, acabou);
-    quemLevou.reagir(levou);
+    for (const a of this.atletas) {
+      if (a.side === lado) a.reagir(fez, acabou);
+      else a.reagir(levou);
+    }
     this.animarOPublico(1);
   }
 
@@ -524,7 +596,7 @@ export class Arena {
 
   /** Cada um no seu lugar, de pe' e com a pose assentada: e' como a quadra fica atras do menu. */
   recompor(): void {
-    for (const a of [this.home, this.away]) {
+    for (const a of this.atletas) {
       a.aoTerminarOPonto();
       // De uma vez: atras do menu o mundo nao anda, e a mistura entre os clipes
       // ficaria parada no meio.
@@ -611,11 +683,12 @@ export class Arena {
   }
 
   dispose(): void {
-    this.home.dispose();
-    this.away.dispose();
+    for (const a of this.atletas) a.dispose();
     for (const d of this.descartaveis) d.dispose();
   }
 }
+
+const LADOS: readonly Side[] = ['home', 'away'];
 
 const _queda = new THREE.Vector3();
 const _bola = new THREE.Vector3();
