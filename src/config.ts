@@ -908,18 +908,25 @@ export const PREPARO = {
  * As maos indo ate' a bola no toque (`players/maosNaBola.ts`). So' desenho.
  */
 export const MAOS = {
-  /** Segundos antes do toque em que os bracos comecam a ir. Quem bate vai de uma vez: e' uma pancada. */
+  /**
+   * Segundos antes do toque em que os bracos comecam a ir, e antes deles o corpo, que pesa
+   * mais. Quem bate vai de uma vez: e' uma pancada.
+   */
   antes: 0.16,
   antesDeBater: 0.07,
+  corpoAntes: 0.3,
   /** Depois dele: quanto a mao fica onde a bola estava, e quanto leva pra voltar ao gesto. */
   segura: 0.05,
   volta: 0.16,
-  /** O corpo vai junto: no maximo isto pro lado (m), inclinando ate' aqui (rad) antes de escorregar. */
-  vai: 0.5,
-  inclina: 0.24,
-  /** Altura do ombro, que e' o braco da inclinacao. */
-  ombro: 1.4,
-  /** Pra cima: na ponta do pe', ou no ar. */
+  /**
+   * Ate' onde o corpo vai atras dela, com os pes no lugar: o tronco tomba (rad), o quadril
+   * anda e agacha (m). Mais que isto e' um passo, e quem anda e' o `Motor`.
+   */
+  tomba: 0.95,
+  tombaNoAr: 0.2,
+  vai: 0.34,
+  agacha: 0.46,
+  /** Pra cima: na ponta do pe'. No ar, pra cima e pra baixo. */
   naPontaDoPe: 0.08,
   noAr: 0.18,
   /** O corpo chega em ~0,1 s. Mais rapido que isso ele salta de lugar. */

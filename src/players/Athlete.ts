@@ -3,7 +3,7 @@ import { AI, BALL, CONTATO, COURT, DUPLA, FESTA, HIT, LARGADA, MAOS, MERGULHO, P
 import { aberturaDoAnel, anelDaHora, horaDoToque, tempoAteOAlcance, type Hora } from '../core/contato';
 import { clamp, clamp01 } from '../core/math';
 import type { NaQuadra } from '../match/dupla';
-import { energiaDoToque, type Bloqueio } from '../match/jogadas';
+import { energiaDoToque, lerBloqueio, type Bloqueio } from '../match/jogadas';
 import type { Ball, Tocador } from '../ball/Ball';
 import { Court, oposto, sinalDe, type Side } from '../world/Court';
 import { BOLA_NA_MAO, construirAtleta, type AtletaVisual } from './buildAthlete';
@@ -14,7 +14,7 @@ import type { Dupla } from './Dupla';
 import { A_TOA, type EstadoDoCorpo, type Humor, type Postura, type Preparo } from './animacoes';
 import { Hitter, type Acao } from './Hitter';
 import { duracaoDoToque } from './poses';
-import { MaosNaBola } from './maosNaBola';
+import { MaosNaBola, type PedidoDeToque } from './maosNaBola';
 import { Motor } from './Motor';
 import { Olhar } from './olhar';
 
@@ -32,7 +32,7 @@ const MEIA_MAO = 0.02;
 const _estado: EstadoDoCorpo = { ...A_TOA };
 
 const _hora: Hora = { em: 0, x: 0, y: 0, z: 0 };
-const _mao = new THREE.Vector3();
+const _pedido: PedidoDeToque = { bola: new THREE.Vector3(), acao: 'manchete', maos: 0, corpo: 0, sobe: 0, apoio: 'chao' };
 /** De 0 a 1 sem quina. Fora disso, para nas pontas. */
 const suave = (t: number): number => {
   const c = clamp01(t);
@@ -408,41 +408,75 @@ export abstract class Athlete implements Tocador {
   private levarAsMaos(vaiBater: boolean, dt: number): void {
     if (!this.maos) return;
     const { motor } = this;
-    const noAr = !motor.noChao && !motor.mergulhando;
-    const alto = noAr ? clamp01((motor.posicao.y - this.court.floorY) / motor.pulo) : 0;
-    const sobe = alto * (vaiBater ? MAOS.saltoDeAtaque : MAOS.salto);
+    const p = _pedido;
+    p.apoio = motor.noChao ? 'chao' : motor.mergulhando ? 'peixinho' : 'ar';
+    const alto = p.apoio === 'ar' ? clamp01((motor.posicao.y - this.court.floorY) / motor.pulo) : 0;
+    p.sobe = alto * (vaiBater ? MAOS.saltoDeAtaque : MAOS.salto);
 
-    let acao = this.hitter.ultimaAcao ?? 'manchete';
-    let peso = 1 - suave((this.desdeOContato - MAOS.segura) / MAOS.volta);
-    if (peso > 0) _mao.copy(this.contato);
-    else {
+    p.acao = this.hitter.ultimaAcao ?? 'manchete';
+    p.maos = p.corpo = 1 - suave((this.desdeOContato - MAOS.segura) / MAOS.volta);
+    if (p.maos > 0) p.bola.copy(this.contato);
+    else if (this.lerAsMaosNaRede(p)) {
+      p.acao = 'bloqueio';
+    } else {
       const vem = this.vaiTocar ? this.toqueQueVem() : null;
       if (vem) {
-        acao = noAr ? 'cortada' : vem.y <= HIT.bumpMaxHeight ? 'manchete' : this.querAtacar ? 'ataque' : 'levantamento';
-        peso = suave(1 - vem.em / (acao === 'cortada' || acao === 'ataque' ? MAOS.antesDeBater : MAOS.antes));
-        _mao.set(vem.x, vem.y, vem.z).add(motor.posicao);
+        p.acao = p.apoio === 'ar' ? 'cortada' : vem.y <= HIT.bumpMaxHeight ? 'manchete' : this.querAtacar ? 'ataque' : 'levantamento';
+        p.maos = suave(1 - vem.em / (p.acao === 'cortada' || p.acao === 'ataque' ? MAOS.antesDeBater : MAOS.antes));
+        p.corpo = suave(1 - vem.em / MAOS.corpoAntes);
+        p.bola.set(vem.x, vem.y, vem.z).add(motor.posicao);
       }
     }
-    this.maos.depoisDoClipe(_mao, acao, peso, sobe, !noAr, dt);
+    this.maos.depoisDoClipe(p, dt);
   }
 
-  /** O proximo toque, medido dos pes: no chao, `minhaHora`; no ar, quando a bola desce ate' a mao. */
+  /** O ataque deles vem nas minhas maos? E' a pergunta do bloqueio, feita um instante antes. */
+  private lerAsMaosNaRede(p: PedidoDeToque): boolean {
+    if (!this.podeBloquear || this.ball.presa || this.bolaNoMeuLado()) return false;
+    const v = _direcao.copy(this.ball.velocidade).applyQuaternion(this.court.quaternionInv);
+    const bola = this.court.paraLocal(this.ball.posicao, _local);
+    const deOnde = bola.z;
+    const b = lerBloqueio(bola, v, this.court.paraLocal(this.motor.posicao, _ponto), sinalDe(this.side), MAOS.antes);
+    if (!b) return false;
+    p.maos = p.corpo = suave(1 - Math.abs((b.z - deOnde) / v.z) / MAOS.antes);
+    p.bola.set(b.x, b.y, b.z);
+    this.court.paraMundo(p.bola, p.bola);
+    return true;
+  }
+
+  /**
+   * O proximo toque, medido dos pes: no chao, `minhaHora`; no ar, quando a bola desce ate'
+   * a mao; no peixinho, quando ela passa mais perto ou chega na areia.
+   */
   private toqueQueVem(): Hora | null {
     if (this.ball.presa || !this.hitter.pronto || !this.bolaEhMinha || !this.bolaNoMeuLado() || !this.rally.podeTocar(this)) return null;
     const { motor } = this;
-    if (motor.mergulhando) return null;
     if (motor.noChao) return this.minhaHora();
     const { posicao: p, velocidade: v } = this.ball;
-    const caindo = motor.velocidadeVertical - v.y;
-    const acima = p.y - motor.posicao.y - HIT.maoNoAlto;
-    if (acima > 0 && caindo <= 0) return null;
-    const em = acima > 0 ? acima / caindo : 0;
-    const corro = motor.velocidadeHorizontal;
+    const x = p.x - motor.posicao.x;
+    const y = p.y - motor.posicao.y;
+    const z = p.z - motor.posicao.z;
+    const vx = v.x - motor.velocidadeHorizontal.x;
+    const vz = v.z - motor.velocidadeHorizontal.z;
+    let em = 0;
+    if (motor.mergulhando) {
+      const passa = -(x * vx + z * vz) / Math.max(1e-3, vx * vx + vz * vz);
+      em = Math.min(passa, this.ball.preverPouso(this.court.floorY + MERGULHO.ultimaChance, _ponto));
+      if (em < 0) return null;
+      _hora.y = y + v.y * em - (BALL.gravity * em * em) / 2;
+    } else {
+      const caindo = motor.velocidadeVertical - v.y;
+      if (y > HIT.maoNoAlto) {
+        if (caindo <= 0) return null;
+        em = (y - HIT.maoNoAlto) / caindo;
+      }
+      _hora.y = Math.min(y, HIT.maoNoAlto);
+    }
     _hora.em = em;
-    _hora.x = p.x - motor.posicao.x + (v.x - corro.x) * em;
-    _hora.y = Math.min(p.y - motor.posicao.y, HIT.maoNoAlto);
-    _hora.z = p.z - motor.posicao.z + (v.z - corro.z) * em;
-    return Math.hypot(_hora.x, _hora.z) <= HIT.reachRadius ? _hora : null;
+    _hora.x = x + vx * em;
+    _hora.z = z + vz * em;
+    const alcance = HIT.reachRadius + (motor.mergulhando ? MERGULHO.alcanceExtra : 0);
+    return Math.hypot(_hora.x, _hora.z) <= alcance ? _hora : null;
   }
 
   /** Vou tocar nesta bola, se ela chegar? As maos so' vao na bola que vai ser tocada. */
@@ -504,7 +538,11 @@ export abstract class Athlete implements Tocador {
    * mais visiveis do golpe com a mao longe da bola.
    */
   terminarGesto(dt: number): void {
-    if (this.gesto) this.animar(dt);
+    if (!this.gesto) return;
+    const desde = this.desdeOContato;
+    this.animar(dt);
+    // A bola esta' parada, e a mao fica nela.
+    this.desdeOContato = desde;
   }
 
   /**

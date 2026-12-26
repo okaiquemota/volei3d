@@ -1,21 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import {
   CAMISAS_DE_PRAIA, CATALOGO, FAMILIAS, GUARDA_ROUPA_DE_PRAIA, PECAS, VISUAL_PADRAO, acessoriosDe, ajustar,
   camisasDosTimes, carregarMeuVisual, chaveDoVisual, comACamisa, encaixa, guardarMeuVisual, lerVisual, opcoesDe, parecidas, parteDe, trocarFamilia,
   uniformeDeVisitante, visualDaFonte, visualDePraia, visualSorteado,
-  type Familia, type Peca, type Visual,
+  type Peca, type Visual,
 } from '../src/players/corpos';
 import { COLORS } from '../src/config';
-import { Corpos, ESFERA_DO_CORPO, MALHA_DO_CORPO, malhasDoVisual, type ArquivoDeCorpo } from '../src/players/montarCorpo';
+import { Corpos, ESFERA_DO_CORPO, MALHA_DO_CORPO, malhasDoVisual } from '../src/players/montarCorpo';
 import { Animador, estadoDoMotor } from '../src/players/Animador';
 import { A_TOA, type Preparo } from '../src/players/animacoes';
 import { Motor } from '../src/players/Motor';
+import { corposDoPack as corpos, lidos } from './apoio/corpos-do-pack';
 
 /**
  * O que estes testes protegem:
@@ -174,28 +172,6 @@ test('o save do corpo recusa o que nao da pra montar', () => {
 });
 
 // ------------------------------------------------------------- a montagem
-
-const lerArquivo = async (arquivo: string): Promise<ArquivoDeCorpo> => {
-  const buf = fs.readFileSync(new URL(`../src/assets/corpos/${arquivo}.glb`, import.meta.url));
-  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  return new Promise((ok, err) => loader.parse(ab, '', (g) => ok({ scene: g.scene, animations: g.animations }), err));
-};
-
-let pronto: Promise<Corpos> | null = null;
-/** Os arquivos como o loader entrega: a montagem antiga sai deles (ver `montarPorPeca`). */
-const lidos = {} as Record<Familia, Record<string, ArquivoDeCorpo>>;
-const corpos = (): Promise<Corpos> => {
-  pronto ??= (async () => {
-    for (const familia of FAMILIAS) {
-      lidos[familia] = {};
-      for (const [id, fonte] of Object.entries(CATALOGO[familia].fontes)) lidos[familia][id] = await lerArquivo(fonte.arquivo);
-    }
-    return Corpos.deArquivos(lidos);
-  })();
-  return pronto;
-};
 
 /** A unica malha de um corpo montado. */
 function malhaDo(corpo: THREE.Object3D): THREE.SkinnedMesh {

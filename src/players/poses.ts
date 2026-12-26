@@ -1519,18 +1519,18 @@ function pesDoQuadro(m: MedidaDoPe, noAr: boolean, pos: THREE.Vector3, giro: THR
  * impede o sapato de virar prancha.
  */
 export class PesNaCanela {
-  private readonly pes: MedidaDoPe[];
+  readonly medidas: readonly MedidaDoPe[];
 
   /** Medir com o corpo em repouso e atualizado, antes do primeiro clipe. */
   constructor(raiz: THREE.Object3D) {
     const ossos = new Map<string, THREE.Bone>();
     raiz.traverse((o) => { if ((o as THREE.Bone).isBone) ossos.set(o.name, o as THREE.Bone); });
     raiz.updateMatrixWorld(true);
-    this.pes = medirPes(ossos, medirPerna(ossos));
+    this.medidas = medirPes(ossos, medirPerna(ossos));
   }
 
   aplicar(): void {
-    for (const m of this.pes) {
+    for (const m of this.medidas) {
       m.canela.updateWorldMatrix(true, false);
       m.pe.updateWorldMatrix(true, false);
       m.canela.localToWorld(_tornozelo.copy(m.ponta));
