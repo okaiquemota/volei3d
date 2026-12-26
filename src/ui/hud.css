@@ -462,19 +462,30 @@ body.tela-aberta #hud { opacity: 0; }
  * (a bola cruzando a rede) e longe do rodape', onde moram o saque e, no celular,
  * os botoes. O ciano na borda e' o jogo falando com quem aprende, e nao
  * informacao da partida.
+ *
+ * A caixa comeca onde o placar acaba (22,5em do HUD, que sao 16em na letra daqui,
+ * e um respiro). A direita devolve a mesma folga, e a dica cai no meio da tela;
+ * faltando largura, e' essa folga que encolhe. Presa ao meio da tela ela tapava os
+ * numeros da CPU em janela de menos de uns 1100 px.
  */
 #dica-aprendiz {
+  --folga: 16.8em;
   top: calc(3.2em + env(safe-area-inset-top));
-  max-width: min(78vw, 34em);
+  left: calc(var(--folga) + env(safe-area-inset-left));
+  /* 32em: a dica mais comprida (31) cabe numa linha so'. */
+  right: clamp(1.1em, 100vw - var(--folga) - 32em, var(--folga));
+  width: fit-content;
+  max-width: 34em;
+  margin-inline: auto;
   padding: 0.55em 1em 0.55em 0.95em;
   border-left: 0.35em solid #0fb6d0;
   text-align: center;
   text-wrap: balance;
   opacity: 0;
-  transform: translate(-50%, -0.5em);
+  transform: translateY(-0.5em);
   transition: opacity 0.2s, transform 0.3s var(--entrada);
 }
-#dica-aprendiz.visivel { opacity: 1; transform: translate(-50%, 0); }
+#dica-aprendiz.visivel { opacity: 1; transform: none; }
 
 /* ------- a legenda de teclas ------- */
 
@@ -679,18 +690,14 @@ body.toque .bilhete {
   text-align: center;
   font-size: 1.2em;
 }
-/* No vao entre o placar e os botoes do alto: centrada na tela ela tapava os numeros. */
+/* No toque o vao e' outro: a direita dele moram os botoes do alto. */
 body.toque #dica-aprendiz {
   top: calc(10px + env(safe-area-inset-top));
   left: calc(20.6em + env(safe-area-inset-left));
   right: calc(186px + env(safe-area-inset-right));
-  width: fit-content;
   max-width: 30em;
-  margin-inline: auto;
   font-size: 1.15em;
-  transform: translateY(-0.5em);
 }
-body.toque #dica-aprendiz.visivel { transform: none; }
 
 /*
  * O celular EM PE'. O placar toma a largura do alto, entao os botoes de la' descem
@@ -698,6 +705,8 @@ body.toque #dica-aprendiz.visivel { transform: none; }
  * dica vai pra baixo dos dois, no ceu que a tela em pe' tem de sobra.
  */
 @media (max-aspect-ratio: 1/1) {
+  /* Janela de computador em pe': mesma ideia, sem botao nenhum no caminho. */
+  #dica-aprendiz { top: calc(8.4em + env(safe-area-inset-top)); left: 0; right: 0; max-width: 88vw; }
   body.toque .toque-topo { top: calc(9.4em + env(safe-area-inset-top)); }
   body.toque .bilhete, body.toque #announcement { bottom: calc(232px + env(safe-area-inset-bottom)); }
   body.toque .bilhete { width: max-content; max-width: 94vw; }
