@@ -758,6 +758,14 @@ export const DUPLA = {
   fundo: { diagonal: 0.4, rede: 5.8 },
   /** Mais perto da rede que isto, o corpo conta como "la' na frente". */
   naRede: 3,
+  /**
+   * A defesa de duas CPUs entorta pra um lado, sorteado a cada bola que sai do campo
+   * delas (com esta `chance`), estes metros. Sempre no mesmo lugar, a resposta certa
+   * era sempre a mesma: o meio do fundo, com os dois atras, e a diagonal, com um na
+   * rede. Torta, o buraco muda de lugar, e vale olhar antes de bater (ou ouvir quem
+   * levantou).
+   */
+  torta: { chance: 0.65, osDois: 1.6, sozinho: 1.5 },
 
   /**
    * De quem e' a bola: de quem chega antes. Tres vantagens, em segundos de
@@ -825,6 +833,29 @@ export const DUPLA = {
   /** Quem passa pela frente das maos do bloqueio perde isto (m) na escolha do alvo. */
   contraOBloqueio: 2.5,
   /**
+   * O que quem levantou grita pra quem corta: onde cada chamada cai (`x` positivo e' o
+   * lado de quem corta, `rede` em metros da rede), e quanto ela perde na conta do mais
+   * vazio.
+   *
+   * Medido em 9.800 ataques com o alvo sorteado, contra NORMAL e DIFICIL. Com alguem na
+   * rede, a paralela morre no bloqueio (80%) e o fundo nunca pontua: sobram a diagonal
+   * e a largada curta, que empatam. Sem ninguem na rede e' o contrario: a largada todo
+   * mundo busca, e o meio do fundo pontua ja' a 2 m do defensor (75 a 95%), onde as
+   * pontas pedem 3.
+   */
+  chamada: {
+    PARALELA: { x: 3.1, rede: 5.8, desconto: 0, comBloqueio: false },
+    DIAGONAL: { x: -3.1, rede: 4.6, desconto: 0, comBloqueio: null },
+    FUNDO: { x: 0, rede: 7, desconto: -0.7, comBloqueio: false },
+    LARGA: { x: -3.2, rede: 1.4, desconto: 2.3, comBloqueio: true },
+  },
+  /**
+   * Quanto antes de a bola chegar na areia ele grita, em segundos: quase um segundo
+   * antes do golpe. Mais cedo a defesa ainda esta' andando; mais tarde nao da' pra
+   * virar a mira.
+   */
+  chamarFaltando: 1.25,
+  /**
    * Os dois parceiros nao se atravessam: mais perto que isto (m), quem nao vai na
    * bola e' empurrado (m/s² por metro). A 45 cm da' 52, mais que os 45 que as pernas
    * dele fazem contra.
@@ -856,6 +887,14 @@ export const ANEL = {
   /** Fechado, ele engrossa: e' o sinal de AGORA. */
   tracoFechado: 5,
 } as const;
+
+/**
+ * O aro no chao que diz qual dos dois e' voce, em dupla. Em metros.
+ *
+ * Por fora dos pes, que na posicao de espera abrem 45 cm: por baixo do sapato ele
+ * sumia metade do tempo. O fio branco e' o que segura o azul na quadra azul.
+ */
+export const MARCA_DE_VOCE = { raio: 0.5, traco: 0.1, fio: 0.035 } as const;
 
 export const PASSEIO = {
   /**
@@ -1784,7 +1823,7 @@ export const SOM = {
    * malha e' mola, ver Physics), e cada passo avisaria. Sem o limite, uma
    * bola na rede vira metralhadora.
    */
-  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04, areia: 0.1 } as Record<string, number>,
+  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04, areia: 0.1, grito: 0.25 } as Record<string, number>,
   /** De que forca de toque (0 a 1) em diante o golpe ganha o estalo e o grave por baixo. */
   pancada: 0.55,
   /**

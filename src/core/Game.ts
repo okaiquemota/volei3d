@@ -39,6 +39,7 @@ import { direcaoDoTeclado, miraDoPonteiro } from '../players/controle';
 import { lerVirada, linhasDoFim, numerosDoFio, numerosParaFio, type NumerosDeUmLado } from '../match/estatisticas';
 import { pontoDeJogo, type MotivoDoPonto, type Ponto } from '../match/Match';
 import type { Destaque } from '../match/jogadas';
+import { falaDoParceiro } from '../match/falas';
 import type { Acao } from '../players/Hitter';
 import { DURACAO, escolherDica, textoDaDica, type Dispositivo, type IdDaDica } from './dicas';
 
@@ -58,6 +59,7 @@ import { deitarATela } from '../ui/telaDeitada';
 import { usarCorposNosRetratos } from '../ui/retratos';
 import { AIPlayer } from '../players/AI';
 import type { Athlete } from '../players/Athlete';
+import type { Dupla } from '../players/Dupla';
 import { descartarGeometriasDeAtleta } from '../players/buildAthlete';
 import { Arena } from '../world/Arena';
 import { construirPraia, type PraiaConstruida } from '../world/buildBeach';
@@ -73,6 +75,7 @@ import { carregarEstadio, type ModeloDoEstadio } from '../world/buildEstadio';
 import {
   DEFINICAO, NOMES_DAS_RODADAS, adversarioAtual, novoTorneio, registrarPartida, type Desfecho, type Etapa, type Jogador,
 } from '../match/Circuito';
+import { ajudanteDe, carregarParceiro, guardarParceiro, parceiroDoTorneio, parceiroPorId } from '../match/parceiros';
 import { personagemPorId, type Personagem } from '../match/personagens';
 import { armazemDoNavegador, carregar, guardar, type Progresso } from '../match/salvar';
 import { LIMITE_DA_PRAIA, PRAIA } from '../world/praia';
@@ -112,14 +115,19 @@ const _alvoDaFesta = new THREE.Vector3();
 const PAPEIS = [COLORS.super, 0xffcf3f, 0xffffff, 0x29e7ff];
 const NOME_DO_AMIGO = 'AMIGO';
 
-/** Como um atleta aparece no placar: o nome, o rosto e a cor do time dele. */
+/** Como um lado aparece no placar: o nome do primeiro, os rostos e a cor do time. */
 function ladoDoPlacar(a: Athlete): LadoDoPlacar {
   const ficha = a instanceof AIPlayer ? a.personagem : null;
   const visual = a.visualAtual;
   // Do lado de la' a placa e' da cor da camisa: e' o que liga o placar a quem
   // esta' em quadra. Menos quando ela e' azul, que e' a cor do seu lado.
   const daCamisa = visual.camisa !== null && !parecidas(visual.camisa, COLORS.home) ? visual.camisa : COLORS.away;
-  return { nome: a.nome, visual, cor: ficha?.cor ?? (a.side === 'home' ? COLORS.home : daCamisa) };
+  // A cor da ficha so' vale enquanto ele joga com a camisa dele (`Arena.uniformizar`).
+  const daFicha = ficha && visual.camisa === a.visualProprio.camisa ? ficha.cor : null;
+  return {
+    nome: a.nome, visual, parceiro: a.parceiro?.visualAtual ?? null,
+    cor: daFicha ?? (a.side === 'home' ? COLORS.home : daCamisa),
+  };
 }
 
 /** O mesmo lado, do jeito que o placar da parede do ginasio escreve. */
@@ -129,8 +137,8 @@ function daParede(a: Athlete): { nome: string; cor: number } {
 }
 
 /** A faixa do ponto, por extenso: "PONTO VOCE" nao e' portugues. */
-function chamadaDoPonto(nome: string): string {
-  if (nome === MEU_NOME) return 'PONTO SEU!';
+function chamadaDoPonto(nome: string, emDupla: boolean): string {
+  if (nome === MEU_NOME) return emDupla ? 'PONTO NOSSO!' : 'PONTO SEU!';
   if (nome === 'CPU') return 'PONTO DA CPU';
   return `PONTO ${nome === NOME_DO_AMIGO ? 'DO' : 'DE'} ${nome}`;
 }
@@ -242,6 +250,8 @@ const proximoQuadro = (): Promise<void> => new Promise((pronto) => requestAnimat
 
 /** Segundos do voo da camera, do menu ate' atras do jogador. */
 const VOO_DO_MENU = 1.3;
+/** Do ponto ate' o parceiro comentar, em segundos: da' tempo de o olho largar a bola. */
+const ESPERA_DA_FALA = 0.6;
 
 /** A camera corta em vez de voar, e a do menu para. */
 const POUCO_MOVIMENTO = poucoMovimento();
@@ -347,12 +357,14 @@ export class Game {
   private adversario: Jogador | null = null;
 
   /**
-   * O personagem desafiado no AMISTOSO, pela tela de adversarios.
+   * O personagem desafiado no AMISTOSO, pela tela do elenco.
    *
    * Fica ate' o jogador voltar ao amistoso de sempre pelo menu: "jogar de novo"
    * e o R repetem o desafio, que e' o que se quer depois de perder pra alguem.
    */
   private desafiado: Personagem | null = null;
+  /** Quem voce chamou no elenco pra jogar do seu lado, pelo id. Null: a parceira de sempre. */
+  private parceiroEscolhido: string | null = carregarParceiro(this.armazem);
 
   /** O chao do mundo. Guardado porque o cenario troca a cara dele. */
   private praia!: PraiaConstruida;
@@ -465,6 +477,13 @@ export class Game {
   private fuiBloqueado = false;
   /** O meu medidor da SUPER ja' estava cheio no quadro passado? O aviso e' na virada. */
   private superEstavaPronta = false;
+  /** O ultimo grito da dupla que ja' passou pela tela (`Dupla.gritos`), e a ultima chamada. */
+  private gritosOuvidos = 0;
+  private chamadaOuvida: Dupla['chamada'] = null;
+  /** O que o parceiro vai dizer do ponto, e daqui a quantos segundos. */
+  private fala = { texto: '', em: 0, vez: 0 };
+  /** Quem da minha dupla tocou na bola por ultimo. */
+  private ultimoDaDupla: Tocador | null = null;
   private dicasLigadas = true;
   /** O `body.controle` esta' posto? Guardado pra nao mexer em classe todo quadro. */
   private classeDeControle = false;
@@ -506,7 +525,8 @@ export class Game {
       const limpo = !hitter || hitter.ultimaQualidade >= TOQUE.qualidadeMinima;
       const acao = hitter?.ultimaAcao ?? null;
       this.sentirOGolpe(velocidade, por?.side ?? null, por !== null && por === this.player, limpo, acao);
-      if (acao === 'bloqueio' && this.player && por !== this.player) this.fuiBloqueado = true;
+      if (por && por.side === this.player?.side) this.ultimoDaDupla = por;
+      if (acao === 'bloqueio' && this.player && por?.side !== this.player.side) this.fuiBloqueado = true;
       if (this.online) this.online.sons[0]++;
       // Toque novo, lance novo: o rastro mostra so' o que veio depois dele.
       this.gravadorDoLance.zerar();
@@ -778,6 +798,8 @@ export class Game {
     });
     this.screens.progresso = () => ({ carreira: this.progresso.carreira, torneio: this.progresso.torneio });
     this.screens.meuVisual = () => this.meuVisual;
+    this.screens.meuParceiro = () => this.meuParceiro;
+    this.screens.aoChamar = (id) => this.chamar(id);
 
     this.screens.mostrarMenu(true);
     void this.buscarModeloDaQuadra();
@@ -969,11 +991,10 @@ export class Game {
      * a' dificuldade do menu — e a ordem errada jogava o torneio inteiro no
      * nivel do amistoso sem ninguem notar. Agora a ordem nao importa.
      */
+    this.acertarOFormato();
     for (const arena of this.arenas) {
-      for (const atleta of [arena.home, arena.away]) {
-        if (atleta instanceof AIPlayer && !atleta.personagem) {
-          atleta.definirHabilidade(AI_SKILL[this.screens.ajustes.dificuldade]);
-        }
+      for (const atleta of arena.atletas) {
+        if (atleta instanceof AIPlayer && !atleta.personagem) atleta.definirHabilidade(this.habilidadeDoMenu);
       }
     }
     this.aplicarCenario();
@@ -995,6 +1016,56 @@ export class Game {
     this.acertarAHora(true);
     this.onResize();
     if (this.imagem.ligada !== estava && this.particulas.objeto.parent) this.aquecerShaders();
+  }
+
+  /**
+   * Duplas ou um contra um, em todas as quadras. Barato quando nada mudou.
+   *
+   * Online e' sempre um contra um: o mundo e' de dois navegadores, e sao dois
+   * jogadores. E no celular so' a SUA quadra tem quatro: as do lado custam o mesmo
+   * que ela, e ninguem esta' olhando pra elas.
+   */
+  private acertarOFormato(): void {
+    const dupla = this.screens.ajustes.formato === 'dupla' && !this.online?.jogando;
+    const minha = this.minhaArena ?? this.arenaEmFoco;
+    for (const arena of this.arenas) {
+      arena.usarDupla(dupla && (arena === minha || !ehCelular()));
+      this.chamarOsParceiros(arena);
+    }
+  }
+
+  /**
+   * O segundo de cada lado, de acordo com o primeiro. Chamar sempre que o primeiro
+   * vira outra pessoa, e antes do `focar`: o placar le' os dois.
+   */
+  private chamarOsParceiros(arena: Arena): void {
+    for (const lado of ['home', 'away'] as const) {
+      const segundo = arena.segundo(lado);
+      if (!segundo) continue;
+      const primeiro = arena[lado];
+      const quem = primeiro === this.player ? this.meuParceiro
+        : primeiro instanceof AIPlayer && primeiro.personagem ? ajudanteDe(primeiro.personagem) : null;
+      segundo.assumir(quem, this.habilidadeDoMenu);
+    }
+    arena.uniformizar();
+  }
+
+  /** Quem joga com voce: no circuito, quem se inscreveu com voce no torneio. */
+  private get meuParceiro(): Personagem {
+    if (this.modo === 'circuito') return parceiroPorId(this.progresso.torneio?.parceiro ?? null);
+    // Desafiou justo quem joga com voce: ele vai pro outro lado, e vem a de sempre.
+    const id = this.parceiroEscolhido;
+    return parceiroPorId(id === this.desafiado?.id ? null : id);
+  }
+
+  /** JOGAR JUNTO, na ficha. Null volta pra parceira de sempre. */
+  private chamar(id: string | null): void {
+    this.parceiroEscolhido = id;
+    guardarParceiro(this.armazem, id);
+    const arena = this.minhaArena;
+    if (!arena) return;
+    this.chamarOsParceiros(arena);
+    this.focar(arena);
   }
 
   /**
@@ -1321,6 +1392,7 @@ export class Game {
       return;
     }
     if (this.desafiado) this.oponenteNa(arena)?.assumir(this.desafiado, this.habilidadeDoMenu);
+    this.chamarOsParceiros(arena);
 
     /**
      * O HUD so' le' nome no FOCO, e nao a cada quadro.
@@ -1472,6 +1544,7 @@ export class Game {
     const arena = this.minhaArena;
     if (!arena) { this.quedaOnline('Nao deu pra montar a quadra.'); return; }
 
+    arena.usarDupla(false);
     const entrada = new EntradaRemota(arena.court);
     const remoto = new Human(NOME_DO_AMIGO, 'away', COLORS.away, arena.court, arena.ball, arena.rally);
     remoto.input = entrada;
@@ -1856,6 +1929,7 @@ export class Game {
     if (!humano || !arena) return;
     arena.liberar(humano.side);
     this.player = null;
+    this.acertarOFormato();
   }
 
   /** A sala acabou — de proposito ou nao. Desfaz o que o online montou. */
@@ -1920,9 +1994,9 @@ export class Game {
       visivelAntes: this.banhista.objeto.visible,
       escondidos: [],
     };
-    // A quadra vira estudio: sem os dois atletas e sem a bola parados no meio.
+    // A quadra vira estudio: sem os atletas e sem a bola parados no meio.
     const arena = this.arenaEmFoco;
-    for (const o of [arena.home.objeto, arena.away.objeto, arena.ball.mesh]) {
+    for (const o of [...arena.atletas.map((a) => a.objeto), arena.ball.mesh]) {
       if (!o.visible) continue;
       o.visible = false;
       this.criador.escondidos.push(o);
@@ -1953,6 +2027,11 @@ export class Game {
     guardarMeuVisual(this.armazem, v);
     this.banhista.vestir(v);
     this.player?.vestir(v);
+    // A camisa do time e' a sua: quem joga com voce troca junto, e o outro lado se afasta dela.
+    const arena = this.minhaArena;
+    if (!arena) return;
+    arena.uniformizar();
+    this.focar(arena);
   }
 
   /** Um quadro do criador. No RELOGIO, como a camera do menu: o mundo esta' parado. */
@@ -2011,7 +2090,7 @@ export class Game {
     this.screens.mostrarMenu(true);
   }
 
-  /** Amistoso contra um personagem do elenco, escolhido na tela de adversarios. */
+  /** Amistoso contra um personagem do elenco, escolhido na tela dele. */
   private desafiar(p: Personagem): void {
     this.screens.mostrarElenco(false);
     this.desafiado = p;
@@ -2035,6 +2114,7 @@ export class Game {
       for (const atleta of [arena.home, arena.away]) {
         if (atleta instanceof AIPlayer) atleta.assumir(null, this.habilidadeDoMenu);
       }
+      this.chamarOsParceiros(arena);
     }
   }
 
@@ -2066,7 +2146,8 @@ export class Game {
     const t = this.progresso.torneio;
     const andando = t !== null && !t.eliminado && !t.campeao;
     if (!andando || t.etapa !== etapa) {
-      this.progresso = { ...this.progresso, torneio: novoTorneio(etapa, Date.now() >>> 0) };
+      const parceiro = parceiroDoTorneio(this.progresso.carreira, this.parceiroEscolhido);
+      this.progresso = { ...this.progresso, torneio: novoTorneio(etapa, Date.now() >>> 0, parceiro) };
       this.salvarProgresso();
     }
     this.screens.mostrarCircuito(false);
@@ -2113,6 +2194,7 @@ export class Game {
       oponente.assumir(personagemPorId(ele.id), this.habilidadeDoMenu);
       oponente.nome = ele.nome;
     }
+    this.chamarOsParceiros(arena);
     // Refaz o placar e os nomes do HUD, agora com o nome de verdade.
     this.focar(arena);
     this.voarDoMenu();
@@ -2356,6 +2438,7 @@ export class Game {
     this.hud.toques(comABola, comABola ? foco.match.toquesDoLado(comABola) : 0);
     if (this.player) this.avisarQualidadeDoToque(this.player);
     this.mostrarEnergia(foco, this.minhaArena === foco ? this.player : null);
+    this.ouvirOParceiro(foco, dt);
     this.atualizarDicas(dt);
     const relogio = this.minhaArena?.match.segundosParaSacar ?? null;
     this.hud.relogioDoSaque(relogio);
@@ -2422,7 +2505,7 @@ export class Game {
 
   /** Um quadro da areia, da cauda e do publico. Depois da camera: a cauda vira de lado pra ela. */
   private sentirOChao(dtJogo: number, dt: number, arena: Arena, presa: boolean, vivo: boolean): void {
-    for (const quem of [arena.home, arena.away]) {
+    for (const quem of arena.atletas) {
       const caiu = this.particulas.seguir(quem, quem.motor, dtJogo);
       if (caiu > 0 && this.particulas.fofo) this.som.areia(caiu);
       if (quem.energia >= 1) this.particulas.faiscas(quem, quem.motor, dtJogo);
@@ -2474,7 +2557,7 @@ export class Game {
     const id = escolherDica({
       rallyVivo: arena.match.rallyVivo,
       sacando: p.sacando,
-      bolaNoMeuLado: p.bolaDoMeuLado,
+      bolaMinha: p.bolaDoMeuLado && p.bolaEhMinha,
       meusToques: p.meusToques,
       anelNaBola: p.aberturaDoToque !== null,
       carregando: p.carregandoAtaque,
@@ -2483,6 +2566,8 @@ export class Game {
       meusSaques: this.meusSaques,
       superPronta: p.energia >= 1,
       fuiBloqueado: this.fuiBloqueado,
+      emDupla: arena.emDupla,
+      parceiroLevanta: arena.emDupla && p.meusToques === 1 && arena.ball.ultimoTocador === p,
     }, this.dicasVistas, this.desdeAUltimaDica);
     if (!id) return;
 
@@ -2556,13 +2641,63 @@ export class Game {
 
   /** O medidor da SUPER dos dois, e o aviso no quadro em que o meu enche. */
   private mostrarEnergia(arena: Arena, eu: Athlete | null): void {
-    this.hud.energia(arena.home.energia, arena.away.energia);
+    const { home, away } = arena;
+    this.hud.energia(home.energia, home.parceiro?.energia ?? 0, away.energia, away.parceiro?.energia ?? 0);
     const pronta = eu !== null && eu.energia >= 1;
     if (pronta && !this.superEstavaPronta) {
       this.som.energiaCheia();
       this.hud.golpe('SUPER PRONTA', 'super');
     }
     this.superEstavaPronta = pronta;
+  }
+
+  /** A dupla de quem joga, se e' esta quadra que esta' na tela. */
+  private minhaDupla(arena: Arena): Dupla | null {
+    return this.player && this.minhaArena === arena ? arena.dupla(this.player.side) : null;
+  }
+
+  /**
+   * Tudo que quem joga com voce diz: SUA! ou MINHA! na bola que vem do outro lado, a
+   * chamada na hora de cortar, e um comentario depois do ponto.
+   */
+  private ouvirOParceiro(arena: Arena, dt: number): void {
+    const dupla = this.minhaDupla(arena);
+    if (!dupla) return;
+    if (dupla.gritos !== this.gritosOuvidos) {
+      this.gritosOuvidos = dupla.gritos;
+      if (dupla.dono) {
+        const sua = dupla.dono === this.player;
+        this.hud.grito(sua ? 'SUA!' : 'MINHA!', sua);
+        this.som.grito(sua);
+      }
+    }
+    if (dupla.chamada !== this.chamadaOuvida) {
+      this.chamadaOuvida = dupla.chamada;
+      if (dupla.chamada) {
+        this.hud.grito(`${dupla.chamada.qual}!`, true, dupla.chamada.lado);
+        this.som.grito(true);
+      }
+    }
+    if (this.fala.em > 0 && (this.fala.em -= dt) <= 0 && !this.festa) this.hud.fala(this.fala.texto);
+  }
+
+  /** O ponto acabou de sair: escolhe o que o parceiro vai dizer dele. */
+  private pensarNaFala(arena: Arena, ponto: Ponto): void {
+    const eu = this.player;
+    const dupla = this.minhaDupla(arena);
+    if (!eu || !dupla) return;
+    const { placar, pontosParaVencer } = arena.match;
+    const falta = pontoDeJogo(placar.home, placar.away, pontosParaVencer);
+    // Quem tomou o ponto sem encostar por ultimo nao errou o toque: nao chegou na bola.
+    const errou = arena.ball.ultimoTocador?.side === eu.side ? arena.ball.ultimoTocador : dupla.dono;
+    const quem = ponto.lado === eu.side ? this.ultimoDaDupla : errou;
+    this.fala.texto = falaDoParceiro({
+      nosso: ponto.lado === eu.side,
+      dequem: quem === null ? null : quem === eu ? 'voce' : 'ele',
+      destaque: ponto.destaque,
+      porUm: falta === null || falta === 'ambos' ? falta : falta === eu.side ? 'nos' : 'eles',
+    }, this.fala.vez++);
+    this.fala.em = ESPERA_DA_FALA;
   }
 
   /** No ar e perto da rede, o botao de levantar LARGA. O do toque muda de nome na hora. */
@@ -2586,6 +2721,7 @@ export class Game {
     if (!eu || !jogando) {
       foco.markers.esconderAnel();
       this.hud.bolaFora(null);
+      this.hud.ancorarOGrito(null);
       return;
     }
 
@@ -2611,6 +2747,12 @@ export class Game {
     const desvio = _noQuadro.z > 1 ? 0 : ((_noQuadro.x + 1) / 2) * largura - xDoCorpo;
     const livre = Math.abs(desvio) < corpo * 0.2 ? (xDoCorpo < largura / 2 ? 1 : -1) : desvio > 0 ? -1 : 1;
     this.hud.ancorar(xDoCorpo, yDoCorpo, corpo, livre);
+
+    const com = eu.parceiro?.motor.posicao;
+    if (com) {
+      _noQuadro.set(com.x, com.y + ATHLETE.height + 0.1, com.z).project(this.camera);
+      this.hud.ancorarOGrito(((_noQuadro.x + 1) / 2) * largura, ((1 - _noQuadro.y) / 2) * altura);
+    }
 
     const vivo = visitante ? this.online!.fotos.ultima?.e === 'rally' : foco.match.rallyVivo;
     const abertura = vivo ? eu.aberturaDoToque : null;
@@ -2670,6 +2812,7 @@ export class Game {
     humano.vestir(this.meuVisual);
     arena.ocupar(lado, humano);
     this.player = humano;
+    this.acertarOFormato();
     // Hitter novo, contador novo: sem isto o primeiro toque na quadra nova
     // passaria despercebido ou dispararia um aviso que nao aconteceu.
     this.ultimoToqueVisto = 0;
@@ -2708,6 +2851,7 @@ export class Game {
     // tinha escolhido pra voce.
     arena.match.pontosParaVencer = MATCH.pointsToWin;
     this.player = null;
+    this.acertarOFormato();
 
     this.banhista.colocarEm(_ponto, _olhar);
     this.banhista.objeto.visible = true;
@@ -2859,8 +3003,7 @@ export class Game {
      * sai da quadra no meio do rally fica com o saque na mao pelo resto da
      * partida dos bots, e o relogio dele junto.
      */
-    const quemSaca = arena.match.quemSaca;
-    this.hud.saque(quemSaca, arena.humano?.side === quemSaca);
+    this.hud.saque(arena.match.quemSaca, arena.match.atletaDoSaque === arena.humano);
   }
 
   /** O placar, ate' quanto vai, e se o proximo ponto pode acabar com ele. */
@@ -2913,12 +3056,12 @@ export class Game {
       (lado === 'home' ? arena.home : arena.away).nome;
 
     arena.match.eventos.placarMudou = (home, away) => this.mostrarPlacar(home, away, arena.match.pontosParaVencer);
-    arena.match.eventos.saqueMudou = (lado) => {
-      this.hud.saque(lado, arena.humano !== null && arena.humano.side === lado);
-    };
+    // Em dupla o saque do meu lado pode ser do parceiro: o aviso e' de quem esta' com a bola.
+    arena.match.eventos.saqueMudou = (lado) => this.hud.saque(lado, arena.match.atletaDoSaque === arena.humano);
     arena.match.eventos.pontoFeito = (ponto) => {
       const meu = arena.humano ? arena.humano.side === ponto.lado : null;
       this.anunciarOPonto(ponto, nomeDe(ponto.lado), meu);
+      this.pensarNaFala(arena, ponto);
       if (this.online?.jogando) this.online.conexao.enviar({ tipo: 'ponto', ...ponto });
       const quem = arena.ball.ultimoTocador?.side;
       this.rastro.mostrar(this.gravadorDoLance, quem === 'home' ? COLORS.home : quem === 'away' ? COLORS.away : 0xffffff);
@@ -2943,7 +3086,7 @@ export class Game {
    * quando a noticia chega. `meu` e' null pra quem so' assiste.
    */
   private anunciarOPonto(ponto: Ponto, nome: string, meu: boolean | null): void {
-    this.hud.ponto(ponto, chamadaDoPonto(nome));
+    this.hud.ponto(ponto, chamadaDoPonto(nome, this.arenaEmFoco.emDupla));
     this.som.apito();
     // Ponto seu anima mais o publico; jogada com nome e rally comprido, tambem.
     // Na praia ele e' menor.

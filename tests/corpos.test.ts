@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import {
   CAMISAS_DE_PRAIA, CATALOGO, FAMILIAS, GUARDA_ROUPA_DE_PRAIA, PECAS, VISUAL_PADRAO, acessoriosDe, ajustar,
-  carregarMeuVisual, chaveDoVisual, encaixa, guardarMeuVisual, lerVisual, opcoesDe, parecidas, parteDe, trocarFamilia,
+  camisasDosTimes, carregarMeuVisual, chaveDoVisual, comACamisa, encaixa, guardarMeuVisual, lerVisual, opcoesDe, parecidas, parteDe, trocarFamilia,
   uniformeDeVisitante, visualDaFonte, visualDePraia, visualSorteado,
   type Familia, type Peca, type Visual,
 } from '../src/players/corpos';
@@ -563,4 +563,25 @@ test('apertando varias teclas, o sapato nao estica e nenhum clipe salta de peso'
     anim.dispose();
     Corpos.descartar(corpo);
   }
+});
+
+test('a camisa do time troca a camisa, e a calca so quando as duas ficariam iguais', () => {
+  const v = visualDaFonte('masculino', 'beach');
+  const azul = comACamisa({ ...v, calca: 0xffffff }, COLORS.home);
+  assert.equal(azul.camisa, COLORS.home);
+  assert.equal(azul.calca, 0xffffff);
+  assert.equal(azul.tronco, v.tronco);
+  const tudoAzul = comACamisa({ ...v, calca: COLORS.home }, COLORS.home);
+  assert.notEqual(tudoAzul.calca, COLORS.home, 'camisa e calca da mesma cor viram um macacao');
+});
+
+test('os dois times nunca ficam com a mesma camisa, e quem e de casa fica com a dele', () => {
+  const com = (camisa: number | null): Visual => ({ ...visualDaFonte('feminino', 'casual'), camisa });
+  for (const cor of CAMISAS_DE_PRAIA) {
+    const iguais = camisasDosTimes(com(cor), com(cor));
+    assert.equal(iguais.casa, cor);
+    assert.ok(iguais.fora !== null && !parecidas(iguais.fora, cor), `${cor.toString(16)}: dois times iguais`);
+  }
+  const outros = camisasDosTimes(com(0xd8402f), com(0x2f7fe0));
+  assert.deepEqual(outros, { casa: 0xd8402f, fora: 0x2f7fe0 });
 });

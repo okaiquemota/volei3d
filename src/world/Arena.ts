@@ -5,10 +5,11 @@ import { lerBloqueio, reacoesAoPonto } from '../match/jogadas';
 import { LigacaoDoRally, Match, type EventosDaPartida, type Ponto } from '../match/Match';
 import { AIPlayer } from '../players/AI';
 import type { Corpos } from '../players/montarCorpo';
+import { camisasDosTimes } from '../players/corpos';
 import type { Athlete } from '../players/Athlete';
 import { Dupla } from '../players/Dupla';
 import { Human } from '../players/Human';
-import { Court, sinalDe, type Side } from './Court';
+import { Court, oposto, sinalDe, type Side } from './Court';
 import { PASSO } from './Physics';
 import type { Motor } from '../players/Motor';
 import { construirQuadra, type Colisores } from './buildCourt';
@@ -58,7 +59,7 @@ export class Arena {
   home: Athlete;
   away: Athlete;
   /** O segundo de cada lado, com a quadra em duplas. */
-  private readonly segundos: Record<Side, Athlete | null> = { home: null, away: null };
+  private readonly segundos: Record<Side, AIPlayer | null> = { home: null, away: null };
   /** Todo mundo que esta' jogando, os de casa primeiro. Refeita so' quando alguem troca. */
   atletas: readonly Athlete[] = [];
   private duplas: readonly Dupla[] = [];
@@ -156,6 +157,10 @@ export class Arena {
 
   get emDupla(): boolean { return this.duplas.length > 0; }
 
+  /** Quem joga com o primeiro deste lado, ou null se ele joga sozinho. E' sempre uma CPU. */
+  segundo(lado: Side): AIPlayer | null { return this.segundos[lado]; }
+  dupla(lado: Side): Dupla | null { return this.duplas.find((d) => d.lado === lado) ?? null; }
+
   /** O corpo que bateu na bola por ultimo, ou null (ninguem, ou ja' saiu da quadra). */
   private quemTocou(): Athlete | null {
     for (const a of this.atletas) if (a === this.ball.ultimoTocador) return a;
@@ -170,6 +175,7 @@ export class Arena {
    */
   usarDupla(sim: boolean): void {
     if (sim === this.emDupla) return;
+    const sacava = this.match.estadoAtual === 'esperandoSaque' ? this.match.atletaDoSaque : null;
     for (const lado of LADOS) {
       const antigo = this.segundos[lado];
       if (antigo) this.tirar(antigo);
@@ -178,6 +184,12 @@ export class Arena {
     }
     this.apresentar();
     for (const lado of LADOS) this.segundos[lado]?.aoTerminarOPonto(this[lado].sacando);
+    // O segundo saiu com a bola na mao: o saque e' de quem ficou (ver `trocar`).
+    const agora = this.match.atletaDoSaque;
+    if (sacava && sacava !== agora) {
+      agora.prepararSaque();
+      this.ball.prender(agora.ancoraDeSaque);
+    }
   }
 
   /** Cada um sabe quem esta' do outro lado, e com quem joga. */
@@ -188,8 +200,26 @@ export class Arena {
     this.duplas = [casa, fora].flatMap(([a, b]) => (a && b ? [new Dupla(a.side, this.court, this.ball, this.rally, [a, b])] : []));
     for (const a of this.atletas) {
       a.adversarios = a.side === 'home' ? fora : casa;
-      a.jogarEmDupla(this.duplas.find((d) => d.lado === a.side) ?? null);
+      a.jogarEmDupla(this.dupla(a.side));
     }
+    this.uniformizar();
+  }
+
+  /**
+   * Um time, uma camisa. Chamar quando alguem troca de roupa: quem entra e quem sai
+   * ja' passam por aqui.
+   *
+   * Quem joga aqui e' que e' de casa, esteja do lado que estiver: a camisa dele foi
+   * escolhida no criador, e quem troca e' o outro.
+   */
+  uniformizar(): void {
+    const dono: Side = this.humano?.side ?? 'home';
+    const outro = oposto(dono);
+    const camisas = camisasDosTimes(this[dono].visualProprio, this[outro].visualProprio);
+    this[dono].usarCamisa(null);
+    this[outro].usarCamisa(camisas.fora);
+    this.segundos[dono]?.usarCamisa(camisas.casa ?? COR_DO_LADO[dono]);
+    this.segundos[outro]?.usarCamisa(camisas.fora ?? COR_DO_LADO[outro]);
   }
 
   /**
@@ -297,7 +327,7 @@ export class Arena {
     const bot = new AIPlayer(
       'CPU',
       lado,
-      lado === 'home' ? COLORS.home : COLORS.away,
+      COR_DO_LADO[lado],
       this.court,
       this.ball,
       this.rally,
@@ -643,6 +673,9 @@ export class Arena {
 
     if (vale && humano) this.markers.mostrarMira(humano.pontoDeMira, humano.forcaDoAtaque);
     else this.markers.esconderMira();
+
+    if (humano && this.emDupla && !acabou) this.markers.mostrarVoce(humano.posicao.x, this.court.floorY, humano.posicao.z);
+    else this.markers.esconderVoce();
   }
 
   /** O anel da queda prevista — a mesma previsao da IA (ver CLAUDE.md, "Marcadores"). */
@@ -653,8 +686,12 @@ export class Arena {
     }
     const tempo = this.ball.preverPouso(this.court.floorY + this.ball.raio, _queda);
     _queda.y = this.court.floorY;
-    if (tempo > 0.08) this.markers.mostrarQueda(_queda, tempo);
-    else this.markers.esconderQueda();
+    if (tempo <= 0.08) {
+      this.markers.esconderQueda();
+      return;
+    }
+    const eu = this.humano;
+    this.markers.mostrarQueda(_queda, tempo, eu !== null && !eu.bolaEhMinha && this.court.ladoDe(_queda) === eu.side);
   }
 
   /**
@@ -679,6 +716,7 @@ export class Arena {
   esconderMarcadores(): void {
     this.markers.esconderQueda();
     this.markers.esconderMira();
+    this.markers.esconderVoce();
     this.markers.esconderAnel();
   }
 
@@ -689,6 +727,7 @@ export class Arena {
 }
 
 const LADOS: readonly Side[] = ['home', 'away'];
+const COR_DO_LADO: Readonly<Record<Side, number>> = { home: COLORS.home, away: COLORS.away };
 
 const _queda = new THREE.Vector3();
 const _bola = new THREE.Vector3();

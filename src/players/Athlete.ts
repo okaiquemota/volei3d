@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { AI, BALL, COURT, DUPLA, FESTA, HIT, LARGADA, MERGULHO, PLAYER, VIAGEM } from '../config';
 import { aberturaDoAnel, tempoAteOAlcance } from '../core/contato';
 import { clamp, clamp01 } from '../core/math';
+import type { NaQuadra } from '../match/dupla';
 import { energiaDoToque, type Bloqueio } from '../match/jogadas';
 import type { Ball, Tocador } from '../ball/Ball';
 import { Court, oposto, sinalDe, type Side } from '../world/Court';
 import { BOLA_NA_MAO, construirAtleta, type AtletaVisual } from './buildAthlete';
 import { Corpos } from './montarCorpo';
-import { VISUAL_PADRAO, chaveDoVisual, type Visual } from './corpos';
+import { VISUAL_PADRAO, chaveDoVisual, comACamisa, type Visual } from './corpos';
 import { Animador, estadoDoMotor } from './Animador';
 import type { Dupla } from './Dupla';
 import type { EstadoDoCorpo, Humor } from './animacoes';
@@ -23,6 +24,8 @@ const _palma = new THREE.Vector3();
 const _dedos = new THREE.Vector3();
 /** Onde a bola do saque viagem esta' no alto do salto, no espaco do corpo. */
 const _ALTO_DA_VIAGEM = new THREE.Vector3(VIAGEM.lado, VIAGEM.acima, VIAGEM.frente);
+const _defesa: NaQuadra[] = [{ x: 0, rede: 0 }, { x: 0, rede: 0 }];
+const _defesaDeUm: NaQuadra[] = [_defesa[0]!];
 /** Do osso da palma ate' a pele, com a mao virada pra cima. */
 const MEIA_MAO = 0.02;
 const _estado: EstadoDoCorpo = {
@@ -89,6 +92,8 @@ export abstract class Athlete implements Tocador {
   private aparencia: Visual | null = null;
   /** O corpo de quem nao e' personagem. A CPU sorteia o dela. */
   protected visualPadrao: Visual = VISUAL_PADRAO;
+  /** A camisa do time, por cima da dele. Quem uniformiza e' a arena (`uniformizar`). */
+  private camisaDoTime: number | null = null;
   private animador: Animador | null = null;
   private olhar: Olhar | null = null;
   /** Os dois ossos que marcam a palma esquerda: a bola do saque vai em cima. */
@@ -151,6 +156,14 @@ export abstract class Athlete implements Tocador {
     this.hitter.apices = dupla
       ? { passe: DUPLA.apiceDoPasse, levantamento: DUPLA.apiceDoLevantamento }
       : { passe: HIT.bumpApex, levantamento: HIT.setApex };
+  }
+
+  /** Os adversarios, vistos do campo deles. O vetor e' reaproveitado: leia e largue. */
+  lerADefesa(): readonly NaQuadra[] {
+    const la = oposto(this.side);
+    const eles = this.adversarios.length > 1 ? _defesa : _defesaDeUm;
+    for (let i = 0; i < eles.length; i++) this.court.vistoDe(la, this.adversarios[i]!.posicao, eles[i]!);
+    return eles;
   }
 
   get parceiro(): Athlete | null { return this.dupla?.parceiroDe(this) ?? null; }
@@ -274,13 +287,24 @@ export abstract class Athlete implements Tocador {
   /** Veste um corpo. `null` volta pro corpo de sempre deste atleta. */
   vestir(visual: Visual | null): void {
     this.aparencia = visual;
-    const v = visual ?? this.visualPadrao;
-    this.visual.pintar(v.camisa ?? this.cor);
+    this.visual.pintar(this.visualAtual.camisa ?? this.cor);
     this.remontar();
+  }
+
+  /** Joga com a camisa do time em vez da dele. `null` devolve a dele. */
+  usarCamisa(cor: number | null): void {
+    if (cor === this.camisaDoTime) return;
+    this.camisaDoTime = cor;
+    this.vestir(this.aparencia);
   }
 
   /** O corpo que este atleta esta' usando agora. */
   get visualAtual(): Visual {
+    return this.camisaDoTime === null ? this.visualProprio : comACamisa(this.visualProprio, this.camisaDoTime);
+  }
+
+  /** O corpo com a roupa DELE, sem a camisa do time. */
+  get visualProprio(): Visual {
     return this.aparencia ?? this.visualPadrao;
   }
 
@@ -410,11 +434,14 @@ export abstract class Athlete implements Tocador {
    * verdade, e nao uma estimativa parecida: um anel que promete uma conta e o
    * jogo que faz outra e' pior que anel nenhum.
    *
+   * Em dupla, so' na bola que e' MINHA: o anel e' o que diz "vai voce". Quem quiser
+   * tomar a do parceiro chega antes dele, e ela muda de dono (`Dupla`).
+   *
    * Mora aqui, e nao no `Human`, porque no online quem entrou na sala le' o
    * proprio lance por um `Fantoche`. Se ha' rally ou nao, quem chama e' que sabe.
    */
   get aberturaDoToque(): number | null {
-    if (this.sacando || this.ball.presa || !this.hitter.pronto || !this.rally.podeTocar(this)) return null;
+    if (this.sacando || this.ball.presa || !this.hitter.pronto || !this.bolaEhMinha || !this.rally.podeTocar(this)) return null;
     const eu = this.motor;
     if (this.hitter.alcanca(this.ball, eu.posicao)) {
       return aberturaDoAnel(this.hitter.qualidadeDoContato(this.ball, eu.posicao), 0);

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { ANEL, BALL, COLORS } from '../config';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ANEL, BALL, COLORS, MARCA_DE_VOCE } from '../config';
 import { clamp01, lerp } from '../core/math';
 import { EMPURRAO_DOS_MARCADORES, empurrarParaFrente } from './chao';
+import { peca } from './pecas';
 
 /**
- * Os dois marcadores no chao, e o anel em volta da bola.
+ * Os marcadores no chao, e o anel em volta da bola.
  *
  * O prototipo em Unity prometia isto e nunca entregou: `PlayerController` tinha
  * um `AimPoint` publico com o comentario "o HUD desenha o marcador ai", e o HUD
@@ -12,10 +14,13 @@ import { EMPURRAO_DOS_MARCADORES, empurrarParaFrente } from './chao';
  * campo adversario bem comprimido — mirar num ponto que quase nao se ve' e'
  * chute.
  *
- * Sao dois, e dizem coisas diferentes:
+ * Sao tres, e dizem coisas diferentes:
  *
- *   QUEDA (branco)  onde a bola VAI cair. E' previsao, nao intencao.
+ *   QUEDA (branco)  onde a bola VAI cair. E' previsao, nao intencao. Fraco
+ *                   quando quem vai nela e' o parceiro.
  *   MIRA  (azul)    pra onde o SEU ataque vai. E' intencao, nao previsao.
+ *   VOCE  (azul com fio branco)  qual dos dois e' voce, em dupla: a camisa e' a
+ *                   mesma, e o corpo de costas tambem.
  *
  * O anel da queda aperta conforme a bola chega: alem de mostrar ONDE, mostra
  * QUANDO, que e' metade da decisao de sair correndo ou esperar.
@@ -23,7 +28,7 @@ import { EMPURRAO_DOS_MARCADORES, empurrarParaFrente } from './chao';
  * Vivem no chao (Y quase zero) em vez de flutuar na altura da bola porque o que
  * se precisa saber e' o ponto do CHAO — a bola a gente ja' ve'.
  *
- * O terceiro, o ANEL, e' o contrario: ele diz QUANDO bater, e isso se le' na
+ * O ANEL e' o contrario: ele diz QUANDO bater, e isso se le' na
  * bola. Fecha enquanto ela chega, e dourado e' a hora (ver `core/contato.ts`).
  */
 
@@ -52,15 +57,18 @@ export class Markers {
   readonly group = new THREE.Group();
 
   private queda: THREE.Group;
+  private materialDaQueda!: THREE.MeshBasicMaterial;
   private mira: THREE.Mesh;
+  private voce: THREE.Mesh;
   private anel: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly descartaveis: Array<{ dispose(): void }> = [];
 
   constructor() {
     this.queda = this.criarQueda();
     this.mira = this.criarMira();
+    this.voce = this.criarVoce();
     this.anel = this.criarAnel();
-    this.group.add(this.queda, this.mira, this.anel);
+    this.group.add(this.queda, this.mira, this.voce, this.anel);
   }
 
   /**
@@ -145,6 +153,7 @@ export class Markers {
       side: THREE.DoubleSide,
     });
     empurrarParaFrente(material, EMPURRAO_DOS_MARCADORES);
+    this.materialDaQueda = material;
     this.descartaveis.push(anel, ponto, material);
 
     for (const geo of [anel, ponto]) {
@@ -178,9 +187,43 @@ export class Markers {
   }
 
   /**
-   * @param tempoAteCair segundos ate' a bola tocar o chao. Aperta o anel.
+   * O anel embaixo de quem joga. Uma malha so': a cor de cada aro mora no vertice.
+   *
+   * Dois aros porque ele tem que ler nos tres pisos: o azul do time some na quadra
+   * azul do ginasio, e o branco some na areia.
    */
-  mostrarQueda(ponto: THREE.Vector3, tempoAteCair: number): void {
+  private criarVoce(): THREE.Mesh {
+    const { raio, traco, fio } = MARCA_DE_VOCE;
+    const aro = (de: number, ate: number, cor: number): THREE.BufferGeometry => peca(new THREE.RingGeometry(de, ate, 40), null, () => cor);
+    const geo = mergeGeometries([aro(raio, raio + traco, COLORS.home), aro(raio + traco, raio + traco + fio, 0xffffff)])!;
+    const material = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false,
+    });
+    empurrarParaFrente(material, EMPURRAO_DOS_MARCADORES);
+    this.descartaveis.push(geo, material);
+
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.visible = false;
+    return mesh;
+  }
+
+  /** Embaixo dos pes, no chao mesmo com o corpo no alto: e' tambem a sombra do pulo. */
+  mostrarVoce(x: number, chao: number, z: number): void {
+    this.voce.visible = true;
+    this.voce.position.set(x, chao + ALTURA - 0.004, z);
+  }
+
+  esconderVoce(): void {
+    this.voce.visible = false;
+  }
+
+  /**
+   * @param tempoAteCair segundos ate' a bola tocar o chao. Aperta o anel.
+   * @param doParceiro quem vai nela e' quem joga comigo: aviso, e nao tarefa.
+   */
+  mostrarQueda(ponto: THREE.Vector3, tempoAteCair: number, doParceiro = false): void {
+    this.materialDaQueda.opacity = doParceiro ? 0.32 : 0.85;
     this.queda.visible = true;
     this.queda.position.set(ponto.x, ponto.y + ALTURA, ponto.z);
 
@@ -238,6 +281,7 @@ export class Markers {
   prepararAquecimento(): void {
     this.queda.visible = true;
     this.mira.visible = true;
+    this.voce.visible = true;
     this.anel.visible = true;
   }
 

@@ -375,7 +375,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 
 /* ---- o mosaico ---- */
 /*
- * O CIRCUITO alto na primeira coluna; AMISTOSO e ADVERSARIOS largos ao lado; os
+ * O CIRCUITO alto na primeira coluna; AMISTOSO e ELENCO largos ao lado; os
  * dois menores embaixo. Largura presa em ~64% da tela: o resto e' a praia, e a
  * praia e' metade da graca do menu.
  */
@@ -840,7 +840,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .chave-lado { display: grid; gap: 1.1rem; animation: sobe 0.5s var(--entrada) 0.2s backwards; }
 .chave-lado .botao { justify-self: stretch; font-size: 1.5rem; padding: 1em; }
 .proximo { display: grid; gap: 0.8rem; }
-.proximo-rotulo { font: 800 italic 1rem/1 var(--titulo); letter-spacing: 0.24em; color: var(--rosa); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); }
+.proximo-rotulo { font: 800 italic 1rem/1 var(--titulo); letter-spacing: 0.24em; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75); }
 .proximo-fim { font: 900 italic 2.4rem/1 var(--titulo); }
 
 /* O VS: voce de um lado, ele do outro. */
@@ -856,7 +856,11 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   border-image: var(--sol) 1;
 }
 .versus-lado { display: grid; justify-items: center; gap: 0.3rem; }
+/* Em dupla os dois ombro a ombro, o segundo meio passo atras. */
+.versus-fotos { display: flex; justify-content: center; align-items: flex-end; }
 .versus-lado .retrato { width: 5.4rem; height: 8.6rem; filter: drop-shadow(0 0.3rem 0.4rem rgba(0, 0, 0, 0.5)); }
+.versus-fotos .retrato + .retrato { order: -1; width: 4.7rem; height: 7.7rem; margin-right: -1.9rem; }
+.versus-lado:last-child .retrato + .retrato { order: 1; margin: 0 0 0 -1.9rem; }
 .versus-nome { font: 900 italic 1.4rem/1 var(--titulo); text-align: center; }
 .versus-nome.voce { color: #9cc4ff; }
 .versus-vs {
@@ -895,7 +899,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 @keyframes respira { from { opacity: 0.4; } to { opacity: 1; } }
 
 /* =========================================================================
-   A FICHA — e a tela ADVERSARIOS
+   A FICHA — e a tela ELENCO
    ========================================================================= */
 
 /*
@@ -978,10 +982,13 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .ficha-retrospecto { margin: 0.6rem 1.3rem 0; font: 700 italic 0.9rem/1 var(--titulo); letter-spacing: 0.12em; color: var(--tinta-3); }
 .ficha-retrospecto.vantagem { color: var(--verde); }
 .ficha-retrospecto.desvantagem { color: var(--alerta); }
-.ficha .botao { margin: 1rem 1.3rem 1.2rem; justify-self: start; }
-.ficha > :last-child:not(.botao) { margin-bottom: 1.1rem; }
+.ficha-acoes { display: flex; flex-wrap: wrap; gap: 0.7rem; margin: 1rem 1.3rem 0; }
+/* Ligado: e' o "selecionado" da casa, e continua dando pra desligar. */
+.ficha-acoes [aria-pressed='true'] { color: var(--escuro); background: #fff; }
+.ficha-aviso { margin: 0.7rem 1.3rem 0; font: 500 0.95rem/1.35 var(--texto); color: var(--tinta-2); }
+.ficha > :last-child { margin-bottom: 1.1rem; }
 
-/* ---- a tela ADVERSARIOS ---- */
+/* ---- a tela ELENCO ---- */
 .abas { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .aba {
   padding: 0.55rem 1.6rem;
@@ -1044,6 +1051,8 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .carta .n { overflow: hidden; font: 800 italic 1.08rem/1 var(--titulo); letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
 .carta .e { font: 700 0.64rem/1 var(--titulo); letter-spacing: 0.18em; color: var(--tinta-3); }
 .carta:hover, .carta:focus { outline: none; transform: translateY(-4px); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7), 0 1em 2em rgba(0, 0, 0, 0.4); }
+/* Quem joga com voce, escrito na carta: e' a unica coisa daqui que e' sua. */
+.carta.comigo .e { justify-self: start; margin: -0.2rem 0 -0.15rem -0.3rem; padding: 0.2rem 0.35rem 0.15rem; color: var(--escuro); background: #fff; border-radius: 0.2rem; }
 .carta[aria-pressed='true'] { box-shadow: 0 0 0 3px #fff, 0 0 1.8rem color-mix(in srgb, var(--cor, #fff) 60%, transparent); }
 
 /* =========================================================================
@@ -1263,6 +1272,9 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   .elenco-corpo { grid-template-columns: minmax(0, 1fr) minmax(23rem, 0.8fr); }
   .elenco-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .elenco-ficha { position: sticky; top: 0; }
+  /* Os dois botoes na mesma linha: um embaixo do outro, o segundo caia fora da tela. */
+  .ficha-acoes { flex-wrap: nowrap; gap: 0.4rem; margin: 0.6rem 0.9rem 0; }
+  .ficha .ficha-acoes .botao { flex: 1 1 auto; margin: 0; padding: 0.7em 0.8em; font-size: 1.1rem; white-space: nowrap; }
 
   .tela-pausa { padding: 0; }
   .pausa-painel { padding-top: 1.4rem; gap: 0.9rem; }

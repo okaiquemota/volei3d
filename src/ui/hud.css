@@ -34,6 +34,10 @@
 }
 
 #hud {
+  /* A largura do placar. FIXA, e nao a do conteudo: os numeros ficam em coluna, e o
+     placar nao estica quando a etiqueta de baixo vira PONTO DE JOGO. Cabe o maior
+     nome do elenco. */
+  --placar: 21em;
   --borda-x: calc(1.5em + env(safe-area-inset-left));
   --borda-y: calc(1.3em + env(safe-area-inset-top));
 
@@ -49,6 +53,8 @@
 /* Com uma tela aberta o HUD sai da frente: as telas deixam a praia aparecer,
    e o placar atravessando o veu competiria com o "VITORIA". */
 body.tela-aberta #hud { opacity: 0; }
+/* Mais um rosto de cada lado: o placar cresce o tanto dele, e o nome nao encolhe. */
+#hud.em-dupla { --placar: 23.6em; }
 
 /* A tecla dentro do HUD: tinta cheia, letra branca. Sobre cartao branco a tecla
    clara dos menus sumiria. */
@@ -75,10 +81,7 @@ body.tela-aberta #hud { opacity: 0; }
   --sobre: #fff;
   display: flex;
   align-items: stretch;
-  /* Largura FIXA, e nao a do conteudo: os numeros ficam em coluna, e o placar
-     nao estica quando a etiqueta de baixo vira PONTO DE JOGO. Cabe o maior nome
-     do elenco. */
-  width: 21em;
+  width: var(--placar);
   height: 3.1em;
 }
 
@@ -88,7 +91,7 @@ body.tela-aberta #hud { opacity: 0; }
 .time-foto {
   --energia: 0;
   position: relative;
-  z-index: 1;
+  z-index: 2;
   flex: none;
   width: 3.65em;
   height: 3.65em;
@@ -106,6 +109,8 @@ body.tela-aberta #hud { opacity: 0; }
   overflow: hidden;
   background: color-mix(in srgb, var(--cor) 72%, #fff);
 }
+/* O parceiro: atras, e menor. Quem o placar anuncia e' o primeiro. */
+.time-foto.segundo { z-index: 1; width: 3.25em; height: 3.25em; margin: -0.075em -0.75em -0.075em 0.1em; padding: 0.3em; }
 /* Pronta: o aro bate, e da' pra saber sem ler nada que a proxima e' a dele. */
 .time-foto.super { animation: super-pronta 0.7s ease-in-out infinite; }
 @keyframes super-pronta {
@@ -323,6 +328,56 @@ body.tela-aberta #hud { opacity: 0; }
   100% { opacity: 0; transform: translate(calc(var(--vai) * 0.5em), -95%) scale(0.97); }
 }
 
+/* ------- o grito do parceiro ------- */
+
+/* O JS poe o bico na cabeca dele. SUA! e' tinta cheia: e' o que pede que voce faca
+   alguma coisa. MINHA! e' o mesmo balao em branco, e so' avisa. */
+#grito { position: absolute; left: 0; top: 0; visibility: hidden; }
+#grito.vivo { visibility: visible; }
+#grito b {
+  position: absolute;
+  left: 0;
+  bottom: 0.55em;
+  padding: 0.28em 0.5em 0.24em;
+  font: 900 italic 1.75em/1 var(--titulo);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--lapis);
+  background: var(--papel);
+  border-radius: 0.3em;
+  box-shadow: var(--degrau);
+  transform: translateX(-50%);
+  transform-origin: 0 calc(100% + 0.5em);
+}
+#grito b::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(100% - 1px);
+  margin-left: -0.32em;
+  border: 0.32em solid transparent;
+  border-top: 0.42em solid var(--papel);
+  border-bottom: 0;
+}
+/* A chamada aponta: a seta fica do lado pra que ela manda bater. */
+#grito[data-lado='esquerda'] b { padding-left: 1.05em; }
+#grito[data-lado='direita'] b { padding-right: 1.05em; }
+#grito[data-lado='esquerda'] b::before,
+#grito[data-lado='direita'] b::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  margin-top: -0.32em;
+  border: 0.32em solid transparent;
+}
+#grito[data-lado='esquerda'] b::before { left: 0.12em; border-right: 0.5em solid; }
+#grito[data-lado='direita'] b::before { right: 0.12em; border-left: 0.5em solid; }
+#grito[data-lado='fala'] b { font-size: 1.35em; font-weight: 800; }
+#grito.chamando b { color: #fff; background: var(--home); }
+#grito.chamando b::after { border-top-color: var(--home); }
+#grito.vivo b { animation: grito 0.2s var(--entrada); }
+@keyframes grito { from { transform: translateX(-50%) scale(0.4); } }
+
 /* ------- a bola acima da tela ------- */
 
 #bola-fora {
@@ -463,16 +518,16 @@ body.tela-aberta #hud { opacity: 0; }
  * os botoes. O ciano na borda e' o jogo falando com quem aprende, e nao
  * informacao da partida.
  *
- * A caixa comeca onde o placar acaba (22,5em do HUD, que sao 16em na letra daqui,
- * e um respiro). A direita devolve a mesma folga, e a dica cai no meio da tela;
+ * A caixa comeca onde o placar acaba (a borda, a largura dele e um respiro, na
+ * letra daqui). A direita devolve a mesma folga, e a dica cai no meio da tela;
  * faltando largura, e' essa folga que encolhe. Presa ao meio da tela ela tapava os
  * numeros da CPU em janela de menos de uns 1100 px.
  */
 #dica-aprendiz {
-  --folga: 16.8em;
+  --folga: calc((1.5em + var(--placar)) / 1.4 + 0.75em);
   top: calc(3.2em + env(safe-area-inset-top));
   left: calc(var(--folga) + env(safe-area-inset-left));
-  /* 32em: a dica mais comprida (31) cabe numa linha so'. */
+  /* 32em: quase toda dica cabe numa linha, e as das duplas em duas. */
   right: clamp(1.1em, 100vw - var(--folga) - 32em, var(--folga));
   width: fit-content;
   max-width: 34em;
@@ -693,7 +748,7 @@ body.toque .bilhete {
 /* No toque o vao e' outro: a direita dele moram os botoes do alto. */
 body.toque #dica-aprendiz {
   top: calc(10px + env(safe-area-inset-top));
-  left: calc(20.6em + env(safe-area-inset-left));
+  left: calc((1.5em + var(--placar)) / 1.15 + 1em + env(safe-area-inset-left));
   right: calc(186px + env(safe-area-inset-right));
   max-width: 30em;
   font-size: 1.15em;
@@ -718,6 +773,6 @@ body.toque #dica-aprendiz {
  * a jogar. Ficam o placar e a faixa, que sao a noticia.
  */
 body.festa :is(
-  #lento, #medidor, #golpe, #bola-fora, #tempo, #dica-aprendiz, #action-hint, #saque-anel,
+  #lento, #medidor, #golpe, #grito, #bola-fora, #tempo, #dica-aprendiz, #action-hint, #saque-anel,
   #dica-praia, #manual, #manual-aviso, #toque-controles
 ) { display: none; }

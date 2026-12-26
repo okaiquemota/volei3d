@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AI, AI_SKILL, ATHLETE, BALL, BLOQUEIO, DUPLA, HIT, LARGADA, MERGULHO, PLAYER, type AiSkill } from '../config';
 import { clamp, randomInCircle } from '../core/math';
+import { quaoVazio, type NaQuadra } from '../match/dupla';
 import { CORPO_PADRAO, fichaDe } from '../match/habilidade';
 import type { Personagem } from '../match/personagens';
 import { oposto, sinalDe } from '../world/Court';
@@ -16,9 +17,8 @@ const _paraABola = new THREE.Vector3();
 const _alvo = new THREE.Vector3();
 const _direcao = new THREE.Vector3();
 const _local = new THREE.Vector3();
-const _daBola = new THREE.Vector3();
-const _doAlvo = new THREE.Vector3();
-const _dele = new THREE.Vector3();
+const _daBola: NaQuadra = { x: 0, rede: 0 };
+const _doAlvo: NaQuadra = { x: 0, rede: 0 };
 const _golpe = new THREE.Vector3();
 
 /**
@@ -572,21 +572,11 @@ export class AIPlayer extends Athlete {
     return this.court.limitarMira(out, la, 0.5, out);
   }
 
-  /**
-   * Quantos metros ate' o adversario mais perto deste ponto, descontado o bloqueio:
-   * bola que cruza a rede na frente das maos de alguem nao chega la'.
-   */
+  /** Ver `quaoVazio`, em `match/dupla.ts`. */
   private quaoVazio(ponto: THREE.Vector3): number {
-    this.court.paraLocal(ponto, _doAlvo);
-    this.court.paraLocal(this.ball.posicao, _daBola);
-    const xNaRede = _daBola.x + (_doAlvo.x - _daBola.x) * (_daBola.z / (_daBola.z - _doAlvo.z));
-    let perto = Infinity;
-    let tapado = false;
-    for (const ele of this.adversarios) {
-      this.court.paraLocal(ele.posicao, _dele);
-      perto = Math.min(perto, Math.hypot(_dele.x - _doAlvo.x, _dele.z - _doAlvo.z));
-      tapado ||= Math.abs(_dele.z) < BLOQUEIO.distancia && Math.abs(_dele.x - xNaRede) < BLOQUEIO.largura;
-    }
-    return perto - (tapado ? DUPLA.contraOBloqueio : 0);
+    const la = oposto(this.side);
+    this.court.vistoDe(la, ponto, _doAlvo);
+    this.court.vistoDe(la, this.ball.posicao, _daBola);
+    return quaoVazio(_doAlvo, _daBola, this.lerADefesa());
   }
 }

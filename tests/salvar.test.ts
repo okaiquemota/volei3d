@@ -150,3 +150,18 @@ test('o retrospecto contra cada personagem vai e volta, e lixo nele e descartado
   }) }));
   assert.deepEqual(p.carreira.confrontos, { tatu: { v: 2, d: 0 }, 'duda-sol': { v: 1, d: 3 } });
 });
+
+test('o parceiro do torneio volta com ele; save de antes das duplas, ou com quem saiu do elenco, joga com a de sempre', () => {
+  const p = 'bia-rede';
+  const inteiro = novoTorneio('municipal', 5, p);
+  const a = armazem();
+  assert.ok(guardar(a, { versao: 1, carreira: novaCarreira(), torneio: inteiro }));
+  assert.equal(carregar(a).torneio?.parceiro, p);
+
+  const { parceiro: _, ...antigo } = inteiro;
+  for (const torneio of [antigo, { ...inteiro, parceiro: 'cpu-municipal-3' }, { ...inteiro, parceiro: 7 }]) {
+    const volta = carregar(armazem({ [CHAVE]: JSON.stringify({ versao: 1, carreira: novaCarreira(), torneio }) }));
+    assert.ok(volta.torneio, 'o torneio salvo se perdeu');
+    assert.equal(volta.torneio.parceiro, null);
+  }
+});

@@ -73,7 +73,7 @@ export class Navegacao {
       if (this.telaAberta() !== tela) return;
       if (document.activeElement && tela.contains(document.activeElement)) return;
       // Voltando pra uma tela, a selecao volta pra onde estava: sair de
-      // ADVERSARIOS devolve ao bloco ADVERSARIOS, e nao ao primeiro do menu.
+      // ELENCO devolve ao bloco ELENCO, e nao ao primeiro do menu.
       const antes = this.lembrado.get(tela);
       const alvo = antes && tela.contains(antes) && visivel(antes) ? antes : this.principal(tela);
       alvo?.focus({ preventScroll: true });

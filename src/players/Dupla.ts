@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { DUPLA } from '../config';
 import type { Ball } from '../ball/Ball';
 import {
-  alvoDoLevantamento, alvoDoPasse, donoDaBola, lugarDaCobertura, lugarDaPassada, lugarNaDefesa, tempoAteABola,
-  type Candidato, type NaQuadra,
+  alvoDoLevantamento, alvoDoPasse, chamarOAtaque, donoDaBola, lugarDaCobertura, lugarDaPassada, lugarNaDefesa,
+  tempoAteABola, type Candidato, type Chamada, type NaQuadra,
 } from '../match/dupla';
-import { sinalDe, type Court, type Side } from '../world/Court';
+import { oposto, sinalDe, type Court, type Side } from '../world/Court';
 import type { Athlete, EstadoDoRally } from './Athlete';
 
 const _pouso = new THREE.Vector3();
@@ -41,8 +41,15 @@ export class Dupla {
   gritos = 0;
   /** Quanto os dois demoram pra se entender nesta bola, em segundos. Ver `DUPLA.hesita`. */
   hesitacao = 0;
+  /**
+   * O que a CPU que levantou gritou pra quem corta, e pra que lado da tela dele isso
+   * fica (-1 esquerda, 1 direita, 0 nenhum). Null: nada, nesta bola.
+   */
+  chamada: { readonly qual: Chamada; readonly lado: number } | null = null;
 
   private toqueLido = -1;
+  /** Ver `DUPLA.torta`: -1, 0 ou 1. */
+  private torta = 0;
 
   constructor(
     readonly lado: Side,
@@ -67,11 +74,15 @@ export class Dupla {
 
     const novo = ball.toques !== this.toqueLido;
     this.toqueLido = ball.toques;
+    if (novo) this.chamada = null;
     const emQuanto = ball.preverPouso(court.floorY + ball.raio, _pouso);
 
     if (court.ladoDe(_pouso) !== this.lado) {
       // Saiu daqui agora: quem esta' mais perto da rede fica nela.
-      if (this.dono !== null) this.escolherAFrente();
+      if (this.dono !== null) {
+        this.escolherAFrente();
+        this.entortar();
+      }
       this.dono = null;
       this.lerOHumanoNaFrente();
       return;
@@ -82,6 +93,7 @@ export class Dupla {
     const podeB = this.rally.podeTocar(b);
     if (podeA !== podeB) {
       this.dono = podeA ? a : b;
+      if (emQuanto <= DUPLA.chamarFaltando) this.chamarOAtaque(this.dono);
       return;
     }
     if (!podeA) {
@@ -101,11 +113,35 @@ export class Dupla {
     if (this.dono !== antes) this.gritos++;
   }
 
+  /**
+   * Quem corta esta' de olho na bola. Quem levantou nao tem mais o que fazer, e ve' a
+   * defesa por ele. Uma vez por bola, e so' da CPU pra quem joga: entre duas CPUs quem
+   * bate olha sozinho (`AiSkill.visao`).
+   */
+  private chamarOAtaque(corta: Athlete): void {
+    if (this.chamada || !corta.ehHumano || this.parceiroDe(corta).ehHumano) return;
+    if (this.rally.toquesDoLado(this.lado) !== 2) return;
+    this.court.vistoDe(oposto(this.lado), this.ball.posicao, _bola);
+    const qual = chamarOAtaque(_bola, corta.lerADefesa(), _lugar);
+    // A camera de quem joga fica atras do lado dele: a direita da tela e' o +X do away
+    // e o -X do home.
+    const lado = Math.sign(_lugar.x) * sinalDe(this.lado);
+    this.chamada = { qual, lado };
+  }
+
   /** O ponto comecou de novo: quem nao saca fica na frente, se for a CPU. */
   aoComecarOSaque(sacador: Athlete | null): void {
     this.dono = null;
+    this.chamada = null;
     this.toqueLido = -1;
     this.frente = sacador ? this.parceiroDe(sacador) : null;
+    this.entortar();
+  }
+
+  /** Pra que lado a defesa puxa na bola que vai voltar. Com alguem jogando, nenhum: ele nao foi avisado. */
+  private entortar(): void {
+    const sorteia = !this.jogadores.some((j) => j.ehHumano) && Math.random() < DUPLA.torta.chance;
+    this.torta = !sorteia ? 0 : Math.random() < 0.5 ? -1 : 1;
   }
 
   /** Onde `a` espera o saque, no mundo: na rede se o parceiro e' quem saca, ou recebendo. */
@@ -140,7 +176,7 @@ export class Dupla {
       _lugar.x = daBola > 0 ? this.pista(a) * DUPLA.frente.x : xDaBola * 0.5;
       _lugar.rede = DUPLA.frente.rede;
     } else {
-      lugarNaDefesa(eu, ele, xDaBola, this.frente === p, this.pista(a), _lugar);
+      lugarNaDefesa(eu, ele, xDaBola, this.frente === p, this.pista(a), this.torta, _lugar);
     }
     return this.noMundo(_lugar, out);
   }
@@ -202,12 +238,7 @@ export class Dupla {
   }
 
   private naQuadra<T extends NaQuadra>(mundo: THREE.Vector3, out: T): T {
-    this.court.paraLocal(mundo, _local);
-    out.x = _local.x;
-    // Do lado de la' da rede a distancia e' negativa, e nao espelhada: espelhada,
-    // a bola do outro pareceria estar aqui.
-    out.rede = _local.z * sinalDe(this.lado);
-    return out;
+    return this.court.vistoDe(this.lado, mundo, out);
   }
 
   private noMundo(p: NaQuadra, out: THREE.Vector3): THREE.Vector3 {

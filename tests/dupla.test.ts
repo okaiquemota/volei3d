@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { AI_SKILL, ATHLETE, COURT, DUPLA } from '../src/config';
+import { AI_SKILL, ATHLETE, COLORS, COURT, DUPLA } from '../src/config';
 import {
-  alvoDoLevantamento, alvoDoPasse, donoDaBola, lugarDaCobertura, lugarDaPassada, lugarNaDefesa,
+  alvoDoLevantamento, alvoDoPasse, chamarOAtaque, donoDaBola, lugarDaCobertura, lugarDaPassada, lugarNaDefesa, quaoVazio,
   type Candidato, type NaQuadra,
 } from '../src/match/dupla';
 import type { AIPlayer } from '../src/players/AI';
+import { VISUAL_PADRAO, parecidas } from '../src/players/corpos';
 import { Human } from '../src/players/Human';
 import { Arena } from '../src/world/Arena';
 
@@ -69,13 +70,45 @@ test('o levantamento sai na faixa de quem corta, longe do corpo de quem levantou
   assert.ok(alvoDoLevantamento(em(2.5, 4), em(0, 2), em(0, 0)).x > 2);
 });
 
+test('quem levantou canta onde esta vazio', () => {
+  const out = em(0, 0);
+  // A bola do nosso lado, a 1,2 m da rede.
+  const chamar = (xDaBola: number, ...eles: NaQuadra[]): string => chamarOAtaque(em(xDaBola, -1.2), eles, out);
+
+  assert.equal(chamar(2.5, em(-2, 5), em(0, 5)), 'PARALELA');
+  assert.ok(out.x > 0, 'a paralela e do lado de quem corta');
+  assert.equal(chamar(-2.5, em(2, 5), em(0, 5)), 'PARALELA');
+  assert.ok(out.x < 0, 'dos dois lados');
+  assert.equal(chamar(2.5, em(2.5, 5), em(0.5, 6.5)), 'DIAGONAL');
+  assert.ok(out.x < 0);
+  assert.equal(chamar(2.5, em(-2, 5.3), em(2, 5.3)), 'FUNDO');
+});
+
+test('com alguem na rede ele nunca manda bater no bloqueio', () => {
+  const vistas = new Set<string>();
+  const out = em(0, 0);
+  for (let x = -3; x <= 3; x += 0.5) {
+    for (let fundo = -3; fundo <= 3; fundo += 0.25) {
+      vistas.add(chamarOAtaque(em(x, -1.2), [em(x * 0.8, 0.9), em(fundo, 5.5)], out));
+      assert.ok(Math.sign(out.x) !== Math.sign(x || 1), 'pro lado aberto');
+    }
+  }
+  assert.deepEqual([...vistas].sort(), ['DIAGONAL', 'LARGA']);
+});
+
+test('quem passa na frente das maos conta como tapado', () => {
+  const alvo = em(3, 6);
+  const longe = em(-3, 5);
+  assert.ok(quaoVazio(alvo, em(2.5, -1), [em(2.6, 0.5), longe]) < quaoVazio(alvo, em(2.5, -1), [em(-0.5, 0.5), longe]));
+});
+
 test('defendendo: meia quadra pra cada um, ou um na rede e o outro no fundo', () => {
-  const a = lugarNaDefesa(em(-1.5, 4), em(1.5, 4), 0, false, 1, em(0, 0));
-  const b = lugarNaDefesa(em(1.5, 4), em(-1.5, 4), 0, false, -1, em(0, 0));
+  const a = lugarNaDefesa(em(-1.5, 4), em(1.5, 4), 0, false, 1, 0, em(0, 0));
+  const b = lugarNaDefesa(em(1.5, 4), em(-1.5, 4), 0, false, -1, 0, em(0, 0));
   assert.deepEqual([a.x, b.x], [-DUPLA.base.x, DUPLA.base.x], 'cada um na metade em que ja esta');
-  const juntos = [1, -1].map((pista) => lugarNaDefesa(em(0, 4), em(0, 4), 0, false, pista, em(0, 0)).x);
+  const juntos = [1, -1].map((pista) => lugarNaDefesa(em(0, 4), em(0, 4), 0, false, pista, 0, em(0, 0)).x);
   assert.equal(juntos[0], -juntos[1]!, 'um em cima do outro: a pista desempata');
-  const fundo = lugarNaDefesa(em(-2, 5), em(1, 1), 3, true, -1, em(0, 0));
+  const fundo = lugarNaDefesa(em(-2, 5), em(1, 1), 3, true, -1, 0, em(0, 0));
   assert.ok(fundo.x < 0 && fundo.rede > DUPLA.base.rede, 'na diagonal da bola, atras');
 });
 
@@ -83,7 +116,10 @@ test('todo lugar da dupla fica dentro da quadra', () => {
   for (const x of [-4.8, -2, 0, 2, 4.8]) {
     for (const p of [
       lugarDaPassada(em(x, 6), em(0, 0)), lugarDaCobertura(em(x, 1), em(0, 0)),
-      lugarNaDefesa(em(x, 6), em(-x, 6), x, false, 1, em(0, 0)), lugarNaDefesa(em(x, 6), em(-x, 1), x, true, 1, em(0, 0)),
+      ...[-1, 0, 1].flatMap((torta) => [
+        lugarNaDefesa(em(x, 6), em(-x, 6), x, false, 1, torta, em(0, 0)),
+        lugarNaDefesa(em(x, 6), em(-x, 1), x, true, 1, torta, em(0, 0)),
+      ]),
     ]) assert.ok(Math.abs(p.x) <= COURT.width / 2 && p.rede > 0 && p.rede < COURT.length / 2);
   }
 });
@@ -206,4 +242,30 @@ test('entrar e sair da quadra no meio do ponto deixa a dupla de pe', () => {
   arena.liberar('home');
   assert.equal(arena.humano, null);
   assert.ok(arena.home.sacando && arena.home.parceiro === parceiro && arena.atletas.length === 4);
+});
+
+test('um time, uma camisa: o segundo veste a do primeiro, e quem troca e o outro lado', () => {
+  const arena = quadra();
+  const camisa = (a: { visualAtual: { camisa: number | null } }): number => a.visualAtual.camisa!;
+  const azul = { ...VISUAL_PADRAO, camisa: COLORS.home };
+
+  arena.home.vestir(azul);
+  arena.away.vestir({ ...azul, tronco: 'suit' });
+  arena.uniformizar();
+  assert.equal(camisa(arena.home), COLORS.home);
+  assert.equal(camisa(arena.segundo('home')!), COLORS.home);
+  assert.ok(!parecidas(camisa(arena.away), COLORS.home), 'dois times de azul');
+  assert.equal(camisa(arena.segundo('away')!), camisa(arena.away));
+
+  // Quem joga aqui e' que e' de casa, esteja do lado que estiver.
+  const eu = new Human('EU', 'away', 0, arena.court, arena.ball, arena.rally);
+  eu.vestir(azul);
+  arena.ocupar('away', eu);
+  assert.equal(camisa(eu), COLORS.home);
+  assert.equal(camisa(arena.segundo('away')!), COLORS.home);
+  assert.ok(!parecidas(camisa(arena.home), COLORS.home));
+  assert.equal(camisa(arena.segundo('home')!), camisa(arena.home));
+
+  arena.liberar('away');
+  assert.equal(camisa(arena.home), COLORS.home, 'sem ninguem jogando, casa volta a ser casa');
 });

@@ -12,6 +12,7 @@ import {
   DEFINICAO, ETAPAS, NOMES_DAS_RODADAS, adversarioAtual,
   type Carreira, type Desfecho, type Etapa, type Torneio,
 } from '../match/Circuito';
+import { PARCEIRA_DE_SEMPRE } from '../match/parceiros';
 import type { Personagem } from '../match/personagens';
 import { chip, el, elemento, icone, poucoMovimento } from './dom';
 import { EVENTO_DE_PASSO, Navegacao, type Passo } from './navegacao';
@@ -35,10 +36,15 @@ export type Cenario = 'areia' | 'quadra' | 'estadio';
 /** Que horas sao no jogo. `placar` entardece enquanto o set anda. */
 export type HoraDoDia = 'placar' | 'dia' | 'tarde' | 'noite';
 
+/** Quantos de cada lado. Praia e' de dois; um contra um e' o jogo corrido. */
+export type Formato = 'dupla' | 'solo';
+
 /** O acabamento da imagem (`core/Imagem.ts`). */
 export type Graficos = 'auto' | 'alto' | 'baixo';
 
 export interface Ajustes {
+  /** Vale no amistoso e no circuito. Online e' sempre um contra um. */
+  formato: Formato;
   dificuldade: Dificuldade;
   cenario: Cenario;
   hora: HoraDoDia;
@@ -58,7 +64,7 @@ export interface Ajustes {
 }
 
 const PADRAO: Ajustes = {
-  dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15,
+  formato: 'dupla', dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15,
   // Quem pediu menos movimento ao sistema nao tem que pedir de novo aqui.
   tremor: poucoMovimento() ? 'nao' : 'sim',
   vibracao: 'sim', dicas: 'sim',
@@ -105,6 +111,16 @@ const NOME_DO_CENARIO: Record<Cenario, string> = { areia: 'AREIA', quadra: 'GINA
 const ONDE_SE_JOGA: Record<Cenario, string> = { areia: 'na areia', quadra: 'no ginasio', estadio: 'no estadio' };
 
 const OPCOES: readonly Opcao[] = [
+  {
+    chave: 'formato',
+    nome: 'JOGO',
+    valores: ['dupla', 'solo'],
+    rotulo: (v) => (v === 'dupla' ? 'DUPLAS' : 'UM CONTRA UM'),
+    ajuda: (v) => (v === 'dupla'
+      ? 'Dois de cada lado, como na praia: voce passa, quem joga com voce levanta, e voce corta. Ninguem toca duas vezes seguidas.'
+      : 'So\' voce e um adversario. Os tres toques sao seus, e a quadra inteira tambem.')
+      + ' Vale no circuito. Online e\' sempre um contra um.',
+  },
   {
     chave: 'dificuldade',
     nome: 'DIFICULDADE',
@@ -235,6 +251,8 @@ export class Screens {
     elemento('elenco-lista'),
     elemento('elenco-ficha'),
     (p) => this.aoDesafiar?.(p),
+    (id) => this.aoChamar?.(id),
+    () => (this.emDupla ? this.meuParceiro() : null),
   );
 
   private perfil = elemento('perfil');
@@ -257,6 +275,8 @@ export class Screens {
   progresso: (() => Progresso) | null = null;
   /** O seu corpo, do criador: o retrato do perfil e do VS. O Game liga. */
   meuVisual: () => Visual = () => VISUAL_PADRAO;
+  /** Quem joga com voce nas duplas. O Game liga. */
+  meuParceiro: () => Personagem = () => PARCEIRA_DE_SEMPRE;
 
   /** AMISTOSO no menu: contra a CPU sem nome, na dificuldade escolhida. */
   aoJogar: (() => void) | null = null;
@@ -292,11 +312,13 @@ export class Screens {
   /** Saiu da tela do circuito pro menu principal. */
   aoVoltarDoCircuito: (() => void) | null = null;
 
-  /** Abriu a tela de adversarios, pelo menu. */
+  /** Abriu a tela do elenco, pelo menu. */
   aoAbrirElenco: (() => void) | null = null;
   aoVoltarDoElenco: (() => void) | null = null;
   /** DESAFIAR na ficha: amistoso contra aquele personagem. */
   aoDesafiar: ((p: Personagem) => void) | null = null;
+  /** JOGAR JUNTO na ficha: passa a ser o seu parceiro. Null e' a de sempre. */
+  aoChamar: ((id: string | null) => void) | null = null;
 
   /** MEU JOGADOR: abriu o criador, mudou uma escolha, girou o boneco, voltou. */
   aoAbrirJogador: (() => void) | null = null;
@@ -363,6 +385,8 @@ export class Screens {
   }
 
   // ---------------------------------------------------------------- ajustes
+
+  private get emDupla(): boolean { return this.ajustes.formato === 'dupla'; }
 
   private aplicar(): void {
     this.salvar();
@@ -638,8 +662,9 @@ export class Screens {
    */
   private atualizarMenu(): void {
     const { dificuldade, cenario, pontos } = this.ajustes;
+    const com = this.emDupla ? `Voce e ${this.meuParceiro().nome} contra` : 'Um contra um com';
     this.descDoAmistoso.textContent =
-      `Contra a CPU ${NOME_DA_DIFICULDADE[dificuldade].toLowerCase()}, ${ONDE_SE_JOGA[cenario]}, ate ${pontos}.`;
+      `${com} a CPU ${NOME_DA_DIFICULDADE[dificuldade].toLowerCase()}, ${ONDE_SE_JOGA[cenario]}, ate ${pontos}.`;
     this.retratoDoBloco.replaceChildren(desenharRetrato(this.meuVisual(), 'carta'));
 
     const p = this.progresso?.();
@@ -834,7 +859,7 @@ export class Screens {
 
   mostrarChave(visivel: boolean, torneio?: Torneio, carreira?: Carreira): void {
     if (visivel && torneio) {
-      desenharChave(this.chaveArvore, this.chaveProximo, this.chaveTitulo, this.chaveRodada, torneio, this.meuVisual(), carreira);
+      desenharChave(this.chaveArvore, this.chaveProximo, this.chaveTitulo, this.chaveRodada, torneio, this.meuVisual(), this.emDupla, carreira);
       // Sem adversario (campeao ou eliminado) nao ha' partida pra jogar.
       elemento('btn-chave-jogar').classList.toggle('hidden', adversarioAtual(torneio) === null);
     }
@@ -842,7 +867,7 @@ export class Screens {
     this.sincronizarVeu();
   }
 
-  /** A tela ADVERSARIOS. A carreira entra pro retrospecto de cada ficha. */
+  /** A tela ELENCO. A carreira entra pro retrospecto de cada ficha. */
   mostrarElenco(visivel: boolean, carreira?: Carreira): void {
     if (visivel && carreira) this.telaElenco.mostrar(carreira);
     this.elenco.classList.toggle('hidden', !visivel);

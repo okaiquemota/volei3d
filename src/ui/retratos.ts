@@ -10,7 +10,7 @@ import { LUZ_DA_HORA } from '../world/luzDaHora';
  * entra na quadra — montado pelas mesmas pecas, na pose de espera do pack. E'
  * o que deixa reconhecer do outro lado da rede quem voce viu na ficha.
  *
- * Foto, e nao cena viva: sao dezenas de retratos na tela de adversarios, e
+ * Foto, e nao cena viva: sao dezenas de retratos na tela do elenco, e
  * uma cena 3D por carta seria dezenas de contextos de WebGL. Aqui ha' UM,
  * pequeno, fora da tela, que tira cada foto uma vez e guarda pela combinacao
  * (`chaveDoVisual`). A foto vira uma imagem comum, e a interface continua
@@ -114,7 +114,7 @@ class Retratista {
     requestAnimationFrame(() => this.processar());
   }
 
-  /** Algumas fotos por quadro: a tela de adversarios pede oito de uma vez. */
+  /** Algumas fotos por quadro: a tela do elenco pede dez de uma vez. */
   private processar(): void {
     this.agendado = false;
     if (!this.aquecido) {

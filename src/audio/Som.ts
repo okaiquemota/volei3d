@@ -340,6 +340,33 @@ export class Som {
     this.tom(ctx, 'sine', 125, 62, 0.16 * forca, 0.11);
   }
 
+  /**
+   * O parceiro gritou: "SUA!" sobe, "MINHA!" desce. Duas silabas curtas de voz — um
+   * dente de serra passado por duas bandas, que e' o que faz uma vogal.
+   */
+  grito(sua: boolean): void {
+    const ctx = this.pronto('grito');
+    if (!ctx) return;
+    const silaba = (de: number, para: number, t: number, dur: number): void => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(de, t);
+      o.frequency.linearRampToValueAtTime(para, t + dur);
+      for (const [freq, pico] of [[720, 0.34], [1250, 0.2]] as const) {
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = freq;
+        f.Q.value = 5;
+        o.connect(f).connect(this.envelope(ctx, pico, 0.018, dur, t));
+      }
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    };
+    const t = ctx.currentTime;
+    silaba(sua ? 210 : 255, sua ? 235 : 240, t, 0.1);
+    silaba(sua ? 285 : 225, sua ? 300 : 185, t + 0.1, 0.17);
+  }
+
   /** O bip do relogio de saque. O ultimo segundo e' mais agudo. */
   bip(ultimo: boolean): void {
     const ctx = this.pronto('bip');

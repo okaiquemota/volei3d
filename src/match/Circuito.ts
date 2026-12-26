@@ -93,6 +93,13 @@ export interface Torneio {
   campeao: boolean;
   /** Estado do sorteio, e nao a semente inicial: ver `sortear`. */
   sorte: number;
+  /**
+   * Quem se inscreveu com voce, pelo id do personagem. Null e' a parceira de sempre.
+   *
+   * Vai no torneio, e nao na escolha do menu: a dupla e' a mesma da estreia ate' a
+   * final. Trocar de parceiro no meio seria escolher um pra cada adversario.
+   */
+  parceiro: string | null;
 }
 
 export interface Carreira {
@@ -167,12 +174,16 @@ export function podeJogar(c: Carreira, etapa: Etapa): boolean {
  * vencedor do meio na semi, e na final — se o favorito fizer o papel dele —
  * encontra o mais forte do torneio. A dificuldade sobe sozinha, sem nenhuma
  * regra especial pra isso.
+ *
+ * Quem joga COM voce nao entra no sorteio: estaria dos dois lados da rede.
  */
-export function novoTorneio(etapa: Etapa, semente: number): Torneio {
-  const t: Torneio = { etapa, rodadas: [], rodada: 0, eliminado: false, campeao: false, sorte: semente >>> 0 };
+export function novoTorneio(etapa: Etapa, semente: number, parceiro: string | null = null): Torneio {
+  const t: Torneio = {
+    etapa, rodadas: [], rodada: 0, eliminado: false, campeao: false, sorte: semente >>> 0, parceiro,
+  };
 
   // Embaralha o elenco da etapa pela sorte do torneio e pega sete.
-  const pool = elencoDaEtapa(etapa);
+  const pool = elencoDaEtapa(etapa).filter((p) => p.id !== parceiro);
   if (pool.length < VAGAS_DA_CPU) {
     throw new Error(`o elenco do ${etapa} tem ${pool.length} personagens, e a chave precisa de ${VAGAS_DA_CPU}`);
   }

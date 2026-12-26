@@ -1,6 +1,7 @@
 import { DEFINICAO, ETAPAS, type Carreira, type Etapa, type Retrospecto } from '../match/Circuito';
+import { podeChamarNoCircuito } from '../match/parceiros';
 import {
-  ATRIBUTOS, DESCRICAO_DO_ATRIBUTO, NOME_DO_ATRIBUTO, elencoDaEtapa, estiloDe, geralEscrito,
+  ATRIBUTOS, DESCRICAO_DO_ATRIBUTO, NOME_DO_ATRIBUTO, elencoDaEtapa, estiloDe, geralEscrito, personagemPorId,
   type Personagem,
 } from '../match/personagens';
 import { corCss, el } from './dom';
@@ -9,8 +10,8 @@ import { desenharRetrato } from './retratos';
 /**
  * A FICHA de um personagem, e a tela que lista todos eles.
  *
- * So' desenha, como o `TelaCircuito`: o estado vem de fora, e o unico efeito
- * que sai daqui e' o clique no DESAFIAR, que volta por callback.
+ * So' desenha, como o `TelaCircuito`: o estado vem de fora, e o que sai daqui sao
+ * os cliques em DESAFIAR e JOGAR JUNTO, que voltam por callback.
  */
 
 /** A faixa de cor da nota. Ler 10 barras iguais cansa; quatro tons se leem de relance. */
@@ -34,8 +35,17 @@ export interface OpcoesDaFicha {
    * — fora do circuito nao ha' carreira pra contar.
    */
   retrospecto?: Retrospecto | null;
-  /** Um botao no pe' da ficha. */
-  acao?: { rotulo: string; aoClicar: () => void };
+  /** Os botoes no pe' da ficha. O primeiro e' o principal. */
+  acoes?: readonly AcaoDaFicha[];
+  /** Uma linha embaixo dos botoes. */
+  aviso?: string;
+}
+
+export interface AcaoDaFicha {
+  rotulo: string;
+  aoClicar: () => void;
+  /** Um botao que liga e desliga: como ele esta' agora. */
+  ligado?: boolean;
 }
 
 /**
@@ -91,19 +101,25 @@ export function desenharFicha(p: Personagem, opcoes: OpcoesDaFicha = {}): HTMLEl
     ficha.append(linha);
   }
 
-  if (opcoes.acao) {
-    const { rotulo, aoClicar } = opcoes.acao;
-    const botao = el('button', 'botao botao-principal', rotulo);
-    botao.type = 'button';
-    botao.addEventListener('click', aoClicar);
-    ficha.append(botao);
+  if (opcoes.acoes?.length) {
+    const pe = el('div', 'ficha-acoes');
+    pe.append(...opcoes.acoes.map(({ rotulo, aoClicar, ligado }, i) => {
+      const botao = el('button', i === 0 ? 'botao botao-principal' : 'botao', rotulo);
+      botao.type = 'button';
+      if (ligado !== undefined) botao.setAttribute('aria-pressed', String(ligado));
+      botao.addEventListener('click', aoClicar);
+      return botao;
+    }));
+    ficha.append(pe);
   }
+  if (opcoes.aviso) ficha.append(el('p', 'ficha-aviso', opcoes.aviso));
 
   return ficha;
 }
 
 /**
- * A tela ADVERSARIOS: o elenco inteiro, uma etapa por vez.
+ * A tela ELENCO: todo mundo, uma etapa por vez. E' de onde saem o adversario do
+ * amistoso e quem joga com voce.
  *
  * Cartas a' esquerda, ficha a' direita. Vinte e quatro fichas empilhadas seriam
  * uma rolagem sem fim, e o que se quer aqui e' COMPARAR — passar de uma carta
@@ -120,6 +136,10 @@ export class TelaElenco {
     private readonly lista: HTMLElement,
     private readonly fichaAlvo: HTMLElement,
     private readonly aoDesafiar: (p: Personagem) => void,
+    /** Null: volta a parceira de sempre. */
+    private readonly aoChamar: (id: string | null) => void,
+    /** Quem joga com voce hoje. Null: um contra um, e nao ha' quem chamar. */
+    private readonly parceiro: () => Personagem | null,
   ) {}
 
   mostrar(carreira: Carreira): void {
@@ -176,6 +196,7 @@ export class TelaElenco {
       const rotulos = el('span', 'carta-rotulos');
       rotulos.append(el('span', 'n', p.nome), el('span', 'e', estiloDe(p)));
       carta.append(el('b', 'g', geralEscrito(p)), el('span', 'pos', `#${i + 1}`), desenharRetrato(p.visual, 'carta'), rotulos);
+      carta.dataset.id = p.id;
 
       const escolher = (): void => {
         if (this.escolhido === p.id) return;
@@ -192,15 +213,45 @@ export class TelaElenco {
     }));
 
     this.escolhido = escolhido.id;
+    this.marcarOParceiro();
     this.desenharFicha(escolhido);
   }
 
   private desenharFicha(p: Personagem): void {
+    const meu = this.parceiro();
+    const comigo = meu?.id === p.id;
+    const acoes: AcaoDaFicha[] = [{ rotulo: 'DESAFIAR', aoClicar: () => this.aoDesafiar(p) }];
+    if (meu) {
+      acoes.push({
+        rotulo: comigo ? 'JOGA COM VOCE' : 'JOGAR JUNTO',
+        ligado: comigo,
+        aoClicar: () => {
+          this.aoChamar(comigo ? null : p.id);
+          this.marcarOParceiro();
+          this.desenharFicha(p);
+          // A ficha e' outra, e o botao que tinha o foco foi com a velha.
+          this.fichaAlvo.querySelector<HTMLElement>('[aria-pressed]')?.focus({ preventScroll: true });
+        },
+      });
+    }
     // Aqui so' aparece o retrospecto que EXISTE: "primeiro encontro" faz
     // sentido antes de uma partida, e nao numa lista de quem voce nunca viu.
     this.fichaAlvo.replaceChildren(desenharFicha(p, {
       retrospecto: this.carreira?.confrontos[p.id],
-      acao: { rotulo: 'DESAFIAR NUM AMISTOSO', aoClicar: () => this.aoDesafiar(p) },
+      acoes,
+      aviso: comigo && this.carreira && !podeChamarNoCircuito(this.carreira, p.id)
+        ? 'Joga com voce nos amistosos. No circuito, so\' depois que voce ganhar dele la\'.'
+        : undefined,
     }));
+  }
+
+  private marcarOParceiro(): void {
+    const id = this.parceiro()?.id;
+    for (const carta of this.lista.children) {
+      const p = personagemPorId((carta as HTMLElement).dataset.id ?? '');
+      if (!p) continue;
+      carta.classList.toggle('comigo', p.id === id);
+      carta.querySelector('.e')!.textContent = p.id === id ? 'COM VOCE' : estiloDe(p);
+    }
   }
 }

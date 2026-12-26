@@ -75,10 +75,15 @@ export class TelaDoFim {
 function ladoDoFim(quem: LadoDoPlacar, perdeu: boolean): { raiz: HTMLElement; pontuacao: Pontuacao } {
   const raiz = el('div', perdeu ? 'fim-lado perdeu' : 'fim-lado');
   raiz.style.setProperty('--cor', corCss(quem.cor));
-  const foto = el('span', 'fim-foto');
-  foto.append(desenharRetrato(quem.visual, 'rosto'));
+  const fotos = el('span', 'fim-fotos');
+  for (const v of [quem.visual, quem.parceiro]) {
+    if (!v) continue;
+    const foto = el('span', 'fim-foto');
+    foto.append(desenharRetrato(v, 'rosto'));
+    fotos.append(foto);
+  }
   const folhas = el('span', 'folhas');
-  raiz.append(foto, el('b', 'fim-nome', quem.nome), folhas);
+  raiz.append(fotos, el('b', 'fim-nome', quem.nome), folhas);
   return { raiz, pontuacao: new Pontuacao(folhas) };
 }
 
