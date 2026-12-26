@@ -1,0 +1,714 @@
+/*
+ * O HUD: tudo que aparece DURANTE o jogo, e os botoes de toque.
+ *
+ * Duas materias, e as duas existem numa quadra de praia:
+ *
+ * - o CARTAO branco com tinta escura, do placar de folhinha da mesa do juiz. E'
+ *   tambem o "selecionado" dos menus, entao o jogo e o menu falam igual;
+ * - a ONDA do calcadao, na faixa que atravessa a tela a cada ponto. E' o unico
+ *   gesto alto do HUD: o resto fica quieto de proposito, porque quem joga olha
+ *   pra bola.
+ *
+ * E uma regra de lugar: o que se le' NO MEIO de um lance mora no lance. A forca
+ * anda com o atleta, a hora do toque anda com a bola (`Markers`), e nos cantos
+ * so' ha' o que se consulta entre um ponto e outro.
+ */
+
+/* Registrada pra poder deslizar: sem tipo, variavel de CSS so' salta. */
+@property --energia { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+/* A tela do fim usa as mesmas folhas e o mesmo cartao. */
+#hud, .tela-fim {
+  --papel: #ffffff;
+  --papel-2: #e8eaf2;
+  --lapis: #10131f;
+  --lapis-2: rgba(16, 19, 31, 0.64);
+  /* Contorno de adesivo: letra solta sobre a cena tem que ler na areia clara, no
+     mar e na torcida do ginasio, e sombra borrada nao segura nos tres. */
+  --contorno: 0.07em 0 var(--lapis), -0.07em 0 var(--lapis), 0 0.07em var(--lapis), 0 -0.07em var(--lapis),
+    0.05em 0.05em var(--lapis), -0.05em 0.05em var(--lapis), 0.05em -0.05em var(--lapis), -0.05em -0.05em var(--lapis),
+    0 0.13em 0 var(--lapis);
+  /* O cartao pousa na cena por um degrau escuro, e nao por uma sombra solta: e'
+     o que segura a borda dele contra a areia clara e contra as placas acesas. */
+  --degrau: 0 0 0 1px rgba(16, 19, 31, 0.22), 0 0.18em 0 rgba(16, 19, 31, 0.6), 0 0.5em 1.1em rgba(16, 19, 31, 0.28);
+}
+
+#hud {
+  --borda-x: calc(1.5em + env(safe-area-inset-left));
+  --borda-y: calc(1.3em + env(safe-area-inset-top));
+
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  /* A referencia e' 1920x1080; vmin faz o HUD encolher junto com a janela. */
+  font-size: clamp(12px, 1.8vmin, 24px);
+  transition: opacity 0.2s;
+}
+
+/* Com uma tela aberta o HUD sai da frente: as telas deixam a praia aparecer,
+   e o placar atravessando o veu competiria com o "VITORIA". */
+body.tela-aberta #hud { opacity: 0; }
+
+/* A tecla dentro do HUD: tinta cheia, letra branca. Sobre cartao branco a tecla
+   clara dos menus sumiria. */
+#hud kbd {
+  color: #fff;
+  background: var(--lapis);
+  box-shadow: none;
+}
+
+/* ------- o placar de folhinha ------- */
+
+#placar {
+  position: absolute;
+  top: var(--borda-y);
+  left: var(--borda-x);
+  display: grid;
+  /* Cabem os dois retratos sem um tampar o aro do outro. */
+  gap: 0.8em;
+  justify-items: start;
+}
+
+.time {
+  --cor: var(--home);
+  --sobre: #fff;
+  display: flex;
+  align-items: stretch;
+  /* Largura FIXA, e nao a do conteudo: os numeros ficam em coluna, e o placar
+     nao estica quando a etiqueta de baixo vira PONTO DE JOGO. Cabe o maior nome
+     do elenco. */
+  width: 21em;
+  height: 3.1em;
+}
+
+/* O retrato sai um pouco da linha, por cima da placa: e' uma pessoa, e nao mais
+   um campo. O fundo e' a cor do time, que e' tambem a dos aneis no chao. E o aro
+   em volta e' o medidor da SUPER, que enche em rosa a partir do alto. */
+.time-foto {
+  --energia: 0;
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 3.65em;
+  height: 3.65em;
+  margin: -0.275em -0.75em -0.275em -0.15em;
+  padding: 0.33em;
+  border-radius: 50%;
+  background: conic-gradient(var(--rosa) calc(var(--energia) * 1turn), var(--lapis) 0);
+  box-shadow: 0 0 0 0.13em var(--papel), 0 0.3em 0.5em 0.1em rgba(16, 19, 31, 0.45);
+  transition: --energia 0.45s ease-out;
+}
+.time-foto .retrato {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--cor) 72%, #fff);
+}
+/* Pronta: o aro bate, e da' pra saber sem ler nada que a proxima e' a dele. */
+.time-foto.super { animation: super-pronta 0.7s ease-in-out infinite; }
+@keyframes super-pronta {
+  50% { background-color: #fff; box-shadow: 0 0 0 0.13em var(--papel), 0 0 0 0.38em rgba(255, 46, 136, 0.55), 0 0.3em 0.5em 0.1em rgba(16, 19, 31, 0.45); }
+}
+
+.time-placa {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-width: 0;
+  padding: 0 0.7em 0 1.25em;
+  color: var(--sobre);
+  background: var(--cor);
+  box-shadow: var(--degrau);
+}
+.time-nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 700 1.4em/1.1 var(--titulo);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Quem saca leva a bola. */
+.time-saque {
+  flex: none;
+  width: 1.35em;
+  height: 1.35em;
+  stroke-width: 2;
+  opacity: 0;
+  transform: scale(0.2) rotate(-120deg);
+  transition: opacity 0.15s, transform 0.4s var(--entrada);
+}
+.time.saca .time-saque { opacity: 1; transform: none; }
+
+/* Os tres toques, rentes ao pe' da placa. So' existem enquanto o lado esta' com
+   a bola: fora disso seriam tres tracos sem pergunta nenhuma. */
+.time-toques {
+  position: absolute;
+  left: 1.35em;
+  bottom: 0.3em;
+  display: flex;
+  gap: 0.25em;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.time-toques i { width: 1.15em; height: 0.2em; background: currentColor; opacity: 0.3; }
+.time-toques i.dado { opacity: 1; }
+.time.com-a-bola .time-toques { opacity: 1; }
+.time.com-a-bola .time-nome { transform: translateY(-0.14em); }
+
+/*
+ * A folha: duas metades paradas e duas que viram. O numero e' escrito inteiro
+ * em cada metade (o `::before` tem a altura da folha toda) e a metade corta.
+ *
+ * O estado de base das abas, com `.virando`, e' o FIM do movimento, e a animacao
+ * so' diz de onde elas vem: nada aqui precisa de `forwards`.
+ */
+.folhas { display: flex; gap: 0.14em; margin-left: 0.14em; }
+.folha {
+  position: relative;
+  width: 1.95em;
+  border-radius: 0.22em;
+  box-shadow: var(--degrau);
+  perspective: 9em;
+}
+.folha i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  font-style: normal;
+  color: var(--lapis);
+}
+.folha i::before {
+  content: attr(data-n);
+  position: absolute;
+  inset: 0 0 auto;
+  height: 200%;
+  display: grid;
+  place-items: center;
+  font: 900 2.75em/1 var(--titulo);
+}
+.folha .cima, .folha .aba-cima { top: 0; background: linear-gradient(#ffffff, #f1f3f8); border-radius: 0.22em 0.22em 0 0; }
+.folha .baixo, .folha .aba-baixo { bottom: 0; background: linear-gradient(#dfe2eb, #ffffff 70%); border-radius: 0 0 0.22em 0.22em; }
+.folha .baixo::before, .folha .aba-baixo::before { inset: auto 0 0; }
+/* O vinco entre as metades. */
+.folha::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 0.5px); height: 1px; background: rgba(16, 19, 31, 0.3); }
+/* O zero da dezena existe na folhinha de verdade, e fica apagado: 07, e nao 7. */
+.folha.zero i::before { opacity: 0.2; }
+
+.aba-cima, .aba-baixo { visibility: hidden; backface-visibility: hidden; }
+.aba-cima { transform-origin: 50% 100%; }
+.aba-baixo { transform-origin: 50% 0; }
+.virando .aba-cima { visibility: visible; transform: rotateX(-90deg); animation: folha-cai 0.17s ease-in backwards; }
+.virando .aba-baixo { visibility: visible; animation: folha-assenta 0.3s cubic-bezier(0.3, 1.5, 0.6, 1) 0.17s backwards; }
+@keyframes folha-cai { from { transform: rotateX(0); } }
+@keyframes folha-assenta { from { transform: rotateX(90deg); } }
+
+/* Ponto de jogo: as folhas de quem pode fechar ficam em ouro. */
+.time.decisivo .folha .cima, .time.decisivo .folha .aba-cima { background: linear-gradient(#ffe48a, #ffd75c); }
+.time.decisivo .folha .baixo, .time.decisivo .folha .aba-baixo { background: linear-gradient(#f3bf2c, #ffd75c 70%); }
+
+/* A etiqueta: informacao de consulta, em tinta, menor que tudo em volta. */
+.etiqueta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 1.9em;
+  padding: 0 0.75em;
+  font: 700 0.95em/1 var(--titulo);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(16, 19, 31, 0.78);
+  border-radius: 0.25em;
+}
+.etiqueta kbd { font-size: 0.78em; color: var(--lapis) !important; background: #fff !important; }
+.placar-pe { display: flex; gap: 0.35em; }
+#placar-meta.decisivo { color: var(--lapis); background: var(--ouro); animation: acende 0.9s ease-in-out infinite; }
+@keyframes acende { 50% { background: #fff; } }
+
+/* A camera lenta em repouso: so' quanto ha' pra gastar. Gastando, quem mostra e'
+   o arco do lado do atleta. */
+#tempo svg { width: 1.25em; height: 1.25em; stroke-width: 2; }
+#tempo-trilho { display: block; width: 5.4em; height: 0.42em; background: rgba(255, 255, 255, 0.24); }
+#tempo-fill { display: block; width: 100%; height: 100%; background: var(--ciano); transform-origin: 0 50%; }
+#tempo.vazia { color: rgba(255, 255, 255, 0.55); }
+#tempo.vazia #tempo-fill { background: rgba(255, 255, 255, 0.5); }
+
+#quadra-atual b { color: var(--ouro); }
+#quadra-atual kbd { margin-left: 0.4em; }
+
+/* O mundo lento, visto de fora: so' as bordas esfriam. No meio nada muda, porque
+   ciano por cima de areia dourada da' um verde sujo bem onde esta' a bola. */
+#lento {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.18s;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(12, 60, 150, 0.28) 74%, rgba(6, 26, 88, 0.62) 100%);
+}
+#lento.visivel { opacity: 1; }
+
+/* ------- o medidor, em volta do atleta ------- */
+
+/* 200 px de base; o HUD.ts poe no lugar e escala pela altura do corpo na tela. */
+#medidor {
+  position: absolute;
+  left: -100px;
+  top: -100px;
+  width: 200px;
+  height: 200px;
+  overflow: visible;
+}
+#medidor path { stroke-linecap: butt; }
+#medidor .med-fundo { stroke: rgba(16, 19, 31, 0.62); stroke-width: 15; stroke-linecap: round; }
+#medidor .med-trilho { stroke: rgba(255, 255, 255, 0.3); stroke-width: 8; }
+#medidor .med-zona { stroke: var(--ouro); stroke-width: 8; opacity: 0.8; }
+#medidor .med-excesso { stroke: var(--away); stroke-width: 8; opacity: 0.8; }
+#medidor .med-nivel { stroke: #fff; stroke-width: 8; }
+/* Na zona o arco inteiro engorda: sao 180 ms, e e' de canto de olho que se ve'. */
+#medidor-forca.na-zona .med-fundo { stroke-width: 21; }
+#medidor-forca.na-zona .med-nivel { stroke: var(--ouro); stroke-width: 14; }
+#medidor-forca.passou .med-nivel { stroke: var(--away); }
+/* A SUPER pronta: a zona vira rosa e pisca. O excesso logo acima e' vermelho, e
+   e' o branco no meio da piscada que separa os dois. */
+#medidor-forca.super .med-zona { stroke: var(--rosa); stroke-width: 13; opacity: 1; animation: zona-super 0.34s linear infinite; }
+#medidor-forca.super.na-zona .med-nivel { stroke: var(--rosa); }
+@keyframes zona-super { 50% { stroke: #fff; } }
+#medidor-lento .med-nivel { stroke: var(--ciano); }
+
+/* ------- como saiu o toque ------- */
+
+/*
+ * O JS poe no lugar: ao lado do corpo, do lado pra onde a bola nao vai. Quem
+ * anima e' o de dentro, e ele sai DO corpo pra fora (`--vai` e' o sentido).
+ */
+#golpe { position: absolute; left: 0; top: 0; --vai: 1; }
+#golpe.esq { --vai: -1; }
+#golpe span {
+  position: absolute;
+  left: 0;
+  display: grid;
+  justify-items: start;
+  gap: 0.1em;
+  opacity: 0;
+  transform: translateY(-50%);
+  transform-origin: 0 50%;
+  color: #fff;
+  white-space: nowrap;
+}
+#golpe.esq span { left: auto; right: 0; justify-items: end; transform-origin: 100% 50%; }
+#golpe b { font: 900 italic 2.3em/1 var(--titulo); letter-spacing: 0.02em; text-shadow: var(--contorno); }
+#golpe small { font: 900 1.35em/1 var(--titulo); text-shadow: var(--contorno); }
+#golpe small:empty { display: none; }
+#golpe.vivo span { animation: golpe 0.95s ease-out; }
+#golpe.ouro b { color: var(--ouro); font-size: 2.8em; }
+#golpe.fraco b { color: #ffb27a; }
+#golpe.ruim b { color: #ff7d70; }
+#golpe.especial b { color: var(--ciano); font-size: 2.9em; }
+#golpe.super b { color: #ff5ba4; font-size: 3.5em; }
+#golpe.super.vivo span { animation-duration: 1.25s; }
+@keyframes golpe {
+  0% { opacity: 0; transform: translate(calc(var(--vai) * -1.6em), -50%) scale(0.5); }
+  12% { opacity: 1; transform: translate(0, -50%) scale(1.16); }
+  22% { opacity: 1; transform: translate(0, -50%) scale(1); }
+  74% { opacity: 1; transform: translate(calc(var(--vai) * 0.25em), -58%) scale(1); }
+  100% { opacity: 0; transform: translate(calc(var(--vai) * 0.5em), -95%) scale(0.97); }
+}
+
+/* ------- a bola acima da tela ------- */
+
+#bola-fora {
+  position: absolute;
+  left: 0;
+  top: calc(0.5em + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  height: 2.2em;
+  padding: 0 0.85em 0 0.6em;
+  color: var(--lapis);
+  background: linear-gradient(var(--papel), var(--papel-2));
+  border-radius: 0.3em;
+  box-shadow: var(--degrau);
+}
+#bola-fora svg { width: 1.35em; height: 1.35em; stroke-width: 2.2; }
+#bola-fora b { font: 900 1.35em/1 var(--titulo); font-variant-numeric: tabular-nums; }
+
+/* ------- o ponto: a onda do calcadao ------- */
+
+#announcement {
+  --cor: var(--home);
+  --sobre: #fff;
+  --lado-de-fora: inset(-1.2em 100% -1.2em 0);
+  --lado-de-la: inset(-1.2em 0 -1.2em 100%);
+  position: absolute;
+  /* No terco de baixo, como a legenda de uma transmissao: ali ha' so' areia. No alto
+     ela passava por cima da rede, e tapava os dois reagindo ao ponto. */
+  bottom: 5.5%;
+  left: 0;
+  right: 0;
+  color: var(--sobre);
+  visibility: hidden;
+}
+#announcement.away {
+  --lado-de-fora: inset(-1.2em 0 -1.2em 100%);
+  --lado-de-la: inset(-1.2em 100% -1.2em 0);
+}
+/* Entra pelo lado de quem fez e sai pelo outro. A espera e a duracao vem do config. */
+#announcement.visivel { visibility: visible; animation: faixa-passa var(--dura, 1.45s) linear var(--espera, 0s) backwards; }
+@keyframes faixa-passa {
+  0% { clip-path: var(--lado-de-fora); animation-timing-function: cubic-bezier(0.15, 0.8, 0.3, 1); }
+  24% { clip-path: inset(-1.2em 0 -1.2em 0); }
+  82% { clip-path: inset(-1.2em 0 -1.2em 0); animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  100% { clip-path: var(--lado-de-la); }
+}
+
+.onda-caixa { position: absolute; inset: -0.7em 0; overflow: hidden; }
+/*
+ * A onda de Copacabana: as duas bordas ondulam em PARALELO, com o S quase
+ * deitando. O desenho e' uma mascara, e nao um fundo: a cor e' a de quem fez o
+ * ponto, e SVG em data-URI nao enxerga variavel de CSS.
+ */
+.onda {
+  position: absolute;
+  top: 0.7em;
+  bottom: 0.7em;
+  left: -14em;
+  right: 0;
+  background: var(--cor);
+  --mascara: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 100' preserveAspectRatio='none'%3E%3Cpath d='M-2 21H0C48 21 32 0 80 0S112 21 160 21H162V100H160C112 100 128 79 80 79S48 100 0 100H-2Z'/%3E%3C/svg%3E");
+  -webkit-mask: var(--mascara) 0 0 / 14em 100% repeat-x;
+  mask: var(--mascara) 0 0 / 14em 100% repeat-x;
+}
+.onda.clara { top: 0; bottom: 0; background: #fff; }
+#announcement.visivel .onda { animation: onda-corre 1.6s linear infinite; }
+@keyframes onda-corre { to { transform: translateX(14em); } }
+
+.aviso {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.3em;
+  height: 10.4em;
+}
+.aviso-texto { font: 900 italic 4em/0.95 var(--titulo); letter-spacing: 0.01em; white-space: nowrap; }
+.aviso-motivo { font: 700 1.35em/1 var(--titulo); letter-spacing: 0.05em; }
+#announcement.destaque .aviso-texto { font-size: 5em; }
+#announcement.visivel .aviso-texto { animation: aviso-bate 0.42s var(--entrada) calc(var(--espera, 0s) + 0.12s) backwards; }
+@keyframes aviso-bate { from { opacity: 0; transform: scale(1.5); } }
+
+/*
+ * Movimento reduzido: a regra geral (`style.css`) encurta toda animacao pra 1 ms,
+ * e estes dois avisos SAO uma animacao — sumiriam antes de aparecer. Ficam
+ * parados no lugar, o mesmo tempo.
+ */
+@media (prefers-reduced-motion: reduce) {
+  #golpe.vivo span { animation: so-aparece 0.95s linear !important; }
+  #announcement.visivel { animation: so-aparece var(--dura, 1.45s) linear var(--espera, 0s) backwards !important; }
+}
+@keyframes so-aparece { 0% { opacity: 0; } 1%, 99% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Celular deitado: no tamanho cheio a faixa cobria 40% da altura, e quem reage nela. */
+@media (max-height: 480px) {
+  #announcement { bottom: 3%; font-size: 0.74em; }
+}
+
+/* ------- o que fazer agora ------- */
+
+.bilhete, #dica-aprendiz {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--lapis);
+  background: linear-gradient(var(--papel), var(--papel-2));
+  border-radius: 0.35em;
+  box-shadow: var(--degrau);
+  font: 700 1.4em/1.15 var(--titulo);
+  letter-spacing: 0.03em;
+}
+.bilhete {
+  bottom: calc(1.3em + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  min-height: 2.5em;
+  padding: 0.35em 0.9em 0.35em 0.6em;
+  white-space: nowrap;
+}
+.bilhete kbd { font-size: 0.82em; }
+
+/* O relogio do saque: o anel esvazia em volta do numero. */
+.contagem { position: relative; display: grid; place-items: center; width: 1.9em; height: 1.9em; margin-right: -0.35em; }
+.contagem svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.contagem circle { stroke: rgba(16, 19, 31, 0.16); stroke-width: 4; }
+.contagem circle + circle { stroke: var(--home); stroke-linecap: butt; stroke-dasharray: 100 100; }
+.contagem b { font: 900 1em/1 var(--titulo); }
+/* Os dois ultimos segundos do saque. */
+#action-hint.urgente .contagem circle + circle { stroke: var(--away); }
+#action-hint.urgente .contagem b { color: #d42a1e; animation: pulsar 0.5s ease-in-out infinite; }
+@keyframes pulsar { 50% { opacity: 0.45; } }
+
+/*
+ * A dica da primeira partida. No alto e no meio, perto de onde o olho ja' esta'
+ * (a bola cruzando a rede) e longe do rodape', onde moram o saque e, no celular,
+ * os botoes. O ciano na borda e' o jogo falando com quem aprende, e nao
+ * informacao da partida.
+ */
+#dica-aprendiz {
+  top: calc(3.2em + env(safe-area-inset-top));
+  max-width: min(78vw, 34em);
+  padding: 0.55em 1em 0.55em 0.95em;
+  border-left: 0.35em solid #0fb6d0;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  transform: translate(-50%, -0.5em);
+  transition: opacity 0.2s, transform 0.3s var(--entrada);
+}
+#dica-aprendiz.visivel { opacity: 1; transform: translate(-50%, 0); }
+
+/* ------- a legenda de teclas ------- */
+
+#manual-aviso {
+  position: absolute;
+  right: calc(1.5em + env(safe-area-inset-right));
+  bottom: calc(1.3em + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font: 700 1em/1 var(--titulo);
+  letter-spacing: 0.05em;
+  color: #fff;
+  text-shadow: 0 0 0.3em rgba(16, 19, 31, 0.9), 0 0.05em 0.15em rgba(16, 19, 31, 0.9);
+}
+#manual-aviso kbd { font-size: 0.85em; text-shadow: none; }
+
+/* Aberta, ela fica de pe' na direita: uma lista se le' de cima pra baixo. */
+#manual {
+  position: absolute;
+  right: calc(1.5em + env(safe-area-inset-right));
+  bottom: calc(1.3em + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 0.8em;
+  padding: 1em 1.1em;
+  font: 600 1.02em/1.2 var(--texto);
+  color: var(--lapis);
+  background: linear-gradient(var(--papel), var(--papel-2));
+  border-radius: 0.35em;
+  box-shadow: var(--degrau);
+}
+#manual h2 { margin: 0 0 0.45em; font: 700 1.1em/1 var(--titulo); letter-spacing: 0.04em; color: var(--lapis-2); }
+#manual ul + h2 { margin-top: 0.8em; }
+#manual ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.32em; }
+#manual li { display: grid; grid-template-columns: 9.4em 1fr; align-items: center; gap: 0.7em; }
+#manual kbd { font-size: 0.8em; }
+
+.teclas li { display: flex; align-items: center; gap: 0.4em; }
+.teclas .k { display: flex; align-items: center; gap: 0.18em; flex-shrink: 0; }
+/* Sem quebra no rotulo: "carregar e atacar" em duas linhas desmonta a fila. */
+.teclas .o { white-space: nowrap; }
+.teclas i { opacity: 0.4; font-style: normal; font-size: 0.85em; }
+
+/* Com uma quadra so nao ha vizinha pra assistir nem pra onde voltar. */
+body.cenario-quadra .so-praia { display: none; }
+/* Online nao ha' camera lenta (o mundo e' dos dois) nem sair da quadra. */
+body.online .nao-online { display: none; }
+
+/* Telas baixas ou estreitas: a legenda competiria com a quadra. Some. */
+@media (max-height: 560px), (max-width: 820px) {
+  #manual, #manual-aviso { display: none; }
+}
+
+/* ------- o que vale pra cada jeito de jogar ------- */
+
+/* Escondendo o que NAO vale, e nunca forcando o `display` do que vale: um
+   `.so-toque` pode ser span, div ou grid, e cada um tem o seu. */
+body:not(.toque) .so-toque { display: none; }
+body.toque .so-teclado { display: none; }
+body:not(.controle) .so-controle { display: none; }
+body.controle .so-mouse { display: none; }
+
+/* A legenda e' de teclado: nao serve pro dedo nem pro sofa. */
+body.toque #manual, body.controle #manual, body.controle #manual-aviso { display: none; }
+/* As dicas que mostram tecla (o E da areia, o TAB) ficam so' com o texto. */
+body.toque #dica-tecla,
+body.toque #quadra-atual kbd,
+body.toque #quadra-atual kbd + span,
+body.toque #tempo kbd { display: none; }
+
+/* =========================================================================
+   O CONTROLE DE TOQUE
+   ========================================================================= */
+/*
+ * Tudo aqui so' existe com `body.toque`. Sem a classe o bloco inteiro e'
+ * `display: none`, e no computador nada disto ocupa nem um pixel.
+ *
+ * O PULAR no canto e os outros quatro em arco em volta dele: o polegar gira na
+ * base e alcanca todos sem a mao sair do lugar. A metade esquerda de baixo e'
+ * do joystick, que flutua.
+ *
+ * As bordas respeitam o recorte da tela (`env(safe-area-inset-*)`): em
+ * paisagem o notch fica de um lado, e um botao embaixo dele nao se toca.
+ */
+
+#toque-controles { display: none; }
+body.toque #toque-controles {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Sem isto o navegador trata o arraste como rolagem ou zoom da pagina. */
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* `opacity: 0` (o HUD atras das telas) nao impede toque: fora daqui. */
+body.tela-aberta #toque-controles { display: none; }
+
+#joystick-zona {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 38%;
+  height: 62%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#joystick-base {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* O centro da base e' o ponto do toque: o translate do JS leva o canto
+     ate' la', e a margem negativa traz o centro pro canto. */
+  width: 116px;
+  height: 116px;
+  margin: -58px 0 0 -58px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.7);
+  background: rgba(16, 19, 31, 0.38);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+#toque-controles.joystick-ativo #joystick-base { opacity: 1; }
+
+#joystick-pino {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 0 rgba(16, 19, 31, 0.5);
+}
+
+.toque-btn {
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  color: #fff;
+  background: rgba(16, 19, 31, 0.6);
+}
+.toque-btn svg { width: 25px; height: 25px; stroke-width: 2; }
+.toque-btn span { font: 700 9.5px/1 var(--titulo); letter-spacing: 0.02em; }
+/* No ar, na rede, LEVANTAR vira LARGAR: a troca tem que saltar aos olhos, que ela
+   dura o tempo do pulo. */
+.toque-btn.largar { color: var(--lapis); background: var(--ciano); border-color: #fff; }
+/* Apertado e' o "selecionado" da casa: branco cheio. */
+.toque-btn.apertado { color: #10131f; background: #fff; }
+
+.toque-acoes {
+  position: absolute;
+  /* O CENTRO do PULAR. Os outros se medem dele. */
+  right: calc(64px + env(safe-area-inset-right));
+  bottom: calc(62px + env(safe-area-inset-bottom));
+}
+.toque-acoes .toque-btn { position: absolute; left: var(--x, 0px); top: var(--y, 0px); transform: translate(-50%, -50%); }
+.toque-acoes .grande { width: 92px; height: 92px; border-width: 3px; }
+.toque-acoes .grande svg { width: 38px; height: 38px; }
+.toque-acoes .grande span { font-size: 13px; }
+/* 112 px do centro, um a cada 36 graus: 69 px entre vizinhos. */
+.toque-acoes [data-tecla="KeyC"] { --x: -111px; --y: 12px; }
+.toque-acoes [data-tecla="KeyR"] { --x: -97px; --y: -56px; }
+.toque-acoes [data-tecla~="KeyF"] { --x: -46px; --y: -102px; }
+.toque-acoes [data-tecla="ShiftLeft"] { --x: 23px; --y: -110px; }
+
+.toque-topo {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+}
+.toque-topo .toque-btn { width: 50px; height: 50px; }
+.toque-topo svg { width: 20px; height: 20px; }
+.toque-topo span { font-size: 9px; }
+
+/* Na areia so' ha' andar, pular e entrar numa quadra. */
+#toque-controles[data-contexto="areia"] .so-quadra { display: none; }
+
+/*
+ * O bilhete no TOQUE estreita: o meio do rodape' e' o unico trecho sem botao
+ * (o joystick so' aparece onde o polegar encosta, e o arco fica no canto).
+ * Largo no maximo 38% da tela, ele quebra em duas linhas e cabe entre os dois
+ * num celular de 667 px.
+ */
+body.toque .bilhete {
+  max-width: min(38vw, 25em);
+  padding-left: 0.9em;
+  white-space: normal;
+  text-align: center;
+  font-size: 1.2em;
+}
+/* No vao entre o placar e os botoes do alto: centrada na tela ela tapava os numeros. */
+body.toque #dica-aprendiz {
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(20.6em + env(safe-area-inset-left));
+  right: calc(186px + env(safe-area-inset-right));
+  width: fit-content;
+  max-width: 30em;
+  margin-inline: auto;
+  font-size: 1.15em;
+  transform: translateY(-0.5em);
+}
+body.toque #dica-aprendiz.visivel { transform: none; }
+
+/*
+ * O celular EM PE'. O placar toma a largura do alto, entao os botoes de la' descem
+ * pra linha do pe' dele; e o que se le' no rodape' sobe pra cima dos polegares. A
+ * dica vai pra baixo dos dois, no ceu que a tela em pe' tem de sobra.
+ */
+@media (max-aspect-ratio: 1/1) {
+  body.toque .toque-topo { top: calc(9.4em + env(safe-area-inset-top)); }
+  body.toque .bilhete, body.toque #announcement { bottom: calc(232px + env(safe-area-inset-bottom)); }
+  body.toque .bilhete { width: max-content; max-width: 94vw; }
+  body.toque #dica-aprendiz { top: calc(9.4em + 66px + env(safe-area-inset-top)); left: 0; right: 0; max-width: 88vw; }
+}
+
+/*
+ * O fim do set (`Game.comecarAFesta`): ninguem joga mais, entao some tudo que ajuda
+ * a jogar. Ficam o placar e a faixa, que sao a noticia.
+ */
+body.festa :is(
+  #lento, #medidor, #golpe, #bola-fora, #tempo, #dica-aprendiz, #action-hint, #saque-anel,
+  #dica-praia, #manual, #manual-aviso, #toque-controles
+) { display: none; }

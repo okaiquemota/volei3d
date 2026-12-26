@@ -88,20 +88,28 @@ export function construirQuadra(court: Court): QuadraConstruida {
   }
 
   // ---------------------------------------------------------------- postes
-  const matPoste = guardar(new THREE.MeshStandardMaterial({
-    color: COLORS.post,
-    roughness: 0.55,
-    metalness: 0.3,
-  }));
+  /**
+   * Poste com espuma em volta, em duas cores, e o ferro aparecendo em cima.
+   *
+   * O colisor continua o do ferro mais um dedo (`postRadius`): a espuma
+   * desenhada passa dele 5 cm, que e' o que ela amassa numa bolada.
+   */
   const RAIO_POSTE = COURT.postRadius;
-  const geoPoste = guardar(new THREE.CylinderGeometry(RAIO_POSTE, RAIO_POSTE, COURT.postHeight, 12));
+  const matEspuma = guardar(new THREE.MeshStandardMaterial({ color: COLORS.post, roughness: 0.8, metalness: 0 }));
+  const matCinta = guardar(new THREE.MeshStandardMaterial({ color: COLORS.cintaDoPoste, roughness: 0.8, metalness: 0 }));
+  const matFerro = guardar(new THREE.MeshStandardMaterial({ color: 0xc9d2da, roughness: 0.4, metalness: 0 }));
+  const geoFerro = guardar(new THREE.CylinderGeometry(RAIO_POSTE * 0.7, RAIO_POSTE * 0.7, COURT.postHeight, 10));
+  const geoEspuma = guardar(new THREE.CylinderGeometry(RAIO_POSTE + 0.05, RAIO_POSTE + 0.06, 1.9, 14));
+  const geoCinta = guardar(new THREE.CylinderGeometry(RAIO_POSTE + 0.056, RAIO_POSTE + 0.06, 0.34, 14));
 
   const posteX = court.halfWidth + COURT.postOffset;
   for (const sinal of [-1, 1]) {
-    const poste = new THREE.Mesh(geoPoste, matPoste);
-    poste.position.set(sinal * posteX, COURT.postHeight / 2, 0);
-    poste.castShadow = true;
-    root.add(poste);
+    for (const [geo, mat, y] of [[geoFerro, matFerro, COURT.postHeight / 2], [geoEspuma, matEspuma, 0.95], [geoCinta, matCinta, 1.35]] as const) {
+      const peca = new THREE.Mesh(geo, mat);
+      peca.position.set(sinal * posteX, y, 0);
+      peca.castShadow = geo !== geoCinta;
+      root.add(peca);
+    }
 
     postes.push({ x: sinal * posteX, raio: RAIO_POSTE, altura: COURT.postHeight });
   }

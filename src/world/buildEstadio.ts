@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { COLORS } from '../config';
-import { criarPlacas } from './textures';
+import { LUZ_DA_HORA } from './luzDaHora';
 import urlDoEstadio from '../assets/estadio.glb?url';
 
 /**
  * O estadio: "Low Poly Football Stadium", de ismeteren07 (CC-BY).
  *
  * E' CENARIO e so' cenario. Nao tem colisor, nao entra em nenhuma conta, e a
- * fisica nao sabe que existe — igual a' pele de quadra do cenario QUADRA. A
- * areia, as linhas, a rede e o julgamento de dentro e fora continuam saindo do
+ * fisica nao sabe que existe — igual a' pele de quadra dos lugares cobertos. As
+ * linhas, a rede e o julgamento de dentro e fora continuam saindo do
  * `Court` como sempre.
  *
  * O arquivo cru do Sketchfab tem 45 MB e e' um estadio de FUTEBOL. O que esta'
@@ -37,6 +37,9 @@ const PALETA: Record<string, number> = {
   'Cube.003__0': COLORS.escadaDoEstadio,        // as escadas, branco puro no modelo
 };
 
+/** O vidro das 48 lampadas das torres. */
+const LAMPADA = 'material_0';
+
 /** Um estadio carregado, pronto pra ser clonado por arena. */
 export interface ModeloDoEstadio {
   readonly molde: THREE.Object3D;
@@ -58,8 +61,6 @@ export async function carregarEstadio(): Promise<ModeloDoEstadio> {
   const gltf = await loader.loadAsync(urlDoEstadio);
   const molde = gltf.scene;
 
-  const placas = criarPlacas();
-
   const geometrias = new Set<THREE.BufferGeometry>();
   const materiais = new Set<THREE.Material>();
   molde.traverse((o) => {
@@ -80,7 +81,7 @@ export async function carregarEstadio(): Promise<ModeloDoEstadio> {
     malha.receiveShadow = false;
 
     for (const m of Array.isArray(malha.material) ? malha.material : [malha.material]) {
-      pintar(m as THREE.MeshStandardMaterial, placas);
+      pintar(m as THREE.MeshStandardMaterial);
     }
 
     // Sem isto a arquibancada some quando a camera chega perto da rede: a caixa
@@ -91,7 +92,6 @@ export async function carregarEstadio(): Promise<ModeloDoEstadio> {
   return {
     molde,
     dispose(): void {
-      placas.dispose();
       for (const g of geometrias) g.dispose();
       for (const m of materiais) m.dispose();
     },
@@ -106,33 +106,14 @@ export async function carregarEstadio(): Promise<ModeloDoEstadio> {
  * ambiente o three resolve como PRETO — nao ha' o que refletir. Eram 40 mil
  * triangulos de torre saindo como silhueta morta. Zerar o metal devolve a cor
  * difusa, que e' o que um refletor pintado tem de qualquer jeito.
- *
- * A emissiva fica: e' o painel de LED, a unica peca do modelo que emite luz, e
- * e' ela que da' vida ao fundo da quadra.
  */
-function pintar(m: THREE.MeshStandardMaterial, placas: THREE.Texture): void {
+function pintar(m: THREE.MeshStandardMaterial): void {
   if (m.userData.pintado) return;
   m.userData.pintado = true;
 
   if (m.metalness !== undefined) m.metalness = 0;
-
-  /**
-   * A fita de propaganda troca de textura, e nao so' de cor.
-   *
-   * E' o unico material do modelo que EMITE luz, e o unico cuja aparencia mora
-   * numa imagem em vez de num numero. Pintar por cima dela so' escureceria a
-   * imagem que veio — `color` multiplica a textura, entao nao ha' como clarear.
-   * Trocar a imagem inteira e' o unico caminho, e de quebra tira o painel
-   * escuro que era o ultimo buraco preto na altura dos olhos.
-   */
-  if (m.emissiveMap || m.emissive?.getHex() !== 0) {
-    m.map = placas;
-    m.emissiveMap = placas;
-    m.color.setHex(0xffffff);
-    m.emissive.setHex(0xffffff);
-    m.emissiveIntensity = BRILHO_DA_PLACA;
-    m.toneMapped = true;
-    m.needsUpdate = true;
+  if (m.name === LAMPADA) {
+    acenderDeNoite(m);
     return;
   }
 
@@ -148,7 +129,6 @@ function pintar(m: THREE.MeshStandardMaterial, placas: THREE.Texture): void {
    * no modelo. Sem o metal eles ficariam branco de papel no meio de uma cena
    * de cor — entao vao pra um cinza-azulado, que e' o que aluminio pintado e'.
    */
-  if (m.emissive && m.emissive.getHex() !== 0) return;   // o painel de LED
   if (m.color.getHex() === 0x000000 || m.color.getHex() === 0xffffff
       || m.color.getHex() === 0xe7e7e7) {
     m.color.setHex(COLORS.metalDoEstadio);
@@ -177,17 +157,22 @@ function levantarDoPreto(m: THREE.MeshStandardMaterial): void {
   m.emissive.copy(m.color).multiplyScalar(PISO_DE_LUZ);
 }
 
+/** De noite as torres acendem, junto com o refletor que ilumina a quadra. */
+function acenderDeNoite(m: THREE.MeshStandardMaterial): void {
+  m.color.setHex(0xdfe6ec);
+  m.side = THREE.DoubleSide;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.refletoresDaHora = LUZ_DA_HORA.refletores;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float refletoresDaHora;')
+      // Muito acima de 1: e' o que transborda no brilho da imagem.
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(9.0, 8.4, 7.2) * refletoresDaHora;');
+  };
+  m.customProgramCacheKey = () => 'lampada-do-estadio';
+}
+
 /** Quanto da propria cor entra no emissivo. Acima de ~0,3 o material chapa. */
 const PISO_DE_LUZ = 0.22;
-
-/**
- * Quanto a fita de LED brilha por cima da propria cor.
- *
- * Abaixo de 1 ela vira uma faixa pintada; muito acima, estoura em branco e as
- * letras somem. Em 1,35 a placa continua legivel e ainda le' como acesa,
- * inclusive nas partes da volta que ficam de costas pro sol.
- */
-const BRILHO_DA_PLACA = 1.35;
 
 /** Quanto o campo do modelo mede, pro teste conferir que a quadra cabe. */
 export const CAMPO_DO_MODELO = { x: 20.3, z: 33.4 };

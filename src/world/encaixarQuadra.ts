@@ -25,9 +25,11 @@ import { POUSO_NA_AREIA } from './chao';
  * errado, ele nao quebra nada, so' deixa a cor velha na tela.
  */
 export const PISO_DE_JOGO = 'Plane088_brown_0';
-/** O material da borda: a laje azul em volta do piso. */
-export const BORDA_DA_QUADRA = 'blue2';
-/** E a MALHA dela, que o cenario ESTADIO esconde — ver `Arena.usarModelo`. */
+/**
+ * A laje azul em volta do piso, que nao e' desenhada: o chao do mundo ja' e'
+ * daquele azul, e duas superficies coplanares da mesma cor fazem um retangulo
+ * tracejado em volta da quadra — a essa distancia o z-buffer nao decide.
+ */
 export const BORDA_DA_LAJE = 'Box191_blue2_0';
 
 /** As pecas que a montagem precisa achar pelo nome, e pra que servem. */

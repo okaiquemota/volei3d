@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { VISUAL_PADRAO, chaveDoVisual, type Visual } from '../players/corpos';
-import { Corpos } from '../players/montarCorpo';
+import { ACABAMENTO_DO_CORPO, Corpos } from '../players/montarCorpo';
+import { LUZ_DA_HORA } from '../world/luzDaHora';
 
 /**
  * O RETRATO de um personagem: o proprio boneco 3D, fotografado.
@@ -47,6 +48,8 @@ const ENQUADRAMENTO: Readonly<Record<Quadro, { alvo: number; distancia: number }
 
 /** Quanto do tempo de um quadro as fotos podem tomar. O resto fica pro jogo. */
 const ORCAMENTO_MS = 10;
+
+const _contorno = new THREE.Color();
 
 interface Pedido {
   img: HTMLImageElement;
@@ -192,7 +195,21 @@ class Retratista {
       mixer.setTime(espera.duration * 0.3);
     }
     this.cena.add(corpo);
+    /**
+     * Estudio nao tem hora. O material do corpo le' a hora do dia de uniformes
+     * que sao do jogo inteiro; tirada de noite, a foto sairia escura e azul — e
+     * ficaria guardada assim, na carta, pra sempre.
+     */
+    const { piso, contorno } = ACABAMENTO_DO_CORPO;
+    const antes = { escuro: LUZ_DA_HORA.escuro.value, piso: piso.value };
+    _contorno.copy(contorno.value);
+    LUZ_DA_HORA.escuro.value = 0;
+    piso.value = 0.2;
+    contorno.value.setHex(0x9dbbe6);
     renderer.render(this.cena, this.camera);
+    LUZ_DA_HORA.escuro.value = antes.escuro;
+    piso.value = antes.piso;
+    contorno.value.copy(_contorno);
     /**
      * `toBlob`, e nao `toDataURL`: os dois copiam a imagem na hora (a proxima
      * foto pode redesenhar a tela a vontade), mas o PNG do `toDataURL` e'

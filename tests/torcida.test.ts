@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-import { COURT, ESTADIO } from '../src/config';
+import { COURT, ESTADIO, SOM } from '../src/config';
 import { ALTURA_MINIMA, MATERIAIS_DE_BANCO, construirTorcida } from '../src/world/buildTorcida';
 
 /**
@@ -160,6 +160,32 @@ test('a torcida balanca parada e pula no ponto', async () => {
 
   assert.ok(festa > parada * 4,
     `comemoracao (${festa.toFixed(3)}) nao se distingue do balanco (${parada.toFixed(3)})`);
+  torcida.dispose();
+});
+
+/** A palma do ponto de jogo: da' pra ver, some antes da proxima, e nao manda sentar quem festeja. */
+test('a palma e um pedaco da festa, e nao encurta a festa de ninguem', async () => {
+  const forcas = (torcida: ReturnType<typeof construirTorcida>, quadros: number): number[] => {
+    const corpos = torcida.root.getObjectByName('torcida-corpos') as THREE.InstancedMesh;
+    const shader = { uniforms: {} as Record<string, { value: Float32Array }>, vertexShader: '', fragmentShader: '' };
+    (corpos.material as THREE.Material).onBeforeCompile(shader as never, null as never);
+    return Array.from({ length: quadros }, () => {
+      torcida.update(1 / 60);
+      return shader.uniforms.festaDaTorcida!.value[0]!;
+    });
+  };
+  const torcida = construirTorcida(await estadio());
+  torcida.comemorar(undefined, SOM.palmas.corpo);
+  const palma = forcas(torcida, 60 * SOM.palmas.devagar);
+  const pico = Math.max(...palma);
+  assert.ok(pico > 0.05 && pico < 0.2, `pico de ${pico.toFixed(3)}`);
+  assert.ok(palma[0]! < pico / 2, 'a pose nao pula inteira num quadro so');
+  assert.equal(palma.at(-1), 0);
+
+  torcida.comemorar();
+  const antes = forcas(torcida, 30).at(-1)!;
+  torcida.comemorar(undefined, SOM.palmas.corpo);
+  assert.ok(forcas(torcida, 1)[0]! > antes - 0.02, 'a palma mandou sentar quem festejava');
   torcida.dispose();
 });
 

@@ -1,4 +1,6 @@
 import { ATAQUE } from '../config';
+import { TAMANHO_DOS_NUMEROS, lerVirada } from '../match/estatisticas';
+import { DESTAQUES } from '../match/jogadas';
 
 /**
  * O protocolo do jogo online. Logica pura, com teste.
@@ -24,7 +26,7 @@ import { ATAQUE } from '../config';
  * Tudo aqui vai e volta de JSON. Nada de classe de three no fio.
  */
 
-export const VERSAO = 2;
+export const VERSAO = 3;
 
 // ------------------------------------------------------------------ sala
 
@@ -50,8 +52,13 @@ export function lerCodigo(texto: string): string | null {
 
 // --------------------------------------------------------------- atletas
 
-export const ACOES = ['manchete', 'levantamento', 'cortada', 'ataque', 'saque'] as const;
+/** No fio vai o indice: acao nova entra no FIM. */
+export const ACOES = [
+  'manchete', 'levantamento', 'cortada', 'ataque', 'saque', 'largada', 'bloqueio', 'viagem', 'super',
+] as const;
 export type AcaoNoFio = typeof ACOES[number];
+/** Como a barra foi lida no golpe. No fio vai o indice; -1 e' "nao valeu". */
+export const LEITURAS = ['cedo', 'zona', 'passou'] as const;
 
 /**
  * Um atleta, achatado num vetor de numeros (posicao fixa de cada campo).
@@ -71,8 +78,12 @@ export const A = {
    * obedece a posicao da foto quando este numero muda.
    */
   colocado: 17,
+  /** Como saiu o ultimo toque: e' o que o visitante escreve em cima do proprio atleta. */
+  qualidade: 18, leitura: 19, velocidade: 20,
+  /** O medidor da SUPER, de 0 a 1. */
+  energia: 21,
 } as const;
-export const TAMANHO_DO_ATLETA = 18;
+export const TAMANHO_DO_ATLETA = 22;
 
 /** Os campos que andam continuamente (interpolam). O resto e' discreto. */
 const CONTINUOS: readonly number[] = [A.px, A.py, A.pz, A.vhx, A.vhz, A.vv, A.fx, A.fz, A.levantar, A.pouso, A.deitado];
@@ -106,6 +117,8 @@ export interface Foto {
   sn: [number, number, number];
   /** Pontos pra vencer. */
   pv: number;
+  /** Toques de cada lado na jogada: casa, fora. */
+  tl: [number, number];
 }
 
 // --------------------------------------------------------------- comando
@@ -153,8 +166,9 @@ export type Mensagem =
   | { tipo: 'ola'; versao: number; visual: unknown; cenario?: string }
   | { tipo: 'foto'; foto: Foto }
   | { tipo: 'comando'; comando: Comando }
-  | { tipo: 'ponto'; lado: LadoNoFio; motivo: string }
-  | { tipo: 'fim'; vencedor: LadoNoFio; placar: [number, number] }
+  | { tipo: 'ponto'; lado: LadoNoFio; motivo: string; destaque: string | null; virada: string | null }
+  /** `numeros`: os da partida, casa e fora (`numerosParaFio`). Quem conta e' o anfitriao. */
+  | { tipo: 'fim'; vencedor: LadoNoFio; placar: [number, number]; numeros: [number[], number[]] }
   | { tipo: 'recomecar' }
   // Do servidor:
   | { tipo: 'chegou' }
@@ -173,7 +187,7 @@ function fotoValida(f: unknown): f is Foto {
     && vetor(o.home, TAMANHO_DO_ATLETA) && vetor(o.away, TAMANHO_DO_ATLETA)
     && vetor(o.pl, 2) && lado(o.sq) && typeof o.e === 'string'
     && (o.rs === null || numero(o.rs))
-    && numero(o.ec) && vetor(o.sn, 3) && numero(o.pv);
+    && numero(o.ec) && vetor(o.sn, 3) && numero(o.pv) && vetor(o.tl, 2);
 }
 
 function comandoValido(c: unknown): c is Comando {
@@ -214,9 +228,18 @@ export function lerMensagem(texto: string): Mensagem | null {
       o.comando.k = Math.min(ATAQUE.cargaMaxima, Math.max(0, o.comando.k));
       return { tipo: 'comando', comando: o.comando };
     }
-    case 'ponto': return lado(o.lado) && typeof o.motivo === 'string' ? { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40) } : null;
-    // O placar vai junto: a ultima foto pode ter saido antes do ponto final.
-    case 'fim': return lado(o.vencedor) && vetor(o.placar, 2) ? { tipo: 'fim', vencedor: o.vencedor, placar: [o.placar[0]!, o.placar[1]!] } : null;
+    case 'ponto': {
+      if (!lado(o.lado) || typeof o.motivo !== 'string') return null;
+      const destaque = (DESTAQUES as readonly unknown[]).includes(o.destaque) ? o.destaque as string : null;
+      return { tipo: 'ponto', lado: o.lado, motivo: o.motivo.slice(0, 40), destaque, virada: lerVirada(o.virada) };
+    }
+    case 'fim': {
+      // O placar vai junto: a ultima foto pode ter saido antes do ponto final.
+      if (!lado(o.vencedor) || !vetor(o.placar, 2) || !Array.isArray(o.numeros)) return null;
+      const [casa, fora] = o.numeros as unknown[];
+      if (!vetor(casa, TAMANHO_DOS_NUMEROS) || !vetor(fora, TAMANHO_DOS_NUMEROS)) return null;
+      return { tipo: 'fim', vencedor: o.vencedor, placar: [o.placar[0]!, o.placar[1]!], numeros: [casa, fora] };
+    }
     case 'recomecar': case 'chegou': case 'saiu': case 'cheia': case 'semSala': return { tipo: o.tipo };
     default: return null;
   }

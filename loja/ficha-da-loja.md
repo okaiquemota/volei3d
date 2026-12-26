@@ -21,7 +21,7 @@ Volei 3D
 
 ## Descrição curta (até 80 caracteres)
 
-Vôlei de praia 3D: circuito, 29 adversários, cortada, mergulho e câmera lenta.
+Vôlei de praia 3D: circuito, 29 adversários, bloqueio, largada e SUPER cortada.
 
 ## Descrição completa
 
@@ -34,22 +34,26 @@ para abrir a próxima e suba no ranking.
 29 ADVERSÁRIOS, cada um com oito notas que mudam o jeito de jogar: tem quem
 corre mais, quem pula mais, quem saca forte e quem não erra passe.
 
-O TOQUE TEM TEMPO: a barra de TOQUE mostra a hora certa de bater, e a de FORÇA
-tem uma zona perto do fim — solte ali e a cortada sai forte e reta.
+O TOQUE TEM TEMPO: um anel fecha em volta da bola e fica dourado na hora certa de
+bater. A força tem uma zona perto do fim — solte ali e a cortada sai forte e reta.
 
-MERGULHO para salvar a bola que os pés não alcançam, e CÂMERA LENTA para ler a
-jogada no momento decisivo.
+BLOQUEIE na rede, LARGUE por cima do bloqueio, saque VIAGEM e MERGULHE na bola que os
+pés não alcançam. Jogue bem e encha a SUPER: a próxima cortada sai pegando fogo.
+
+CÂMERA LENTA para ler a jogada no momento decisivo.
+
+O JOGO ANOITECE: a partida começa no fim da tarde e termina debaixo do refletor.
 
 PARTIDA RÁPIDA: amistoso até 7, 11 ou 15 pontos, do jeito que der tempo.
 
 MEU JOGADOR: monte o seu atleta com cabeça, tronco, pernas, pés e cores.
 
-Três cenários: a praia com várias quadras, o ginásio e o estádio com torcida.
+Três cenários: a praia com várias quadras, o ginásio e o estádio, todos com torcida.
 
 Controles de toque: joystick para correr, toque na quadra para mirar e segure
 para carregar o ataque.
 
-Créditos: cenário QUADRA "Volleyball court" de Konstantin e cenário ESTÁDIO
+Créditos: cenário GINÁSIO "Volleyball court" de Konstantin e cenário ESTÁDIO
 "Low Poly Football Stadium" de ismeteren07, ambos sob CC BY 4.0. Personagens
 de Quaternius (CC0). Fontes Barlow sob SIL Open Font License.
 

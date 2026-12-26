@@ -1,5 +1,6 @@
 /*
- * Todo o 2D do jogo: tokens, componentes, HUD e telas.
+ * O 2D do jogo: tokens, componentes e telas. O HUD mora em `hud.css`, e
+ * a tela do resultado em `fim.css`.
  *
  * O idioma e' o de jogo de verdade — Forza Horizon mais que planilha: titulo
  * condensado em italico, blocos grandes, a praia viva atras do menu, e o
@@ -7,6 +8,8 @@
  * aprende isso numa tela le' as outras sem pensar.
  */
 @import './fontes.css';
+@import './hud.css';
+@import './fim.css';
 
 :root {
   /* ---- tinta ---- */
@@ -34,17 +37,9 @@
   --vidro-forte: rgba(10, 12, 22, 0.92);
   --linha: rgba(255, 255, 255, 0.12);
 
-  /*
-   * O fundo de todo painel do HUD. Quase opaco, e isso e' decisao: o cenario
-   * QUADRA pinta o mundo de branco, e um painel translucido sobre branco vira
-   * cinza medio — o azul de "VOCE" perde o contraste. Painel de HUD tem que
-   * ler sobre QUALQUER coisa que o jogo desenhe atras dele.
-   */
+  /* O fundo do medidor de desempenho (F3): quase opaco, porque a areia ao
+     sol e' quase branca e um painel translucido ali vira cinza medio. */
   --painel: rgba(8, 10, 18, 0.9);
-
-  /* O branco quente: anel de mira, zona da forca, toque no ponto. Tres
-     lugares dizendo "e' AGORA" — tem que ser a mesma cor, ou nao e' sinal. */
-  --areia: #fff0c0;
   --alerta: #ff9d8a;
 
   /* ---- tipografia ---- */
@@ -213,9 +208,10 @@ button.prompt:focus-visible kbd { box-shadow: 0 0.14em 0 #7e8496, 0 0 0 0.18em v
    ========================================================================= */
 
 #perf {
+  /* A direita: o canto da esquerda e' do placar. */
   position: fixed;
   top: 10px;
-  left: 10px;
+  right: 10px;
   padding: 8px 12px;
   background: var(--painel);
   border-left: 3px solid var(--ciano);
@@ -227,409 +223,6 @@ button.prompt:focus-visible kbd { box-shadow: 0 0.14em 0 #7e8496, 0 0 0 0.18em v
 /* Sem aceleracao por hardware o medidor vira aviso: a ultima linha explica o
    que fazer, e ela passava batida num painel igual aos outros. */
 #perf.alerta { border-left-color: var(--away); color: #ffd0c0; }
-
-/* =========================================================================
-   HUD
-   ========================================================================= */
-
-#hud {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 10;
-  /* A referencia e' 1920x1080; vmin faz o HUD encolher junto com a janela. */
-  font-size: clamp(12px, 1.5vmin, 20px);
-  transition: opacity 0.2s;
-}
-
-/* Com uma tela aberta o HUD sai da frente: as telas deixam a praia aparecer,
-   e o placar atravessando o veu competiria com o "VITORIA". */
-body.tela-aberta #hud { opacity: 0; }
-
-/*
- * Tudo que mora no alto, empilhado EM FLUXO: placar, faixa, poder, aviso de
- * quadra e as barras. Numero magico por elemento quebrou uma vez — a linha
- * nova do topo caiu em cima das de baixo. Em fluxo, cada um comeca onde o
- * anterior acaba.
- */
-#hud-top {
-  position: absolute;
-  top: 1.8vmin;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-/* ------- o placar de transmissao ------- */
-
-.placar {
-  display: flex;
-  align-items: stretch;
-  height: 3em;
-  filter: drop-shadow(0 0.35em 0.8em rgba(0, 0, 0, 0.45));
-  /* Sem isto o placar balanca a cada ponto: os digitos tem larguras diferentes. */
-  font-variant-numeric: tabular-nums;
-}
-
-.placar-time {
-  display: flex;
-  align-items: center;
-  gap: 0.55em;
-  min-width: 9.5em;
-  padding: 0 1.1em;
-  font: 800 italic 1.3em/1 var(--titulo);
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-.placar-time.home {
-  justify-content: flex-end;
-  background: linear-gradient(90deg, #103a80, var(--home));
-  clip-path: polygon(0.9em 0, 100% 0, 100% 100%, 0 100%);
-}
-.placar-time.away {
-  background: linear-gradient(90deg, var(--away), #7d1d17);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 0.9em) 100%, 0 100%);
-}
-
-.placar-pontos { display: flex; background: rgba(8, 10, 18, 0.96); }
-.pontos {
-  display: grid;
-  place-items: center;
-  min-width: 1.75em;
-  padding: 0 0.3em;
-  font: 900 italic 2.15em/1 var(--titulo);
-}
-.pontos + .pontos { box-shadow: inset 1px 0 rgba(255, 255, 255, 0.14); }
-/* O ponto que acabou de entrar pisca em ouro. */
-.pontos.pulou { animation: ponto-novo 0.7s var(--entrada); }
-@keyframes ponto-novo {
-  0% { transform: scale(1.5); color: var(--ouro); }
-  60% { color: var(--ouro); }
-}
-
-/* A bolinha de quem saca, colada no nome. */
-.placar-saque {
-  width: 0.6em;
-  height: 0.6em;
-  border-radius: 50%;
-  background: #ffe27a;
-  box-shadow: 0 0 0.7em #ffc93a;
-  opacity: 0;
-  transform: scale(0.3);
-  transition: opacity 0.2s, transform 0.3s var(--entrada);
-}
-.placar-saque.ativo { opacity: 1; transform: scale(1); }
-
-.placar-faixa {
-  display: flex;
-  gap: 1em;
-  margin-top: 0.3em;
-  padding: 0.3em 1.3em;
-  font: 700 0.78em/1 var(--titulo);
-  letter-spacing: 0.2em;
-  color: var(--tinta-2);
-  background: var(--painel);
-  clip-path: polygon(0.5em 0, calc(100% - 0.5em) 0, 100% 100%, 0 100%);
-}
-#serve-line { color: #8fb8ff; }
-#serve-line.away { color: #ff9d94; }
-.placar-meta { color: var(--tinta-3); }
-
-/* ------- a barra do poder de camera lenta ------- */
-
-#tempo {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  margin-top: 0.55em;
-  opacity: 0.6;
-  transition: opacity 0.2s;
-}
-/* A tecla sai do FLUXO, pendurada a' esquerda: em fluxo ela entraria na conta
-   da largura e o trilho deixaria de estar centrado na tela. */
-#tempo kbd {
-  position: absolute;
-  right: 100%;
-  top: 50%;
-  transform: translateY(-50%);
-  margin-right: 0.7em;
-  font-size: 0.62em;
-}
-#tempo-trilho {
-  width: 11em;
-  height: 0.38em;
-  background: rgba(8, 10, 18, 0.85);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
-  transform: skewX(-20deg);
-  overflow: hidden;
-}
-#tempo-fill { height: 100%; width: 100%; background: rgba(255, 255, 255, 0.6); transition: background 0.15s; }
-/* Cheia e parada, quieta; gastando, e' a coisa mais viva do alto da tela. Sem
-   carga pra ligar, apaga — pedir e nao acontecer nada e' pior que saber. */
-#tempo.ativo { opacity: 1; }
-#tempo.ativo #tempo-fill { background: var(--ciano); box-shadow: 0 0 0.8em var(--ciano); }
-#tempo.ativo #tempo-trilho { box-shadow: 0 0 0 1px var(--ciano); }
-#tempo.vazia { opacity: 0.3; }
-#tempo.vazia #tempo-fill { background: var(--away); }
-
-/* O mundo lento, visto de fora: azul frio nas bordas. 2D puro — nao toca em
-   luz nem em camera, entao liga e desliga sem custo. */
-#lento {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  transition: opacity 0.18s;
-  background: radial-gradient(ellipse at center,
-    rgba(41, 231, 255, 0.04) 0%, rgba(41, 231, 255, 0.08) 45%, rgba(10, 50, 110, 0.45) 100%);
-}
-#lento.visivel { opacity: 1; }
-
-/* ------- qual quadra a camera mostra (so' assistindo) ------- */
-#quadra-atual {
-  display: flex;
-  align-items: center;
-  gap: 0.55em;
-  margin-top: 0.6em;
-  padding: 0.35em 1.1em;
-  font: 700 0.9em/1 var(--titulo);
-  letter-spacing: 0.16em;
-  background: var(--painel);
-  clip-path: polygon(0.5em 0, 100% 0, calc(100% - 0.5em) 100%, 0 100%);
-  white-space: nowrap;
-}
-#quadra-atual .rotulo { color: var(--tinta-3); }
-#quadra-atual b { color: var(--rosa); margin-right: 0.6em; }
-#quadra-atual kbd { font-size: 0.75em; }
-
-/* ------- as duas barras: forca e toque ------- */
-
-/**
- * No ALTO, logo abaixo do placar. No rodape nao se olha: quem joga acompanha a
- * bola, que vive na metade de cima. Uma barra de QTE que pede 180 ms de
- * precisao nao pode morar onde o olho so' vai de proposito.
- */
-#medidores {
-  /* Altura zero: nao empurra nada, so' marca ONDE o cluster comeca. */
-  position: relative;
-  width: 100%;
-  height: 0;
-  margin-top: 1.5em;
-}
-#carga { top: 0; }
-#toque { top: 2.4em; }
-#toque-aviso { top: 4.4em; }
-
-#carga, #toque, #toque-aviso {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-}
-#carga, #toque { display: flex; align-items: center; }
-
-/* O rotulo tambem sai do fluxo, a' esquerda: o TRILHO e' que fica centrado. */
-.medidor-rotulo {
-  position: absolute;
-  right: 100%;
-  margin-right: 0.9em;
-  font: 800 italic 1em/1 var(--titulo);
-  letter-spacing: 0.16em;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-  white-space: nowrap;
-}
-
-#carga-trilho, #toque-trilho {
-  transform: skewX(-20deg);
-  overflow: hidden;
-  /* Quase opaco: a barra mora na altura da REDE, e com o trilho translucido a
-     malha preta aparecia por dentro dela. */
-  background-color: rgba(8, 10, 18, 0.93);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0.3em 0.9em rgba(0, 0, 0, 0.5);
-}
-
-#carga-trilho {
-  width: 34vmin;
-  min-width: 260px;
-  height: 0.95em;
-  /* A ZONA, desenhada na trilha e nao no preenchimento: ela tem que aparecer
-     ANTES de a barra chegar la'. Os limites sao zonaIdeal/cargaMaxima = 56% e
-     1/cargaMaxima = 80% — se aqueles numeros mudarem no config, estes mudam. */
-  background-image: linear-gradient(to right,
-    transparent 56%, rgba(255, 240, 192, 0.5) 56%,
-    rgba(255, 240, 192, 0.5) 80%, rgba(255, 75, 62, 0.5) 80%);
-}
-#carga-fill {
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, var(--home), var(--ciano));
-  /* Sem transicao na largura: a barra e' a leitura do dedo, e suavizar faria
-     ela mentir sobre a forca no instante da soltada. */
-  transition: background 0.12s;
-}
-#carga { font-size: 1em; }
-#carga.cheia #carga-fill { background: var(--areia); box-shadow: 0 0 1em var(--areia); }
-#carga.cheia #carga-trilho { box-shadow: 0 0 0 2px var(--areia), 0 0 1.2em rgba(255, 240, 192, 0.5); }
-#carga.passou #carga-fill { background: var(--away); }
-#carga.passou #carga-trilho { box-shadow: 0 0 0 2px var(--away); }
-
-#toque { font-size: 0.82em; opacity: 0.9; }
-#toque-trilho {
-  width: 28vmin;
-  min-width: 210px;
-  height: 0.8em;
-  /* A marca da zona limpa: dali pra direita o toque sai inteiro. */
-  background-image: linear-gradient(to right,
-    transparent calc(70% - 2px), rgba(255, 255, 255, 0.6) calc(70% - 2px),
-    rgba(255, 255, 255, 0.6) 70%, transparent 70%);
-}
-#toque-fill { height: 100%; width: 0; background: #d0765e; transition: background 0.1s; }
-#toque.limpo { opacity: 1; }
-#toque.limpo #toque-fill { background: var(--areia); box-shadow: 0 0 0.8em var(--areia); }
-
-/* Como saiu o golpe: estoura grande e assenta. */
-#toque-aviso {
-  font: 900 italic 1.7em/1 var(--titulo);
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  opacity: 0;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
-  transition: opacity 0.25s;
-}
-#toque-aviso.visivel { opacity: 1; animation: estoura 0.45s var(--entrada); }
-#toque-aviso.bom { color: var(--areia); }
-#toque-aviso.ruim { color: var(--alerta); }
-@keyframes estoura {
-  from { opacity: 0; transform: translateX(-50%) scale(1.8); }
-  to { opacity: 1; transform: translateX(-50%) scale(1); }
-}
-
-/* ------- o aviso do ponto: uma faixa atravessando a tela ------- */
-
-#announcement {
-  position: absolute;
-  top: 27%;
-  left: 0;
-  right: 0;
-  display: grid;
-  justify-items: center;
-  gap: 0.25em;
-  padding: 0.8em 0 0.95em;
-  --cor: var(--home);
-  background: linear-gradient(90deg, transparent, rgba(8, 10, 18, 0.88) 22%, rgba(8, 10, 18, 0.88) 78%, transparent);
-  opacity: 0;
-  /* Fechada no meio; abre pros lados. */
-  clip-path: inset(0 50% 0 50%);
-  transition: opacity 0.3s, clip-path 0.3s ease-in;
-}
-#announcement::before, #announcement::after {
-  content: '';
-  position: absolute;
-  left: 15%;
-  right: 15%;
-  height: 3px;
-  background: linear-gradient(90deg, transparent, var(--cor), transparent);
-}
-#announcement::before { top: 0; }
-#announcement::after { bottom: 0; }
-#announcement.away { --cor: var(--away); }
-#announcement.visivel { opacity: 1; clip-path: inset(0 0 0 0); transition: opacity 0.15s, clip-path 0.45s var(--entrada); }
-.aviso-motivo { font: 800 1.05em/1 var(--titulo); letter-spacing: 0.34em; color: var(--cor); filter: brightness(1.35); }
-.aviso-texto { font: 900 italic 3.3em/0.95 var(--titulo); letter-spacing: 0.02em; }
-#announcement.visivel .aviso-texto { animation: da-esquerda 0.5s var(--entrada) 0.08s backwards; }
-
-/* ------- o que fazer agora ------- */
-
-.prompt-grande {
-  position: absolute;
-  /* Embaixo, logo acima da faixa de teclas: no meio da tela ele caia em cima
-     das pernas do proprio jogador, que a camera de ombro poe bem ali. */
-  bottom: 7.2em;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 0.7em;
-  padding: 0.5em 1.1em 0.5em 0.8em;
-  font: 800 italic 1.25em/1 var(--titulo);
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  background: var(--painel);
-  clip-path: polygon(0.7em 0, 100% 0, calc(100% - 0.7em) 100%, 0 100%);
-}
-.prompt-grande kbd { font-size: 0.7em; }
-.contagem {
-  display: grid;
-  place-items: center;
-  min-width: 1.7em;
-  height: 1.7em;
-  margin-left: 0.2em;
-  font: 900 italic 1em/1 var(--titulo);
-  background: var(--sol);
-  clip-path: polygon(0.35em 0, 100% 0, calc(100% - 0.35em) 100%, 0 100%);
-}
-/* Os dois ultimos segundos do saque. */
-#action-hint.urgente .contagem { background: var(--away); animation: pulsar 0.5s ease-in-out infinite; }
-@keyframes pulsar { 50% { opacity: 0.55; } }
-
-/* ------- a legenda de teclas ------- */
-
-#manual {
-  position: absolute;
-  left: 50%;
-  bottom: 1.4vmin;
-  transform: translateX(-50%);
-  /* `max-content`: TENTA caber numa linha por grupo, e so' quebra quando a
-     janela nao da'. Sem isto o flex quebra em quatro linhas com meia tela
-     sobrando ao lado. */
-  width: max-content;
-  max-width: calc(100% - 2.4vmin);
-  display: flex;
-  flex-direction: column;
-  gap: 0.4em;
-  padding: 0.55em 1em 0.6em;
-  font: 500 0.8em/1.3 var(--texto);
-  background: var(--painel);
-  border-top: 2px solid;
-  border-image: var(--sol) 1;
-}
-.grupo-teclas { display: flex; align-items: baseline; gap: 0.9em; }
-#manual h2 {
-  margin: 0;
-  /* Largura fixa nos rotulos: as linhas de teclas comecam na mesma coluna. */
-  flex: 0 0 auto;
-  min-width: 7.5em;
-  white-space: nowrap;
-  font: 800 italic 0.95em/1 var(--titulo);
-  letter-spacing: 0.14em;
-  color: var(--rosa);
-  text-align: right;
-}
-#manual h2 + ul + h2 { min-width: 0; margin-left: 0.6em; }
-#manual ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 1.15em;
-  row-gap: 0.3em;
-}
-.teclas li { display: flex; align-items: center; gap: 0.4em; }
-.teclas .k { display: flex; align-items: center; gap: 0.18em; flex-shrink: 0; }
-/* Sem quebra no rotulo: "carregar e atacar" em duas linhas desmonta a fila. */
-.teclas .o { color: var(--tinta-2); white-space: nowrap; }
-.teclas i { opacity: 0.4; font-style: normal; font-size: 0.85em; }
-#manual kbd { font-size: 0.78em; }
-
-/* Com uma quadra so nao ha vizinha pra assistir nem pra onde voltar. */
-body.cenario-quadra .so-praia { display: none; }
-
-/* Telas baixas ou estreitas: a faixa competiria com a quadra. Some. */
-@media (max-height: 520px), (max-width: 820px) {
-  #manual { display: none; }
-}
 
 /* =========================================================================
    TELAS — a moldura comum
@@ -879,7 +472,7 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .tile-titulo { font: 900 italic clamp(1.9rem, 2.7vw, 3.1rem)/0.9 var(--titulo); letter-spacing: 0.01em; }
 .tile-hero .tile-titulo { font-size: clamp(3rem, 5vw, 5.6rem); }
 .tile-menor .tile-titulo { font-size: clamp(1.5rem, 1.9vw, 2.2rem); }
-.tile-desc { max-width: 26rem; font: 500 0.95rem/1.3 var(--texto); color: var(--tinta-2); }
+.tile-desc { max-width: 26rem; font: 500 0.95rem/1.3 var(--texto); color: var(--tinta-2); text-wrap: pretty; }
 .tile-status:empty { display: none; }
 .tile-status { margin-top: 0.5rem; }
 
@@ -895,7 +488,9 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
    AJUSTES e COMO JOGAR — as telas de painel
    ========================================================================= */
 
-.tela-painel { grid-template-rows: auto minmax(0, 1fr) auto; }
+.tela-painel { grid-template-rows: auto minmax(auto, 1fr) auto; }
+/* So' os AJUSTES rolam por dentro: ver `#ajustes .painel`. */
+#ajustes { grid-template-rows: auto minmax(0, 1fr) auto; }
 
 .painel { display: grid; align-content: start; gap: 1.2rem; width: min(46rem, 100%); margin-top: 2vh; }
 .opcoes { display: grid; gap: 0.45rem; }
@@ -1007,45 +602,60 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.9rem;
-  width: min(100%, 82rem);
+  width: min(100%, 86rem);
 }
-.guia-cartao {
-  position: relative;
-  padding: 1.2rem 1.3rem 1.25rem;
+.guia-coluna {
+  display: grid;
+  align-content: start;
+  gap: 1.1rem;
+  padding: 1rem 1.4rem 1.2rem 1.2rem;
   background: var(--vidro);
   border-top: 3px solid;
   border-image: var(--sol) 1;
   animation: sobe 0.5s var(--entrada) backwards;
-  animation-delay: calc(var(--i, 0) * 50ms + 100ms);
+  animation-delay: calc(var(--i, 0) * 70ms + 100ms);
 }
-.guia-num { position: absolute; top: 0.35rem; right: 0.9rem; font: 900 italic 3rem/1 var(--titulo); color: rgba(255, 255, 255, 0.08); }
-.guia-cartao h3 { margin: 0 0 0.5rem; font: 800 italic 1.5rem/1 var(--titulo); letter-spacing: 0.03em; }
-.guia-cartao h3 em { font-style: inherit; color: var(--rosa); }
-.guia-cartao p { margin: 0; font: 400 0.98rem/1.5 var(--texto); color: var(--tinta-2); }
-.guia-cartao b { color: var(--tinta); }
-.guia-cartao kbd { font-size: 0.72em; }
+.guia-coluna h3 { margin: 0; font: 900 italic 2rem/1 var(--titulo); letter-spacing: 0.02em; }
+
+/* O desenho na margem, o nome e o texto ao lado: da' pra achar a jogada pelo
+   desenho sem ler nenhuma. */
+.jogada { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 0.25rem 1.1rem; }
+.jogada > svg { grid-row: 1 / 3; width: 3.5rem; height: 3.5rem; stroke-width: 2.4; overflow: visible; }
+.jogada > svg[viewBox="0 0 24 24"] { stroke-width: 1.4; }
+.jogada h4 { margin: 0; font: 800 italic 1.35rem/1.1 var(--titulo); letter-spacing: 0.03em; }
+.jogada p { margin: 0; font: 400 0.98rem/1.45 var(--texto); color: var(--tinta-2); }
+.jogada b { color: var(--tinta); }
+.jogada kbd { font-size: 0.72em; }
+.jogada .fraco { opacity: 0.32; }
+.jogada .grosso { stroke-width: 5; }
+.jogada .cheio { fill: currentColor; stroke: none; }
+.jogada .ouro { color: var(--ouro); stroke: var(--ouro); }
+.jogada .cheio .ouro { fill: var(--ouro); stroke: none; }
+.jogada .rosa { color: #ff6aac; stroke: var(--rosa); }
+.jogada .ciano { stroke: var(--ciano); }
 
 /* Os controles, a mesma lista da faixa do HUD, aqui com espaco pra respirar. */
 .controles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem 2.4rem;
-  width: min(100%, 82rem);
-  padding: 1.1rem 1.4rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.6rem 0.9rem;
+  width: min(100%, 86rem);
+  padding: 0.9rem 1.2rem;
   background: rgba(5, 6, 14, 0.6);
   animation: aparece 0.5s ease-out 0.35s backwards;
 }
-.controles .grupo-teclas { display: grid; align-content: start; gap: 0.45rem; }
+.controles .grupo-teclas { display: grid; align-content: start; gap: 0.35rem; }
 .controles h2 { margin: 0.2rem 0 0.1rem; font: 800 italic 1.05rem/1 var(--titulo); letter-spacing: 0.16em; color: var(--rosa); }
-.controles ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 1.2rem; }
+.controles ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.2rem; }
 .controles .teclas li { font: 500 0.95rem var(--texto); }
-.controles .teclas .k { min-width: 5.2rem; }
+.controles .teclas .k { min-width: 7.4rem; }
+.controles .teclas .o { color: var(--tinta-2); }
 
 /* =========================================================================
    CIRCUITO
    ========================================================================= */
 
-.tela-cheia { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.tela-cheia { grid-template-rows: auto auto minmax(auto, 1fr) auto; }
 
 /* A carreira em numeros: o numero grande, o rotulo pequeno — a ordem de
    leitura de um placar, primeiro quanto, depois do que. */
@@ -1160,7 +770,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
   grid-template-columns: minmax(0, 1.2fr) minmax(24rem, 0.95fr);
   gap: 2.6vw;
   align-items: start;
-  min-height: 0;
 }
 
 /*
@@ -1388,13 +997,11 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 .aba:hover, .aba:focus { outline: none; background: rgba(255, 255, 255, 0.2); color: var(--tinta); }
 .aba[aria-selected='true'] { background: #fff; color: var(--escuro); }
 
-.tela-cheia#elenco { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .elenco-corpo {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(26rem, 1fr);
   gap: 2.4vw;
   align-items: start;
-  min-height: 0;
 }
 
 /*
@@ -1498,290 +1105,6 @@ body.tela-aberta.veu-livre #veu { opacity: 0; }
 }
 .item-menu.perigo:hover, .item-menu.perigo:focus { box-shadow: inset 0.35rem 0 var(--away); }
 
-/* =========================================================================
-   FIM DE JOGO
-   ========================================================================= */
-
-.tela-fim {
-  /* `safe`: centra enquanto cabe e encosta no topo quando nao cabe. Centro puro
-     num container que rola transborda pros DOIS lados, e o topo — a faixa com
-     o resultado — ficaria inalcancavel numa janela baixa. */
-  align-content: safe center;
-  justify-items: center;
-  gap: 3.4vh;
-  padding: 5vh 0;
-  overflow-x: hidden;
-  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(5, 6, 14, 0.35), rgba(5, 6, 14, 0.9));
-}
-
-/* A faixa do resultado, atravessando a tela inteira e torta. */
-.fim-faixa {
-  width: 100%;
-  padding: 2.2vh 0 2.6vh;
-  text-align: center;
-  background: var(--sol);
-  transform: skewY(-3deg);
-  box-shadow: 0 1.5em 3em rgba(0, 0, 0, 0.45);
-  animation: faixa 0.7s var(--entrada) backwards;
-}
-@keyframes faixa { from { transform: skewY(-3deg) scaleX(0); } }
-.fim-rotulo { margin: 0; font: 800 italic 1.15rem/1 var(--titulo); letter-spacing: 0.4em; color: rgba(255, 255, 255, 0.9); }
-.fim-titulo {
-  margin: 0.2em 0 0;
-  font: 900 italic clamp(4.2rem, 11vw, 10.5rem)/0.85 var(--titulo);
-  letter-spacing: 0.01em;
-  text-shadow: 0 0.06em 0.25em rgba(0, 0, 0, 0.3);
-  animation: sobe 0.6s var(--entrada) 0.25s backwards;
-}
-.tela-fim.derrota .fim-faixa { background: linear-gradient(90deg, #2a0a14, #b8222f 50%, #2a0a14); }
-.tela-fim.campeao .fim-faixa { background: linear-gradient(90deg, #a8740a, #ffd24a 45%, #fff1b0 50%, #ffd24a 55%, #a8740a); color: #2a1a02; }
-.tela-fim.campeao .fim-rotulo { color: rgba(42, 26, 2, 0.8); }
-
-.fim-placar { display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; gap: 1.4rem; width: min(90vw, 50rem); animation: aparece 0.5s ease-out 0.45s backwards; }
-.fim-nome { font: 900 italic 1.8rem/1 var(--titulo); letter-spacing: 0.03em; }
-.fim-nome.home { text-align: right; color: #8fb8ff; }
-.fim-nome.away { color: #ff9d94; }
-.fim-num { font: 900 italic 5rem/0.9 var(--titulo); font-variant-numeric: tabular-nums; }
-.fim-num.perdeu { color: var(--tinta-3); }
-.fim-traco { width: 1.4rem; height: 0.35rem; background: var(--tinta-3); transform: skewX(-24deg); }
-
-.fim-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
-.fim-extra .chip { font-size: 1.15rem; animation: sobe 0.45s var(--entrada) backwards; animation-delay: calc(var(--i, 0) * 120ms + 600ms); }
-.fim-extra .chip b { font-weight: 900; }
-.fim-extra .fim-aviso { max-width: 32rem; text-align: center; font-size: 1rem; opacity: 0.85; animation: sobe 0.45s var(--entrada) backwards; animation-delay: 600ms; }
-
-.fim-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; animation: aparece 0.5s ease-out 0.7s backwards; }
-
-/* O confete do campeao: quarenta tirinhas, CSS puro, so' nessa tela. */
-.confete { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.confete i {
-  position: absolute;
-  top: -4vh;
-  width: 0.55rem;
-  height: 1.1rem;
-  background: var(--c);
-  animation: cai var(--d) linear var(--atraso) infinite;
-}
-@keyframes cai {
-  to { transform: translate3d(var(--x), 110vh, 0) rotate(var(--r)); }
-}
-
-/* =========================================================================
-   TELAS PEQUENAS
-   ========================================================================= */
-
-@media (max-width: 1100px) {
-  .mosaico { width: 100%; }
-  .chave-corpo, .elenco-corpo { grid-template-columns: 1fr; }
-  .guia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (max-width: 760px) {
-  .tela { padding: 3vh 4vw; }
-  .topo { flex-direction: column; }
-  .mosaico { grid-template-columns: 1fr 1fr; grid-template-rows: auto; height: auto; }
-  .tile-hero { grid-row: auto; grid-column: 1 / 3; min-height: 12rem; }
-  #btn-jogar, #btn-adversarios { grid-column: 1 / 3; }
-  .tile { min-height: 8rem; }
-  .etapas { grid-template-columns: 1fr; max-height: none; }
-  .etapa { min-height: 12rem; }
-  .guia, .controles, .controles ul { grid-template-columns: 1fr; }
-  .elenco-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .arvore { grid-template-columns: 1fr; row-gap: 1rem; }
-  .par::after, .rodada + .rodada .vaga::before { display: none; }
-  .tela-pausa { grid-template-columns: 1fr; }
-  .ficha-notas { grid-template-columns: 1fr; }
-  .fim-placar { grid-template-columns: 1fr auto auto auto 1fr; gap: 0.6rem; }
-  .fim-num { font-size: 3.2rem; }
-  .fim-nome { font-size: 1.2rem; }
-}
-
-/* ================================================================== */
-/* ------- controle de TOQUE ------- */
-/*
- * Tudo aqui so' existe com `body.toque`. Sem a classe o bloco inteiro e'
- * `display: none`, e no computador nada disto ocupa nem um pixel.
- *
- * Os botoes moram na metade DIREITA e embaixo: e' onde o polegar direito
- * descansa, e e' a parte do quadro mais longe do campo adversario, onde o
- * mesmo polegar precisa tocar pra mirar. A metade esquerda de baixo e' do
- * joystick, que flutua.
- *
- * As bordas respeitam o recorte da tela (`env(safe-area-inset-*)`): em
- * paisagem o notch fica de um lado, e um botao embaixo dele nao se toca.
- */
-
-/* Escondendo o que NAO vale, e nunca forcando o `display` do que vale: um
-   `.so-toque` pode ser span, div ou grid, e cada um tem o seu. */
-body:not(.toque) .so-toque { display: none; }
-body.toque .so-teclado { display: none; }
-
-/* A faixa de teclas nao serve pra quem nao tem teclado. */
-body.toque #manual { display: none; }
-/* As dicas que mostram tecla (o E da areia, o TAB) ficam so' com o texto. */
-body.toque #dica-tecla,
-body.toque #quadra-atual kbd,
-body.toque #quadra-atual kbd + span,
-body.toque #tempo kbd { display: none; }
-
-#toque-controles { display: none; }
-body.toque #toque-controles {
-  display: block;
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  /* Sem isto o navegador trata o arraste como rolagem ou zoom da pagina. */
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-}
-/* `opacity: 0` (o HUD atras das telas) nao impede toque: fora daqui. */
-body.tela-aberta #toque-controles { display: none; }
-
-#joystick-zona {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 38%;
-  height: 62%;
-  pointer-events: auto;
-  touch-action: none;
-}
-
-#joystick-base {
-  position: absolute;
-  left: 0;
-  top: 0;
-  /* O centro da base e' o ponto do toque: o translate do JS leva o canto
-     ate' la', e a margem negativa traz o centro pro canto. */
-  width: 112px;
-  height: 112px;
-  margin: -56px 0 0 -56px;
-  border-radius: 50%;
-  border: 2px solid var(--tinta-3);
-  background: rgba(8, 10, 18, 0.35);
-  opacity: 0;
-  transition: opacity 0.12s;
-  pointer-events: none;
-}
-#toque-controles.joystick-ativo #joystick-base { opacity: 1; }
-
-#joystick-pino {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 52px;
-  height: 52px;
-  margin: -26px 0 0 -26px;
-  border-radius: 50%;
-  background: var(--tinta-2);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-}
-
-.toque-btn {
-  pointer-events: auto;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-  min-width: 64px;
-  min-height: 48px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 2px solid var(--tinta-4);
-  background: var(--painel);
-  color: var(--tinta);
-  font-family: var(--titulo);
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.04em;
-}
-.toque-btn.apertado { background: var(--home); border-color: var(--tinta-2); }
-.toque-btn.grande { min-width: 84px; min-height: 84px; font-size: 17px; }
-.toque-btn.pequeno { min-width: 48px; min-height: 40px; font-size: 14px; }
-
-.toque-acoes {
-  position: absolute;
-  right: calc(16px + env(safe-area-inset-right));
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  display: grid;
-  grid-template-columns: repeat(2, auto);
-  gap: 10px;
-  justify-items: end;
-  align-items: end;
-}
-/* O PULAR ocupa o canto: e' o que o polegar acha sem olhar. */
-.toque-acoes .grande { grid-column: 2; }
-
-.toque-topo {
-  position: absolute;
-  top: calc(12px + env(safe-area-inset-top));
-  left: calc(12px + env(safe-area-inset-left));
-  display: flex;
-  gap: 10px;
-}
-.toque-topo.direita { left: auto; right: calc(12px + env(safe-area-inset-right)); }
-
-/* Na areia so' ha' andar, pular e entrar numa quadra. */
-#toque-controles[data-contexto="areia"] .so-quadra { display: none; }
-
-/*
- * Os rodapes das telas listam atalhos (SETAS, ENTER, F3). Os que sao so'
- * texto (`span.prompt`) somem no toque; os que sao BOTAO (VOLTAR, SORTEAR)
- * ficam, perdendo so' a tecla desenhada.
- */
-body.toque span.prompt { display: none; }
-body.toque .prompt kbd { display: none; }
-
-/*
- * A dica grande (saque, entrar na quadra) no TOQUE desce pro rodape e estreita.
- *
- * No lugar do computador (7,2em acima do pe' da tela, uma linha so') ela caia
- * embaixo do MERGULHO num celular pequeno — medido num 667x375. No rodape, o
- * meio da tela e' o unico trecho sem botao: o joystick so' aparece onde o
- * polegar encosta, e o PULAR fica no canto. Larga no maximo 40% da tela, ela
- * cabe entre os dois, quebrando em duas linhas se precisar.
- */
-body.toque .prompt-grande {
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  max-width: min(40vw, 440px);
-  white-space: normal;
-  text-align: center;
-  line-height: 1.15;
-  font-size: 1.05em;
-}
-
-/*
- * A dica da primeira partida. Mora logo abaixo do aviso do ponto, no terco de
- * cima: e' onde o olho ja' esta' (a bola cruzando a rede), e fica longe do
- * rodape, onde mora a dica de saque e, no celular, os botoes.
- *
- * Ciano, e nao a cor do time: nao e' informacao da partida, e' o jogo falando
- * com quem esta' aprendendo.
- */
-#dica-aprendiz {
-  position: absolute;
-  top: 40%;
-  left: 50%;
-  transform: translate(-50%, 0.4em);
-  max-width: min(82vw, 760px);
-  padding: 0.55em 1.1em;
-  font: 700 italic 1.05em/1.2 var(--titulo);
-  letter-spacing: 0.05em;
-  text-align: center;
-  color: var(--tinta);
-  background: var(--painel);
-  border-left: 0.25em solid var(--ciano);
-  opacity: 0;
-  transition: opacity 0.25s, transform 0.25s var(--entrada);
-  pointer-events: none;
-}
-#dica-aprendiz.visivel { opacity: 1; transform: translate(-50%, 0); }
-
-/* Com o controle de videogame: o RT no lugar do CLIQUE. A faixa de teclas do
-   rodape some — ela fala de teclado, e quem esta' no sofa nao tem um. */
-body:not(.controle) .so-controle { display: none; }
-body.controle .so-mouse { display: none; }
-body.controle #manual { display: none; }
-
 /* ------- AJUSTES: as teclas ------- */
 .teclas-ajuste { margin-top: 1.6rem; display: grid; gap: 0.7rem; }
 .teclas-titulo { margin: 0; font: 800 italic 1.1rem/1 var(--titulo); letter-spacing: 0.3em; color: var(--tinta-2); }
@@ -1827,6 +1150,171 @@ body.controle #manual { display: none; }
 .online-sala.erro { border-left-color: var(--away); }
 .online-sala.erro .online-texto { color: var(--alerta); }
 
-/* Online: a faixa de teclas nao fala do que nao existe ali — camera lenta (o
-   mundo e' dos dois) e sair ou entrar de quadra (a partida e' esta). */
-body.online #manual .nao-online { display: none; }
+/* =========================================================================
+   TELAS PEQUENAS
+
+   Em PE' falta largura: as colunas viram uma so'. DEITADO falta altura, e uma
+   coluna so' viraria um rolo de tres telas: ali elas ficam, mais apertadas. Por
+   isso as quebras olham a forma da janela, e nao so' a largura.
+   ========================================================================= */
+
+@media (max-width: 1100px) {
+  .mosaico { width: 100%; }
+}
+@media (max-width: 960px) {
+  .guia { grid-template-columns: 1fr; }
+}
+@media (max-width: 1100px) and (min-height: 501px) {
+  .chave-corpo, .elenco-corpo { grid-template-columns: minmax(0, 1fr); }
+  /* Quem vem e o JOGAR antes da chave: num celular eles moravam duas telas abaixo. */
+  .chave-lado { order: -1; }
+}
+
+@media (max-width: 760px) and (max-aspect-ratio: 1/1) {
+  .tela { padding: 3vh 4vw; }
+  .topo { flex-direction: column; }
+  .mosaico { grid-template-columns: 1fr 1fr; grid-template-rows: auto; height: auto; min-height: auto; }
+  .tile-hero { grid-row: auto; min-height: 11rem; }
+  .tile, #btn-jogar { grid-column: auto; min-height: 8rem; }
+  .tile.tile-hero { grid-column: 1 / 3; }
+  .etapas { grid-template-columns: 1fr; max-height: none; }
+  .etapa { min-height: 12rem; }
+  .arvore { grid-template-columns: 1fr; row-gap: 1rem; min-height: 0; }
+  .par::after, .rodada + .rodada .vaga::before { display: none; }
+  .tela-pausa { grid-template-columns: 1fr; padding: 0; }
+  .opcao { padding-block: 0.75rem; }
+
+  .elenco-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+  .carta .g { font-size: 1.4rem; }
+  .carta .n { font-size: 0.95rem; }
+  .carta .e { letter-spacing: 0.08em; }
+  .ficha-notas { gap: 0.5rem 1.2rem; }
+  .nota { grid-template-columns: 5.4rem minmax(0, 1fr) 1.2rem; gap: 0.4rem; }
+  .nota dt { letter-spacing: 0.04em; }
+
+  /* O boneco em cima e as opcoes embaixo, perto do dedo (`Screens.vaoDoCriador`). */
+  .tela-criador .cabecalho-sub { display: none; }
+  .tela-criador .painel { position: relative; align-self: end; width: 100%; margin: 0; }
+  .tela-criador .opcoes { grid-template-columns: 1fr 1fr; }
+  .opcao-criador { grid-template-columns: minmax(0, 1fr) auto; gap: 0; padding: 0.5rem 0.6rem 0.2rem 0.8rem; }
+  .opcao-criador .opcao-nome { font-size: 0.86rem; opacity: 0.7; }
+  .opcao-criador .seletor { grid-area: 2 / 1 / 3 / 3; margin: 0 -0.3rem; }
+  .opcao-criador .seletor-conta { grid-area: 1 / 2; }
+  .tela-criador .criador-aviso { position: absolute; inset: auto 0 calc(100% + 0.5rem); min-height: 0; }
+}
+
+/* A ficha apertada: no celular pequeno ela tapava as cartas, e empurrava o JOGAR
+   pra fora da tela. */
+@media (max-height: 500px), (max-width: 760px) and (max-height: 760px) {
+  .ficha-cabeca { padding: 0.6rem 0.9rem; }
+  .ficha-retrato { width: 3.8rem; height: 4.2rem; }
+  .ficha-nome { font-size: 1.7rem; }
+  .ficha-frase { font-size: 0.85rem; }
+  .ficha-geral b { font-size: 2.1rem; }
+  .ficha-notas { gap: 0.45rem 1.2rem; padding: 0.8rem 0.9rem 0.2rem; }
+  .nota { grid-template-columns: 5.2rem minmax(0, 1fr) 1.2rem; gap: 0.4rem; }
+  .nota dt { font-size: 0.75rem; letter-spacing: 0.02em; }
+  .ficha .botao { margin: 0.7rem 0.9rem 0.9rem; }
+}
+@media (max-width: 760px) and (min-height: 501px) and (max-height: 760px) {
+  .ficha-frase, #elenco .cabecalho-sub { display: none; }
+  .versus { padding-block: 0.6rem; }
+  .versus-lado .retrato { height: 6.4rem; }
+}
+
+/* Celular deitado. */
+@media (max-height: 500px) {
+  .tela {
+    gap: 0.8rem;
+    padding: 0.9rem calc(3vw + env(safe-area-inset-right)) 0.8rem calc(3vw + env(safe-area-inset-left));
+  }
+  .migalha { display: none; }
+  .cabecalho-titulo { font-size: 2.3rem; }
+  .cabecalho-titulo::after { width: 2.6rem; height: 0.22rem; margin-top: 0.35rem; }
+  .cabecalho-sub { font-size: 0.95rem; }
+
+  .logo { font-size: 2.8rem; }
+  .logo-sub { font-size: 0.85rem; }
+  .perfil { padding-block: 0.45rem; }
+  .perfil-retrato { width: 3rem; height: 3rem; }
+  .mosaico { align-self: stretch; height: auto; min-height: 0; gap: 0.6rem; }
+  .tile { gap: 0.25rem; padding: 0.8rem 1rem; }
+  .tile-hero { padding: 1.2rem 1.4rem; }
+  .tile:not(.tile-hero) .tile-topo { display: none; }
+  .credito { max-width: none; }
+
+  .carreira > div { padding: 0.45rem 1.4rem 0.45rem 1rem; }
+  .carreira dd { font-size: 1.5rem; }
+  .etapas { width: 100%; min-height: 0; gap: 0.7rem; }
+  .etapa { padding: 1.2rem 1.2rem 1rem; }
+  .etapa-num { font-size: 4.4rem; }
+
+  .chave-corpo { grid-template-columns: minmax(0, 1fr) minmax(23rem, 0.8fr); }
+  .arvore { min-height: 0; column-gap: 1.2rem; }
+  .par::after { right: -0.6rem; width: 0.6rem; }
+  .confronto .lado { padding: 0.4rem 0.5rem; font-size: 0.95rem; letter-spacing: 0; }
+  .rodada h4 { font-size: 0.85rem; letter-spacing: 0.03em; }
+  /* A ficha ja' tem o retrato e o nome de quem vem. */
+  .versus, .proximo-rotulo { display: none; }
+  .chave-lado { position: sticky; top: 0; gap: 0.7rem; }
+  .chave-lado .botao { padding-block: 0.7em; font-size: 1.3rem; }
+
+  #elenco .cabecalho-sub { display: none; }
+  .elenco-corpo { grid-template-columns: minmax(0, 1fr) minmax(23rem, 0.8fr); }
+  .elenco-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .elenco-ficha { position: sticky; top: 0; }
+
+  .tela-pausa { padding: 0; }
+  .pausa-painel { padding-top: 1.4rem; gap: 0.9rem; }
+  .pausa-placar { padding: 0.6rem 1rem; }
+  .item-menu { padding-block: 0.55rem; font-size: 1.7rem; }
+
+  /* A ajuda do lado das opcoes: embaixo delas ela mudava fora da tela. */
+  #ajustes .painel { width: 100%; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
+  .opcoes-ajuda { position: sticky; top: 0; }
+  .teclas-ajuste { grid-column: 1 / 3; }
+}
+
+/*
+ * No toque nao ha' ESC, e quase toda tela rola: o VOLTAR fica preso, sempre a' mao,
+ * e com cara de botao. Em pe' ele mora no pe' da tela; deitado, no canto de cima,
+ * que os titulos deixam vazio. Dos atalhos do rodape (SETAS, ENTER, F3), que sao so'
+ * texto, nenhum vale aqui.
+ */
+body.toque span.prompt { display: none; }
+body.toque .prompt kbd, body.toque .botao kbd { display: none; }
+body.toque button.prompt {
+  min-height: 44px;
+  padding: 0 1.6em;
+  color: var(--tinta);
+  background: rgba(20, 24, 42, 0.92);
+  clip-path: polygon(0.6em 0, 100% 0, calc(100% - 0.6em) 100%, 0 100%);
+}
+body.toque .prompts { gap: 0.5rem; }
+body.toque .tela:not(.tela-menu, .tela-pausa) > .rodape {
+  position: fixed;
+  z-index: 3;
+  inset: auto 0 0;
+  padding: 1.4rem 4vw calc(0.8rem + env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgba(5, 6, 14, 0.92) 40%, transparent);
+  pointer-events: none;
+}
+body.toque .rodape > * { pointer-events: auto; }
+@media (min-height: 501px) {
+  body.toque .tela:not(.tela-menu, .tela-pausa) { padding-bottom: calc(5.4rem + env(safe-area-inset-bottom)); }
+  /* Tocar numa carta muda a ficha, e a ficha morava abaixo das dez cartas. */
+  body.toque .elenco-corpo { display: flex; flex-direction: column; align-items: stretch; gap: 1rem; }
+  body.toque .elenco-ficha { position: sticky; z-index: 2; bottom: 0; }
+  body.toque #ajustes .painel { display: flex; flex-direction: column; }
+  /* Negativo: descontado o respiro do painel, senao uma tira da lista passava embaixo. */
+  body.toque #ajustes .opcoes-ajuda { position: sticky; bottom: -1rem; background: rgb(8, 10, 20); }
+}
+@media (max-height: 500px) {
+  body.toque .tela:not(.tela-menu, .tela-pausa) > .rodape {
+    inset: 0 0 auto auto;
+    padding: 0.8rem calc(3vw + env(safe-area-inset-right)) 0 0;
+    background: none;
+  }
+}
+/* O arrasto de lado gira o boneco; so' o de cima pra baixo e' da rolagem. */
+.tela-criador { touch-action: pan-y; }

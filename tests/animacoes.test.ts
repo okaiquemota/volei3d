@@ -22,7 +22,7 @@ import { Motor } from '../src/players/Motor';
 
 const corpo = (p: Partial<EstadoDoCorpo> = {}): EstadoDoCorpo => ({
   noChao: true, mergulhando: false, levantando: false, pousando: false, segurandoBola: false,
-  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, ...p,
+  velocidade: 0, anguloDoAndar: 0, gesto: null, marcaDoGesto: 0, humor: null, ...p,
 });
 
 test('parado e parado, e quase parado tambem', () => {
@@ -34,6 +34,16 @@ test('a caminhada existe, e e a ponta entre parado e correndo', () => {
   assert.equal(clipeDoCorpo(corpo({ velocidade: 1.5 })), 'Walk');
   assert.equal(clipeDoCorpo(corpo({ velocidade: 3.1 })), 'Walk');
   assert.equal(clipeDoCorpo(corpo({ velocidade: 3.3 })), 'Run');
+});
+
+test('o humor do ponto so aparece em quem esta parado, e o pulo de festa nao e o do ataque', () => {
+  assert.equal(clipeDoCorpo(corpo({ humor: 'vibra' })), 'Vibra');
+  assert.equal(clipeDoCorpo(corpo({ humor: 'comemora' })), 'Comemora');
+  assert.equal(clipeDoCorpo(corpo({ humor: 'lamenta' })), 'Lamenta');
+  assert.equal(clipeDoCorpo(corpo({ humor: 'comemora', velocidade: 6 })), 'Run', 'andando, as pernas mandam');
+  assert.equal(clipeDoCorpo(corpo({ humor: 'comemora', noChao: false })), 'SaltoDeFesta');
+  assert.equal(clipeDoCorpo(corpo({ humor: 'vibra', noChao: false })), 'Pulo', 'quem fez o ponto no ar cai como sempre');
+  assert.equal(clipeDoCorpo(corpo({ humor: 'comemora', gesto: 'cortada' })), 'Cortada', 'o golpe acaba antes da festa');
 });
 
 test('correndo, a direcao escolhe o clipe — e o sinal nao pode inverter', () => {

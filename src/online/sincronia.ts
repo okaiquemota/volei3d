@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Athlete } from '../players/Athlete';
 import type { EstadoVisivelDoMotor } from '../players/Motor';
 import type { Court } from '../world/Court';
-import { A, ACOES, TAMANHO_DO_ATLETA } from './protocolo';
+import { A, ACOES, LEITURAS, TAMANHO_DO_ATLETA } from './protocolo';
 
 /**
  * Atleta <-> vetor do fio, nos dois sentidos, em espaco LOCAL da quadra.
@@ -47,6 +47,10 @@ export function fotografarAtleta(a: Athlete, court: Court, out: number[] = new A
   out[A.toques] = a.hitter.toques;
   out[A.acao] = a.hitter.ultimaAcao ? ACOES.indexOf(a.hitter.ultimaAcao) : -1;
   out[A.colocado] = a.motor.colocacoes;
+  out[A.qualidade] = a.hitter.ultimaQualidade;
+  out[A.leitura] = a.hitter.ultimaLeitura ? LEITURAS.indexOf(a.hitter.ultimaLeitura) : -1;
+  out[A.velocidade] = a.hitter.ultimaVelocidade;
+  out[A.energia] = a.energia;
   return out;
 }
 
@@ -75,11 +79,15 @@ export function aplicarCorpo(v: readonly number[], a: Athlete, court: Court): vo
   a.motor.definirVisivel(_e);
 }
 
-/** O que a partida decide sobre o atleta: sacando, quantos toques, o ultimo gesto. */
+/** O que a partida decide sobre o atleta: sacando, quantos toques, o ultimo gesto, como ele saiu, a energia. */
 export function aplicarDiscreto(v: readonly number[], a: Athlete): void {
   a.sacando = v[A.sacando] === 1;
   a.hitter.toques = v[A.toques]!;
   a.hitter.ultimaAcao = ACOES[v[A.acao]!] ?? null;
+  a.hitter.ultimaQualidade = v[A.qualidade]!;
+  a.hitter.ultimaLeitura = LEITURAS[v[A.leitura]!] ?? null;
+  a.hitter.ultimaVelocidade = v[A.velocidade]!;
+  a.energia = v[A.energia]!;
 }
 
 /** Ponto de mundo -> par local (x, z) do fio. */

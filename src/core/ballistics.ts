@@ -122,27 +122,49 @@ export function preverQueda(
 }
 
 /**
- * Altura da trajetoria quando ela cruza o plano da rede.
+ * A que distancia do TOPO da rede a bola passa, no ponto mais perto, em metros.
  *
  * Recebe posicao e velocidade em espaco LOCAL da quadra, onde a rede e'
- * simplesmente z = 0 — o tempo ate' cruzar sai de uma divisao. Misturar mundo
- * e local aqui daria certo enquanto a quadra estivesse na origem e quebraria
- * no dia em que houvesse duas.
+ * simplesmente z = 0. Misturar mundo e local aqui daria certo enquanto a quadra
+ * estivesse na origem e quebraria no dia em que houvesse duas.
  *
- * Analitico de proposito, sem arrasto: e' um teste feito ate' oito vezes por
- * toque, e o erro do arrasto em 8 m de voo e' menor que a folga de 0,35 m que
- * se exige sobre a fita.
+ * Simula, com o mesmo passo da bola, e nao resolve a parabola. A versao analitica
+ * ignorava o arrasto, e o comentario dela dizia que o erro cabia na folga de
+ * 0,35 m; a folga do ataque caiu pra 0,15 e a fita virou um cilindro que a bola
+ * toca a 0,14. Medido: de pe', do fundo, com carga cheia, 97% dos ataques
+ * raspavam na fita e caiam a 2,5 m da mira.
  *
- * Devolve NaN quando a trajetoria nao cruza o plano indo pra frente — o que
- * significa "nao precisa passar por cima de nada".
+ * E e' DISTANCIA, nao altura no plano: uma bola descendo chega mais perto da
+ * fita depois de cruzar.
+ *
+ * Negativo: passa por baixo, ou nem chega. NaN: a trajetoria nao vai pra rede,
+ * e nao precisa passar por cima de nada.
  */
-export function alturaAoCruzarRede(posLocal: THREE.Vector3, velLocal: THREE.Vector3): number {
-  if (Math.abs(velLocal.z) < 1e-6) return NaN;
+export function folgaSobreARede(posLocal: THREE.Vector3, velLocal: THREE.Vector3, topo: number): number {
+  if (posLocal.z * velLocal.z >= 0) return NaN;
 
-  const tempo = -posLocal.z / velLocal.z;
-  if (tempo <= 0) return NaN;
+  _simPos.copy(posLocal);
+  _simVel.copy(velLocal);
+  const lado = Math.sign(posLocal.z);
+  let menor = Math.hypot(posLocal.z, posLocal.y - topo);
 
-  return posLocal.y + velLocal.y * tempo - 0.5 * BALL.gravity * tempo * tempo;
+  for (let t = 0; t < 8; t += PASSO) {
+    const z = _simPos.z;
+    const y = _simPos.y;
+    passoDaBola(_simPos, _simVel, PASSO);
+    const dz = _simPos.z - z;
+    const dy = _simPos.y - y;
+
+    const cruzou = z * lado > 0 && _simPos.z * lado <= 0;
+    if (cruzou && y - (dy * z) / dz < topo) return -1;
+    if (_simPos.y <= 0 && _simPos.z * lado > 0) return -1;
+
+    // O ponto deste passo mais perto da fita.
+    const k = clamp01(-(z * dz + (y - topo) * dy) / (dz * dz + dy * dy));
+    menor = Math.min(menor, Math.hypot(z + dz * k, y + dy * k - topo));
+    if (-_simPos.z * lado > menor) break;
+  }
+  return menor;
 }
 
 /**

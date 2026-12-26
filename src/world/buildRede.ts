@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { COLORS, COURT, REDE } from '../config';
 import type { Court } from './Court';
 import type { TecidoDaRede } from './tecidoDaRede';
-import { criarRede } from './textures';
+import { criarFitaDaRede, criarRede } from './textures';
 
 /**
  * O DESENHO da rede: a malha e a fita, seguindo o pano de `TecidoDaRede`.
@@ -12,15 +12,27 @@ import { criarRede } from './textures';
  * ela que reage a' bola. A rede que vem no modelo do ginasio e' escondida no
  * lugar (ver `buildQuadraModelo`).
  *
- * A malha e' uma grade com um vertice por ponto do pano; a fita e' uma caixa
- * fatiada na mesma quantidade de colunas, cujos vertices andam com a linha de
- * cima. Os dois so' mudam de posicao — nada de geometria nova por quadro.
+ * A malha e' uma grade com um vertice por ponto do pano; as fitas (a de cima e
+ * a de baixo) sao caixas fatiadas na mesma quantidade de colunas, cujos vertices
+ * andam com a linha delas no pano. Tudo so' muda de posicao — nada de geometria
+ * nova por quadro.
  */
 export interface RedeConstruida {
   root: THREE.Group;
   /** Copia o pano pro desenho. So' faz trabalho se o pano mudou. */
   atualizar(): void;
   dispose(): void;
+}
+
+/** O lado de um quadrado da malha (m). O oficial e' 10 cm. */
+const QUADRADO = 0.11;
+
+interface Faixa {
+  geo: THREE.BufferGeometry;
+  /** Os vertices em repouso. */
+  base: Float32Array;
+  /** A linha do pano que ela acompanha. */
+  linha: number;
 }
 
 export function construirRede(court: Court, tecido: TecidoDaRede): RedeConstruida {
@@ -61,18 +73,23 @@ export function construirRede(court: Court, tecido: TecidoDaRede): RedeConstruid
   geoMalha.computeVertexNormals();
 
   /**
-   * A mesma textura de cordao da rede antiga, com o mesmo tamanho de quadrado:
-   * a caixa tinha 28 repeticoes em 8 m, e a malha agora vai de poste a poste.
+   * Malha de verdade: quadrados de 11 cm e cordao fino.
+   *
+   * Eram quadrados de 28 cm com cordao preto de 3 cm, cortados por alpha test:
+   * de longe a rede lia como uma GRADE, e o adversario jogava atras das barras.
+   * Com mistura (e nao corte), o cordao que fica menor que um pixel vira um veu
+   * fino, que e' como uma rede longe se parece — ve-se ela e ve-se atraves.
+   *
+   * O medo da mistura era a ordem contra a bola. Nao ha' problema: a bola e' um
+   * solido, desenhado antes, e a malha testa a profundidade contra ela.
    */
   const textura = criarRede();
-  textura.repeat.set(Math.round(28 * (2 * REDE.meiaLargura) / COURT.width), 4);
+  textura.repeat.set(Math.round((2 * REDE.meiaLargura) / QUADRADO), Math.round(COURT.netDepth / QUADRADO));
 
   const matMalha = new THREE.MeshStandardMaterial({
     map: textura,
-    // Alpha TEST, nao blend: a rede nao precisa de translucidez, e o teste
-    // evita o problema de ordenacao contra a bola atras dela.
-    alphaTest: 0.4,
-    transparent: false,
+    transparent: true,
+    depthWrite: false,
     side: THREE.DoubleSide,
     roughness: 0.9,
     metalness: 0,
@@ -84,17 +101,39 @@ export function construirRede(court: Court, tecido: TecidoDaRede): RedeConstruid
   malha.frustumCulled = false;
   root.add(malha);
 
-  // ---------------------------------------------------------------- fita
-  const geoFita = new THREE.BoxGeometry(2 * REDE.meiaLargura, 0.07, COURT.netThickness + 0.01, colunas - 1, 1, 1);
-  const baseDaFita = Float32Array.from(geoFita.attributes.position!.array as Float32Array);
-  (geoFita.attributes.position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
-  const matFita = new THREE.MeshStandardMaterial({ color: COLORS.line, roughness: 0.95, metalness: 0 });
-  const fita = new THREE.Mesh(geoFita, matFita);
-  fita.name = 'rede-fita';
-  fita.position.y = COURT.netHeight - 0.035;
-  fita.castShadow = true;
-  fita.frustumCulled = false;
-  root.add(fita);
+  // ---------------------------------------------------- fita de cima e de baixo
+  const texFita = criarFitaDaRede();
+  texFita.repeat.set(2, 1);
+  const matFita = new THREE.MeshStandardMaterial({ map: texFita, roughness: 0.85, metalness: 0 });
+  const matBase = new THREE.MeshStandardMaterial({ color: COLORS.fitaDaRede, roughness: 0.85, metalness: 0 });
+
+  /** Uma fita presa a uma linha do pano: caixa fatiada nas mesmas colunas. */
+  const criarFaixa = (material: THREE.Material, altura: number, espessura: number, y: number, linha: number): Faixa => {
+    const geo = new THREE.BoxGeometry(2 * REDE.meiaLargura, altura, espessura, colunas - 1, 1, 1);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    pos.setUsage(THREE.DynamicDrawUsage);
+    // Em cima e embaixo da caixa o nome sairia esmagado: ali fica so' a cor do pano.
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    const n3 = geo.attributes.normal as THREE.BufferAttribute;
+    for (let v = 0; v < uv.count; v++) if (Math.abs(n3.getY(v)) > 0.5) uv.setXY(v, 0, 0.5);
+    const malhaDaFita = new THREE.Mesh(geo, material);
+    malhaDaFita.position.y = y;
+    malhaDaFita.castShadow = true;
+    malhaDaFita.frustumCulled = false;
+    root.add(malhaDaFita);
+    return { geo, base: Float32Array.from(pos.array as Float32Array), linha };
+  };
+  const faixas = [
+    criarFaixa(matFita, 0.09, COURT.netThickness + 0.01, COURT.netHeight - 0.045, linhas - 1),
+    criarFaixa(matBase, 0.05, 0.03, COURT.netHeight - COURT.netDepth, 0),
+  ];
+  // As faixas das pontas, em pe': ali o pano e' preso, e elas nao se mexem.
+  const geoPonta = new THREE.BoxGeometry(0.05, COURT.netDepth, 0.03);
+  for (const lado of [-1, 1]) {
+    const ponta = new THREE.Mesh(geoPonta, matBase);
+    ponta.position.set(lado * (REDE.meiaLargura - 0.025), COURT.netHeight - COURT.netDepth / 2, 0);
+    root.add(ponta);
+  }
 
   const atualizar = (): void => {
     if (!tecido.mudou) return;
@@ -104,13 +143,13 @@ export function construirRede(court: Court, tecido: TecidoDaRede): RedeConstruid
     atributoPos.needsUpdate = true;
     geoMalha.computeVertexNormals();
 
-    // A fita anda com a linha de cima, vertice por vertice, pelo x de cada um.
-    const pf = geoFita.attributes.position as THREE.BufferAttribute;
-    const arr = pf.array as Float32Array;
-    for (let v = 0; v < pf.count; v++) {
-      arr[v * 3 + 2] = baseDaFita[v * 3 + 2]! + tecido.zDaFita(baseDaFita[v * 3]!);
+    // Cada fita anda com a linha do pano em que esta' presa, vertice por vertice.
+    for (const { geo, base, linha } of faixas) {
+      const pf = geo.attributes.position as THREE.BufferAttribute;
+      const arr = pf.array as Float32Array;
+      for (let v = 0; v < pf.count; v++) arr[v * 3 + 2] = base[v * 3 + 2]! + tecido.zNaLinha(base[v * 3]!, linha);
+      pf.needsUpdate = true;
     }
-    pf.needsUpdate = true;
   };
 
   return {
@@ -118,10 +157,13 @@ export function construirRede(court: Court, tecido: TecidoDaRede): RedeConstruid
     atualizar,
     dispose(): void {
       geoMalha.dispose();
-      geoFita.dispose();
+      for (const f of faixas) f.geo.dispose();
+      geoPonta.dispose();
       textura.dispose();
+      texFita.dispose();
       matMalha.dispose();
       matFita.dispose();
+      matBase.dispose();
     },
   };
 }

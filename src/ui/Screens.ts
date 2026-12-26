@@ -1,5 +1,6 @@
 import { STORAGE_KEY } from '../config';
 import type { NivelDeSom } from '../audio/mixagem';
+import type { VaoDaTela } from '../core/lente';
 import { lerCodigo } from '../online/protocolo';
 import {
   ACOES_DE_TECLA, definir, nomeDaTecla, reservada, teclaDa, validarMapa, type MapaDeTeclas,
@@ -12,9 +13,10 @@ import {
   type Carreira, type Desfecho, type Etapa, type Torneio,
 } from '../match/Circuito';
 import type { Personagem } from '../match/personagens';
-import { chip, el, icone } from './dom';
+import { chip, el, elemento, icone, poucoMovimento } from './dom';
 import { EVENTO_DE_PASSO, Navegacao, type Passo } from './navegacao';
 import { desenharCarreira, desenharChave, desenharEtapas } from './TelaCircuito';
+import { TelaDoFim, type ResultadoDoFim } from './TelaDoFim';
 import { TelaElenco } from './TelaElenco';
 import { TelaJogador } from './TelaJogador';
 import { desenharRetrato } from './retratos';
@@ -30,15 +32,25 @@ export type Dificuldade = 'facil' | 'normal' | 'dificil';
  */
 export type Cenario = 'areia' | 'quadra' | 'estadio';
 
+/** Que horas sao no jogo. `placar` entardece enquanto o set anda. */
+export type HoraDoDia = 'placar' | 'dia' | 'tarde' | 'noite';
+
+/** O acabamento da imagem (`core/Imagem.ts`). */
+export type Graficos = 'auto' | 'alto' | 'baixo';
+
 export interface Ajustes {
   dificuldade: Dificuldade;
   cenario: Cenario;
+  hora: HoraDoDia;
+  graficos: Graficos;
   /** Escala de resolucao, de 0.5 a 1 — ou `auto`, que o jogo ajusta sozinho. */
   resolucao: number | 'auto';
   /** Volume geral. Ver `SOM.niveis`. */
   som: NivelDeSom;
   /** Pontos pra vencer o set no AMISTOSO. O circuito e' sempre de 15. */
   pontos: number;
+  /** A camera treme e a lente fecha nos golpes fortes. */
+  tremor: 'sim' | 'nao';
   /** Vibrar no toque. So' faz algo no celular. */
   vibracao: 'sim' | 'nao';
   /** As dicas da primeira partida. Religar faz elas voltarem do comeco. */
@@ -46,9 +58,14 @@ export interface Ajustes {
 }
 
 const PADRAO: Ajustes = {
-  dificuldade: 'normal', cenario: 'areia', resolucao: 'auto', som: 'medio', pontos: 15, vibracao: 'sim', dicas: 'sim',
+  dificuldade: 'normal', cenario: 'areia', hora: 'placar', graficos: 'auto', resolucao: 'auto', som: 'medio', pontos: 15,
+  // Quem pediu menos movimento ao sistema nao tem que pedir de novo aqui.
+  tremor: poucoMovimento() ? 'nao' : 'sim',
+  vibracao: 'sim', dicas: 'sim',
 };
 
+const NOME_DA_HORA: Record<HoraDoDia, string> = { placar: 'ENTARDECE', dia: 'DIA', tarde: 'TARDE', noite: 'NOITE' };
+const NOME_DOS_GRAFICOS: Record<Graficos, string> = { auto: 'AUTO', alto: 'ALTO', baixo: 'BAIXO' };
 const NOME_DO_SOM: Record<NivelDeSom, string> = { desligado: 'DESLIGADO', baixo: 'BAIXO', medio: 'MEDIO', alto: 'ALTO' };
 
 const rotuloDaResolucao = (v: number | 'auto'): string => (v === 'auto' ? 'AUTO' : `${Math.round(v * 100)}%`);
@@ -84,7 +101,8 @@ interface Opcao {
 }
 
 const NOME_DA_DIFICULDADE: Record<Dificuldade, string> = { facil: 'FACIL', normal: 'NORMAL', dificil: 'DIFICIL' };
-const NOME_DO_CENARIO: Record<Cenario, string> = { areia: 'AREIA', quadra: 'QUADRA', estadio: 'ESTADIO' };
+const NOME_DO_CENARIO: Record<Cenario, string> = { areia: 'AREIA', quadra: 'GINASIO', estadio: 'ESTADIO' };
+const ONDE_SE_JOGA: Record<Cenario, string> = { areia: 'na areia', quadra: 'no ginasio', estadio: 'no estadio' };
 
 const OPCOES: readonly Opcao[] = [
   {
@@ -101,9 +119,32 @@ const OPCOES: readonly Opcao[] = [
     rotulo: (v) => NOME_DO_CENARIO[v as Cenario],
     ajuda: (v) => ({
       areia: 'A praia com tres quadras. Da\' pra sair da sua, andar pela areia e assistir as outras.',
-      quadra: 'Uma quadra so\', modelada, com piso e rede de verdade.',
+      quadra: 'Uma quadra coberta, com o salao cheio e a luz toda em cima do jogo.',
       estadio: 'A quadra no meio de um estadio, com torcida nas arquibancadas.',
     } as Record<string, string>)[v as string] + ' No circuito, cada etapa tem o seu.',
+  },
+  {
+    chave: 'hora',
+    nome: 'HORA',
+    valores: ['placar', 'dia', 'tarde', 'noite'],
+    rotulo: (v) => NOME_DA_HORA[v as HoraDoDia],
+    ajuda: (v) => ({
+      placar: 'O jogo comeca no fim da tarde e anoitece com o placar: os ultimos pontos sao de refletor aceso.',
+      dia: 'Sol alto do comeco ao fim.',
+      tarde: 'Sol baixo em cima do mar do comeco ao fim.',
+      noite: 'Refletor aceso do comeco ao fim.',
+    } as Record<string, string>)[v as string] + ' No ginasio nao faz diferenca.',
+  },
+  {
+    chave: 'graficos',
+    nome: 'GRAFICOS',
+    valores: ['auto', 'alto', 'baixo'],
+    rotulo: (v) => NOME_DOS_GRAFICOS[v as Graficos],
+    ajuda: (v) => ({
+      auto: 'Alto no computador com placa de video, baixo no celular.',
+      alto: 'Luz que brilha em volta, cor de cinema e borda da tela mais escura. Pede placa de video.',
+      baixo: 'A imagem direta, sem o acabamento. O mais leve.',
+    } as Record<string, string>)[v as string]!,
   },
   {
     chave: 'resolucao',
@@ -126,7 +167,14 @@ const OPCOES: readonly Opcao[] = [
     nome: 'SOM',
     valores: ['desligado', 'baixo', 'medio', 'alto'],
     rotulo: (v) => NOME_DO_SOM[v as NivelDeSom],
-    ajuda: () => 'Toque na bola, quique, rede, apito e torcida. O toque soa mais forte quanto mais forte a bola sai, e abafado quando queima.',
+    ajuda: () => 'Toque na bola, quique, rede, apito, mar e torcida. O toque soa mais forte quanto mais forte a bola sai, e abafado quando queima.',
+  },
+  {
+    chave: 'tremor',
+    nome: 'TREMOR',
+    valores: ['sim', 'nao'],
+    rotulo: (v) => (v === 'sim' ? 'LIGADO' : 'DESLIGADO'),
+    ajuda: () => 'A camera sacode nas pancadas. Se o movimento da tela incomoda, desligue: a jogada nao muda.',
   },
   {
     chave: 'vibracao',
@@ -140,15 +188,9 @@ const OPCOES: readonly Opcao[] = [
     nome: 'DICAS',
     valores: ['sim', 'nao'],
     rotulo: (v) => (v === 'sim' ? 'LIGADAS' : 'DESLIGADAS'),
-    ajuda: () => 'Dicas curtas na hora em que a coisa acontece — a barra apareceu, a bola queimou — uma vez cada. Desligar e ligar de novo faz elas voltarem do comeco.',
+    ajuda: () => 'Dicas curtas na hora em que a coisa acontece — a bola vem chegando, a bola queimou — uma vez cada. Desligar e ligar de novo faz elas voltarem do comeco.',
   },
 ];
-
-function elemento<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`elemento #${id} nao encontrado`);
-  return el as T;
-}
 
 /**
  * Menu, sub-telas, pausa, fim de jogo e as opcoes.
@@ -166,10 +208,7 @@ export class Screens {
   private menu = elemento('menu');
   private pausa = elemento('pause');
   private fim = elemento('gameover');
-  private tituloDoFim = elemento('go-titulo');
-  private rotuloDoFim = elemento('go-rotulo');
-  private placarDoFim = elemento('go-placar');
-  private extraDoFim = elemento('go-extra');
+  private telaDoFim = new TelaDoFim();
   private botaoDeNovo = elemento('btn-denovo');
   private botaoDoCircuito = elemento('btn-go-circuito');
   private botaoDoMenu = elemento('btn-fim-menu');
@@ -200,7 +239,6 @@ export class Screens {
 
   private perfil = elemento('perfil');
   private descDoAmistoso = elemento('tile-amistoso-desc');
-  private descDosAjustes = elemento('tile-ajustes-desc');
   private statusDoCircuito = elemento('tile-circuito-status');
   private ajudaDasOpcoes = elemento('opcoes-ajuda');
   private linhasDasOpcoes = new Map<keyof Ajustes, () => void>();
@@ -599,11 +637,9 @@ export class Screens {
    * aparece: a carreira mudou no torneio, os ajustes mudaram na sub-tela.
    */
   private atualizarMenu(): void {
-    const { dificuldade, cenario, resolucao, pontos } = this.ajustes;
+    const { dificuldade, cenario, pontos } = this.ajustes;
     this.descDoAmistoso.textContent =
-      `Contra a CPU · ${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]} · ATE ${pontos}`;
-    this.descDosAjustes.textContent =
-      `${NOME_DA_DIFICULDADE[dificuldade]} · ${NOME_DO_CENARIO[cenario]} · ${rotuloDaResolucao(resolucao)}`;
+      `Contra a CPU ${NOME_DA_DIFICULDADE[dificuldade].toLowerCase()}, ${ONDE_SE_JOGA[cenario]}, ate ${pontos}.`;
     this.retratoDoBloco.replaceChildren(desenharRetrato(this.meuVisual(), 'carta'));
 
     const p = this.progresso?.();
@@ -685,8 +721,9 @@ export class Screens {
     const aberta = this.telaAberta();
     document.body.classList.toggle('tela-aberta', aberta !== null);
     // No criador o veu sai: o boneco e' o assunto da tela, e o escuro por cima
-    // dele escondia justamente a cor que se esta' escolhendo.
-    document.body.classList.toggle('veu-livre', aberta === this.jogador);
+    // dele escondia justamente a cor que se esta' escolhendo. No fim tambem: a
+    // metade da direita e' de quem jogou, e o painel ja' e' opaco.
+    document.body.classList.toggle('veu-livre', aberta === this.jogador || aberta === this.fim);
     if (this.abertaAntes && this.abertaAntes !== aberta) this.nav.aoFechar(this.abertaAntes);
     this.abertaAntes = aberta;
 
@@ -747,42 +784,16 @@ export class Screens {
     elemento('btn-sair').textContent = noCircuito ? 'DESISTIR (CONTA COMO DERROTA)' : 'SAIR PRO MENU';
   }
 
-  /** O placar grande do fim: VOCE x ELE, o vencedor aceso. */
-  private desenharPlacarDoFim(voce: number, ele: number, adversario: string): void {
-    const venci = voce > ele;
-    this.placarDoFim.replaceChildren(
-      el('span', 'fim-nome home', 'VOCE'),
-      el('span', `fim-num ${venci ? '' : 'perdeu'}`, String(voce)),
-      el('span', 'fim-traco'),
-      el('span', `fim-num ${venci ? 'perdeu' : ''}`, String(ele)),
-      el('span', 'fim-nome away', adversario),
-    );
-  }
-
-  private abrirFim(tipo: 'vitoria' | 'derrota' | 'campeao'): void {
-    this.fim.classList.toggle('derrota', tipo === 'derrota');
-    this.fim.classList.toggle('campeao', tipo === 'campeao');
-    this.fim.querySelector('.confete')?.remove();
-    if (tipo === 'campeao') this.fim.prepend(confete());
-    this.fim.classList.remove('hidden');
-    this.sincronizarVeu(700);
-  }
-
-  /** O fim de um amistoso. O placar vem do SEU lado: voce pode jogar fora de casa. */
-  mostrarFim(vencedorEhVoce: boolean, voce: number, ele: number, adversario = 'CPU', rotulo = 'AMISTOSO', podeRepetir = true): void {
-    this.rotuloDoFim.textContent = `${rotulo} CONTRA ${adversario}`;
-    this.tituloDoFim.textContent = vencedorEhVoce ? 'VITORIA' : 'DERROTA';
-    this.desenharPlacarDoFim(voce, ele, adversario);
-    this.extraDoFim.classList.add('hidden');
-    // No online, so' quem criou a sala recomeca: a partida mora no computador dele.
-    this.botaoDeNovo.classList.toggle('hidden', !podeRepetir);
-    if (!podeRepetir) {
-      this.extraDoFim.replaceChildren(el('span', 'fim-aviso', 'Quem criou a sala pode comecar outra partida. Fique aqui pra jogar de novo.'));
-      this.extraDoFim.classList.remove('hidden');
-    }
+  /** O fim de um amistoso, ou de uma partida online. */
+  mostrarFim(r: ResultadoDoFim): void {
+    const extras = r.podeRepetir ? [] : [
+      el('span', 'fim-aviso', 'Quem criou a sala pode comecar outra partida. Fique aqui pra jogar de novo.'),
+    ];
+    this.telaDoFim.mostrar(r, r.venceu ? 'vitoria' : 'derrota', r.rotulo, r.venceu ? 'VITORIA' : 'DERROTA', extras);
+    this.botaoDeNovo.classList.toggle('hidden', !r.podeRepetir);
     this.botaoDoMenu.classList.remove('hidden');
     this.botaoDoCircuito.classList.add('hidden');
-    this.abrirFim(vencedorEhVoce ? 'vitoria' : 'derrota');
+    this.sincronizarVeu(700);
   }
 
   /**
@@ -793,31 +804,19 @@ export class Screens {
    * custa nada nao e' torneio. Nem MENU: o unico caminho e' seguir — pra
    * proxima rodada, ou pra fora dela.
    */
-  mostrarFimDoCircuito(
-    adversario: string,
-    voce: number,
-    ele: number,
-    desfecho: Desfecho,
-    etapa: Etapa,
-  ): void {
+  mostrarFimDoCircuito(r: ResultadoDoFim, desfecho: Desfecho, etapa: Etapa): void {
     const titulos = { avancou: 'VITORIA', eliminado: 'ELIMINADO', campeao: 'CAMPEAO!' } as const;
-    this.rotuloDoFim.textContent = `CIRCUITO · ${DEFINICAO[etapa].nome}`;
-    this.tituloDoFim.textContent = titulos[desfecho.tipo];
-    this.desenharPlacarDoFim(voce, ele, adversario);
-
-    const chips: HTMLElement[] = [];
-    if (desfecho.pontosGanhos > 0) chips.push(chip(`+${desfecho.pontosGanhos} PONTOS DE RANKING`, 'ouro', 'estrela'));
-    if (desfecho.tipo === 'campeao') chips.push(chip(`CAMPEAO DO ${DEFINICAO[etapa].nome}`, '', 'trofeu'));
-    if (desfecho.liberou) chips.push(chip(`${DEFINICAO[desfecho.liberou].nome} LIBERADO`, '', 'play'));
-    chips.forEach((c, i) => c.style.setProperty('--i', String(i)));
-    this.extraDoFim.replaceChildren(...chips);
-    this.extraDoFim.classList.toggle('hidden', chips.length === 0);
+    const extras: HTMLElement[] = [];
+    if (desfecho.pontosGanhos > 0) extras.push(chip(`+${desfecho.pontosGanhos} PONTOS DE RANKING`, 'ouro', 'estrela'));
+    if (desfecho.liberou) extras.push(chip(`${DEFINICAO[desfecho.liberou].nome} LIBERADO`, '', 'play'));
+    const tom = desfecho.tipo === 'eliminado' ? 'derrota' : desfecho.tipo === 'campeao' ? 'campeao' : 'vitoria';
+    this.telaDoFim.mostrar(r, tom, `CIRCUITO ${DEFINICAO[etapa].nome}`, titulos[desfecho.tipo], extras);
 
     this.botaoDoCircuito.textContent = desfecho.tipo === 'avancou' ? 'PROXIMA RODADA' : 'VOLTAR AO CIRCUITO';
     this.botaoDeNovo.classList.add('hidden');
     this.botaoDoMenu.classList.add('hidden');
     this.botaoDoCircuito.classList.remove('hidden');
-    this.abrirFim(desfecho.tipo === 'eliminado' ? 'derrota' : desfecho.tipo === 'campeao' ? 'campeao' : 'vitoria');
+    this.sincronizarVeu(700);
   }
 
   mostrarCircuito(visivel: boolean, carreira?: Carreira, torneio?: Torneio | null): void {
@@ -851,6 +850,19 @@ export class Screens {
   }
 
   /** MEU JOGADOR. Quem posa e' o Game; daqui sai so' a lista de escolhas. */
+  /**
+   * Onde sobra tela pro boneco no criador em pe': entre o titulo e as opcoes.
+   * `offsetTop` e nao `getBoundingClientRect`: e' lido todo quadro, e nao aloca.
+   */
+  vaoDoCriador(saida: VaoDaTela): void {
+    const tela = this.jogador;
+    const titulo = tela.querySelector<HTMLElement>('.cabecalho')!;
+    const painel = tela.querySelector<HTMLElement>('.painel')!;
+    saida.topo = (titulo.offsetTop + titulo.offsetHeight - tela.scrollTop) / tela.clientHeight;
+    // Um respiro: com o pe' colado nas opcoes parecia que elas cortavam o boneco.
+    saida.base = Math.max(saida.topo + 0.2, (painel.offsetTop - 14 - tela.scrollTop) / tela.clientHeight);
+  }
+
   mostrarJogador(visivel: boolean, v?: Visual): void {
     if (visivel && v) this.telaJogador.mostrar(v);
     this.jogador.classList.toggle('hidden', !visivel);
@@ -879,31 +891,7 @@ export class Screens {
   }
 
   esconderFim(): void {
-    this.fim.classList.add('hidden');
-    this.fim.querySelector('.confete')?.remove();
+    this.telaDoFim.esconder();
     this.sincronizarVeu();
   }
-}
-
-/**
- * O confete do campeao: tirinhas nas cores do festival, caindo em loop.
- *
- * Atraso NEGATIVO em cada uma: a tela abre com o ar ja' cheio, e nao com todas
- * nascendo juntas no alto como uma cortina.
- */
-function confete(): HTMLElement {
-  const cores = ['#ff2e88', '#ff9e1f', '#ffcf3f', '#29e7ff', '#ffffff', '#8a5cff'];
-  const caixa = el('div', 'confete');
-  for (let i = 0; i < 44; i++) {
-    const t = el('i');
-    const d = 2.6 + Math.random() * 2.2;
-    t.style.left = `${Math.random() * 100}%`;
-    t.style.setProperty('--c', cores[i % cores.length]!);
-    t.style.setProperty('--d', `${d.toFixed(2)}s`);
-    t.style.setProperty('--atraso', `${(-Math.random() * d).toFixed(2)}s`);
-    t.style.setProperty('--x', `${((Math.random() - 0.5) * 24).toFixed(1)}vw`);
-    t.style.setProperty('--r', `${Math.round(360 + Math.random() * 720)}deg`);
-    caixa.append(t);
-  }
-  return caixa;
 }

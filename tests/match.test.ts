@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { Match, type AtletaDaPartida, type MotivoDoPonto } from '../src/match/Match';
+import { Match, pontoDeJogo, type AtletaDaPartida, type MotivoDoPonto } from '../src/match/Match';
 import { Court, type Side } from '../src/world/Court';
 import { MATCH } from '../src/config';
 
@@ -34,16 +34,18 @@ function montar() {
 
   const bola = {
     posicao: new THREE.Vector3(0, 1, -4),
+    velocidade: new THREE.Vector3(),
     ultimoTocador: null as { side: Side } | null,
     aoTocarOChao: null as ((tipo: 'chao' | 'fora', ponto: THREE.Vector3) => void) | null,
     prender(): void {},
+    soltar(): void {},
     esquecerToques(): void { this.ultimoTocador = null; },
   };
 
   const pontos: Array<{ lado: Side; motivo: MotivoDoPonto }> = [];
   // O dublê da bola tem so' o que o Match usa; o cast reconhece isso.
   const match = new Match(court, bola as never, home, away, {
-    pontoFeito: (lado, motivo) => pontos.push({ lado, motivo }),
+    pontoFeito: ({ lado, motivo }) => pontos.push({ lado, motivo }),
   });
 
   return { match, court, bola, home, away, pontos };
@@ -217,4 +219,25 @@ test('o amistoso curto acaba no alvo dele, e o teto acompanha', () => {
   for (let i = 0; i < 60 && !n.match.vencedor; i++) pontoN(i % 2 === 0 ? 'home' : 'away');
   const p = n.match.placar;
   assert.equal(Math.max(p.home, p.away), 7 + (MATCH.hardCap - MATCH.pointsToWin));
+});
+
+test('ponto de jogo: so quem fecha o set com o proximo ponto', () => {
+  assert.equal(pontoDeJogo(0, 0, 15), null);
+  assert.equal(pontoDeJogo(13, 10, 15), null);
+  assert.equal(pontoDeJogo(14, 10, 15), 'home');
+  assert.equal(pontoDeJogo(3, 6, 7), 'away');
+  // 14 a 14: fazer o proximo da' 15 a 14, e ainda falta um.
+  assert.equal(pontoDeJogo(14, 14, 15), null);
+  assert.equal(pontoDeJogo(16, 15, 15), 'home');
+  // No teto, qualquer um dos dois fecha.
+  assert.equal(pontoDeJogo(24, 24, 15), 'ambos');
+  // Partida ja' acabada nao tem ponto de jogo.
+  assert.equal(pontoDeJogo(15, 10, 15), null);
+});
+
+test('a faixa do ponto cabe inteira na pausa, e ainda sobra quadra pra ver', () => {
+  const faixa = MATCH.esperaDoAviso + MATCH.announcement;
+  assert.ok(faixa <= MATCH.pointBreak - 0.2, `a faixa leva ${faixa} s e a pausa tem ${MATCH.pointBreak}`);
+  // Entrando junto com a queda, ela tampava justo onde a bola caiu.
+  assert.ok(MATCH.esperaDoAviso >= 0.3);
 });

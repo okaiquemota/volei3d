@@ -1,25 +1,32 @@
 import * as THREE from 'three';
-import { AI_SKILL, ATAQUE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, MATCH, ONLINE, PASSEIO, RASTRO, TOQUE, VIBRACAO, type AiSkill } from '../config';
+import { AI_SKILL, ATAQUE, ATHLETE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, FESTA, IMPACTO, MATCH, ONLINE, PASSEIO, RASTRO, SOM, SURFACE, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
 import { ResolucaoAutomatica } from './ResolucaoAutomatica';
 import { PerfMeter } from '../ui/PerfMeter';
-import { HUD } from '../ui/HUD';
+import { HUD, type LadoDoPlacar } from '../ui/HUD';
 import { ControleDeToque } from '../ui/ControleDeToque';
 import { Som } from '../audio/Som';
 import {
-  bipDoSaque, intensidadeDoQuique, intensidadeDoToque, vibracaoDoToque, volumeDoNivel,
+  bipDoSaque, compassoDasPalmas, intensidadeDoQuique, intensidadeDoToque, vibracaoDoToque, volumeDoNivel,
 } from '../audio/mixagem';
 import type { OuvinteDaBola, Tocador } from '../ball/Ball';
 import { NOME_NO_CONTROLE } from './controleDeJogo';
+import { anguloDaFesta, cameraDaFesta, vooDaFesta } from './festa';
+import { Impacto, novoTremor } from './impacto';
+import { caberNoVao, campoVertical, type VaoDaTela } from './lente';
+import { clamp01, lerp } from './math';
 import { GravadorDoLance } from './rastro';
 import { RastroDoLance } from '../world/RastroDoLance';
+import { CaudaDaBola } from '../world/CaudaDaBola';
+import { Particulas } from '../world/Particulas';
+import { esconderPlacasPerto } from '../world/buildPlacas';
 import { nomeDaTecla, teclaDa } from './teclas';
 import { Conexao, type Papel } from '../online/Conexao';
 import { EntradaRemota } from '../online/EntradaRemota';
 import {
-  A, BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
+  A, ACOES, BufferDeFotos, VERSAO, comandoParado, gerarCodigo, type Comando, type Foto, type Mensagem,
 } from '../online/protocolo';
 import { preverBola } from '../online/previsao';
 import { RelogioDoAnfitriao } from '../online/relogio';
@@ -29,37 +36,57 @@ import {
 import { lerCarga } from '../players/carga';
 import { Fantoche } from '../players/Fantoche';
 import { direcaoDoTeclado, miraDoPonteiro } from '../players/controle';
-import type { MotivoDoPonto } from '../match/Match';
+import { lerVirada, linhasDoFim, numerosDoFio, numerosParaFio, type NumerosDeUmLado } from '../match/estatisticas';
+import { pontoDeJogo, type MotivoDoPonto, type Ponto } from '../match/Match';
+import type { Destaque } from '../match/jogadas';
+import type { Acao } from '../players/Hitter';
 import { DURACAO, escolherDica, textoDaDica, type Dispositivo, type IdDaDica } from './dicas';
 
 /** Onde ficam as dicas ja' vistas. Separado do save do jogo: e' do jogador, nao da partida. */
 const CHAVE_DAS_DICAS = 'volei3d.dicas';
-import { Screens, type Cenario, type PlacarDaPausa } from '../ui/Screens';
+import { Screens, type Cenario, type HoraDoDia, type PlacarDaPausa } from '../ui/Screens';
+import type { ResultadoDoFim } from '../ui/TelaDoFim';
 import { Human } from '../players/Human';
 import { Banhista } from '../players/Banhista';
 import { carregarCorpos } from '../players/carregarCorpos';
-import { carregarMeuVisual, guardarMeuVisual, lerVisual, type Visual } from '../players/corpos';
+import {
+  carregarMeuVisual, guardarMeuVisual, lerVisual, parecidas, uniformeDeVisitante, type Visual,
+} from '../players/corpos';
 import { Corpos } from '../players/montarCorpo';
+import { poucoMovimento } from '../ui/dom';
+import { deitarATela } from '../ui/telaDeitada';
 import { usarCorposNosRetratos } from '../ui/retratos';
 import { AIPlayer } from '../players/AI';
+import type { Athlete } from '../players/Athlete';
 import { descartarGeometriasDeAtleta } from '../players/buildAthlete';
 import { Arena } from '../world/Arena';
 import { construirPraia, type PraiaConstruida } from '../world/buildBeach';
-import { construirCeu, type CeuConstruido } from '../world/buildSky';
+import { Iluminacao } from '../world/Iluminacao';
+import { HORAS, horaDoPlacar } from '../world/ambiente';
+import { porPocas } from '../world/luzDaHora';
+import { Imagem } from './Imagem';
+import { detectRenderer } from './gpu';
+import { construirGinasio, type GinasioConstruido } from '../world/buildGinasio';
+import { construirOrla, type OrlaConstruida } from '../world/buildOrla';
 import { carregarQuadraModelo, type ModeloDaQuadra } from '../world/buildQuadraModelo';
 import { carregarEstadio, type ModeloDoEstadio } from '../world/buildEstadio';
 import {
-  DEFINICAO, NOMES_DAS_RODADAS, adversarioAtual, novoTorneio, registrarPartida, type Etapa, type Jogador,
+  DEFINICAO, NOMES_DAS_RODADAS, adversarioAtual, novoTorneio, registrarPartida, type Desfecho, type Etapa, type Jogador,
 } from '../match/Circuito';
 import { personagemPorId, type Personagem } from '../match/personagens';
 import { armazemDoNavegador, carregar, guardar, type Progresso } from '../match/salvar';
 import { LIMITE_DA_PRAIA, PRAIA } from '../world/praia';
-import type { Side } from '../world/Court';
+import { oposto, type Side } from '../world/Court';
 import { setMaxAnisotropy } from '../world/textures';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'over';
 
 /** Buffer de tela reaproveitado: o PerfMeter pede o tamanho todo quadro. */
+const _tremor = novoTremor();
+const _poseSemTremor = new THREE.Vector3();
+const _giroSemTremor = new THREE.Quaternion();
+const _giroDoTremor = new THREE.Quaternion();
+const _eulerDoTremor = new THREE.Euler();
 const _bufSize = new THREE.Vector2();
 const _ponto = new THREE.Vector3();
 const _olhar = new THREE.Vector3();
@@ -67,6 +94,8 @@ const _centroDoMenu = new THREE.Vector3();
 const _destinoDoVoo = new THREE.Vector3();
 const _giroDoVoo = new THREE.Quaternion();
 const _cameraAlvo = new THREE.Vector3();
+const _vao: VaoDaTela = { topo: 0, base: 1 };
+const _foto = { campo: 0, inclinacao: 0 };
 const _paraOSolLocal = new THREE.Vector3();
 const _centroDaQuadra = new THREE.Vector3();
 const _EIXO_Y = new THREE.Vector3(0, 1, 0);
@@ -76,7 +105,58 @@ const _miraOnline = new THREE.Vector3();
 const _bolaOnline = new THREE.Vector3();
 const _bolaAntes = new THREE.Vector3();
 const _velAntes = new THREE.Vector3();
+const _noQuadro = new THREE.Vector3();
+const _daFesta = new THREE.Vector3();
+const _alvoDaFesta = new THREE.Vector3();
+/** O papel picado: a cor de quem ganhou, e as do festival. */
+const PAPEIS = [COLORS.super, 0xffcf3f, 0xffffff, 0x29e7ff];
 const NOME_DO_AMIGO = 'AMIGO';
+
+/** Como um atleta aparece no placar: o nome, o rosto e a cor do time dele. */
+function ladoDoPlacar(a: Athlete): LadoDoPlacar {
+  const ficha = a instanceof AIPlayer ? a.personagem : null;
+  const visual = a.visualAtual;
+  // Do lado de la' a placa e' da cor da camisa: e' o que liga o placar a quem
+  // esta' em quadra. Menos quando ela e' azul, que e' a cor do seu lado.
+  const daCamisa = visual.camisa !== null && !parecidas(visual.camisa, COLORS.home) ? visual.camisa : COLORS.away;
+  return { nome: a.nome, visual, cor: ficha?.cor ?? (a.side === 'home' ? COLORS.home : daCamisa) };
+}
+
+/** O mesmo lado, do jeito que o placar da parede do ginasio escreve. */
+function daParede(a: Athlete): { nome: string; cor: number } {
+  const { nome, cor } = ladoDoPlacar(a);
+  return { nome, cor };
+}
+
+/** A faixa do ponto, por extenso: "PONTO VOCE" nao e' portugues. */
+function chamadaDoPonto(nome: string): string {
+  if (nome === MEU_NOME) return 'PONTO SEU!';
+  if (nome === 'CPU') return 'PONTO DA CPU';
+  return `PONTO ${nome === NOME_DO_AMIGO ? 'DO' : 'DE'} ${nome}`;
+}
+
+/** De onde a camera sai num voo do menu: o lugar, o olhar e a lente. */
+interface PoseDeSaida {
+  posicao: THREE.Vector3;
+  giro: THREE.Quaternion;
+  campo: number;
+}
+
+/** O fim do set em andamento. Ver `core/festa.ts` e `comecarAFesta`. */
+interface Festa {
+  /** Segundos de relogio desde a ultima bola. */
+  t: number;
+  venceu: boolean;
+  arena: Arena;
+  /** Quem a camera vai ver. */
+  eu: Athlete;
+  /** Abre a tela do resultado. O que ela diz ja' esta' decidido, e salvo. */
+  mostrar: () => void;
+  /** De onde a camera saiu, e em que angulo em volta do corpo ela fica. Null enquanto ela nao sai. */
+  voo: { posicao: THREE.Vector3; giro: THREE.Quaternion; angulo: number } | null;
+  /** Segundos ate' a proxima leva de papel. */
+  papel: number;
+}
 
 /**
  * Uma partida online em andamento (ou a sala esperando o outro). Ver
@@ -113,8 +193,11 @@ interface EstadoOnline {
   desdeOComando: number;
   comandoMudou: boolean;
   sonsVistos: [number, number, number] | null;
+  /** Quantos toques o MEU atleta tinha na ultima foto desenhada: e' o que diz quem bateu. */
+  toquesVistos: number;
   placarVisto: string;
   saqueVisto: string;
+  estadoVisto: string;
   /** A mira do visitante, em mundo, pro anel dele. Null = sem mira. */
   mira: THREE.Vector3 | null;
 }
@@ -149,6 +232,8 @@ const CRIADOR = {
   tresQuartos: 0.45,
   /** Vira o olhar pra esquerda: joga o boneco pra direita, longe do painel. */
   desvio: 0.3,
+  /** O alto da foto, em pe': a cabeca mais um cabelo espetado e um respiro. */
+  corpo: 2.1,
   /** Quanto a camera leva pra chegar, e pra voltar ao menu. Relogio, nao jogo. */
   voo: 0.9,
 };
@@ -158,14 +243,21 @@ const proximoQuadro = (): Promise<void> => new Promise((pronto) => requestAnimat
 /** Segundos do voo da camera, do menu ate' atras do jogador. */
 const VOO_DO_MENU = 1.3;
 
+/** A camera corta em vez de voar, e a do menu para. */
+const POUCO_MOVIMENTO = poucoMovimento();
+
 /**
- * A camera do menu: uma volta lenta em volta da quadra em foco.
+ * A camera do menu: um vai e vem lento do lado de terra, olhando pro mar.
  *
- * Baixa e de longe, como a abertura de uma transmissao. O giro e' devagar de
- * proposito — ~2 minutos por volta: o menu e' pra ler, e o fundo so' tem que
- * estar vivo, nao chamar o olho.
+ * Baixa e de longe, como a abertura de uma transmissao, e devagar de proposito:
+ * o menu e' pra ler, e o fundo so' tem que estar vivo, nao chamar o olho.
+ *
+ * Era uma volta inteira em torno da quadra, e metade dela mostrava areia vazia
+ * de costas pro mar. O assunto daqui e' o ceu daquela hora em cima da agua.
  */
-const MENU_CAMERA = { raio: 17, altura: 4.2, alturaDoOlhar: 1.3, velocidade: 0.05,
+const MENU_CAMERA = { raio: 16.2, altura: 4.2, alturaDoOlhar: 1.5,
+  /** Meio do arco (pi = de costas pra terra), quanto ele abre pra cada lado, e o passo. */
+  meio: Math.PI, abertura: 0.72, velocidade: 0.075,
   /** Quanto o olhar vira pra esquerda: joga a quadra pra direita da tela, onde o veu abre. */
   desvio: 0.3 };
 
@@ -213,7 +305,7 @@ export class Game {
    *
    * Carrega uma vez e em segundo plano: sao 136 kB, mas e' rede, e travar a
    * primeira pintura por causa de um cenario que talvez nao seja escolhido
-   * seria pagar caro por nada. Ate' chegar, o cenario QUADRA mostra o desenho
+   * seria pagar caro por nada. Ate' chegar, o ginasio mostra a quadra desenhada
    * por codigo — o jogo nunca fica sem quadra.
    */
   private modeloDaQuadra: ModeloDaQuadra | null = null;
@@ -228,6 +320,8 @@ export class Game {
    * vai abrir.
    */
   private modeloDoEstadio: ModeloDoEstadio | null = null;
+  /** O salao do cenario coberto. So' existe depois da primeira vez que alguem o escolhe. */
+  private ginasio: GinasioConstruido | null = null;
   /** Ja' pedimos o estadio? Impede de pedir de novo a cada troca de cenario. */
   private buscandoEstadio = false;
 
@@ -247,6 +341,8 @@ export class Game {
   private meuVisual: Visual = carregarMeuVisual(this.armazem);
 
   private cenarioForcado: Cenario | null = null;
+  /** A hora da etapa do circuito, por cima da do menu. Mesma ideia do cenario. */
+  private horaForcada: HoraDoDia | null = null;
   /** O adversario da partida do circuito em curso. Null no amistoso. */
   private adversario: Jogador | null = null;
 
@@ -261,8 +357,12 @@ export class Game {
   /** O chao do mundo. Guardado porque o cenario troca a cara dele. */
   private praia!: PraiaConstruida;
 
-  /** A cupula do ceu. Some no cenario QUADRA, onde nao ha' ceu. */
-  private ceu!: CeuConstruido;
+  /** A hora do dia: as duas luzes, o ceu, a nevoa. */
+  private iluminacao!: Iluminacao;
+  /** O caminho da cena ate' a tela: direto, ou em HDR com brilho e cor. */
+  private readonly imagem: Imagem;
+  /** Mar, coqueiros, guarda-sois, morros e nuvens. So' no cenario AREIA. */
+  private orla!: OrlaConstruida;
 
   /**
    * As pecas de corpo dos atletas, quando chegam.
@@ -277,7 +377,7 @@ export class Game {
    * As quadras que estao VIVAS: desenhadas e simuladas.
    *
    * No cenario AREIA sao as tres — e' o que faz a praia ter jogo acontecendo
-   * onde voce nao esta'. No QUADRA e' uma so': aquele cenario e' uma partida, e
+   * onde voce nao esta'. No ginasio e no estadio e' uma so': sao uma partida, e
    * nao um lugar. As outras duas somem da cena e param de ser atualizadas, que
    * e' o unico jeito honesto de "so' existe esta quadra" — escondidas e ainda
    * jogando, elas continuariam gastando quadro e mudando placar pelas costas.
@@ -287,15 +387,15 @@ export class Game {
   /**
    * O cenario e' de uma quadra so'?
    *
-   * QUADRA e ESTADIO sao os dois uma PARTIDA, e nao um lugar: em ambos a praia
+   * GINASIO (`quadra`, o nome que os saves guardam) e ESTADIO sao uma PARTIDA, e nao um lugar: em ambos a praia
    * com tres jogos acontecendo ao mesmo tempo nao faz sentido nenhum.
    */
   private get quadraUnica(): boolean {
     return this.cenarioAtivo !== 'areia';
   }
 
-  /** O cenario e' o branco do estudio, sem ceu e sem areia? */
-  private get noEstudio(): boolean {
+  /** O cenario e' o salao fechado, sem ceu e sem hora do dia? */
+  private get noGinasio(): boolean {
     return this.cenarioAtivo === 'quadra';
   }
 
@@ -360,6 +460,11 @@ export class Game {
   private queimouHa = 0;
   /** Pontos perdidos na partida atual: os poderes so' sao ensinados depois de fazer falta. */
   private pontosPerdidos = 0;
+  /** O resto do que as dicas precisam lembrar: quantos saques eu dei, e se ja' me bloquearam. */
+  private meusSaques = 0;
+  private fuiBloqueado = false;
+  /** O meu medidor da SUPER ja' estava cheio no quadro passado? O aviso e' na virada. */
+  private superEstavaPronta = false;
   private dicasLigadas = true;
   /** O `body.controle` esta' posto? Guardado pra nao mexer em classe todo quadro. */
   private classeDeControle = false;
@@ -371,6 +476,20 @@ export class Game {
   private readonly gravadorDoLance = new GravadorDoLance(RASTRO.capacidade);
   private readonly rastro = new RastroDoLance();
 
+  /**
+   * O peso dos golpes: a congelada, o tremor e o soco da lente (`impacto.ts`), a
+   * areia que voa e o risco atras da bola. So' da quadra em foco, como o som.
+   */
+  private readonly impacto = new Impacto();
+  private readonly particulas = new Particulas();
+  private readonly cauda = new CaudaDaBola();
+  private tremorLigado = true;
+  /** O quanto o publico esta' animado, de 0 a 1: sobe com o rally comprido. */
+  private animo = 0;
+
+  /** As palmas do ponto de jogo: ha' quanto se espera o saque, e quanto falta pra proxima. */
+  private readonly palmas = { ha: 0, falta: 0 };
+
   /** O relogio de saque do quadro anterior, pra o bip tocar uma vez por segundo. */
   private relogioAnterior: number | null = null;
 
@@ -381,19 +500,20 @@ export class Game {
    */
   private readonly ouvinteDaBola: OuvinteDaBola = {
     tocada: (velocidade: number, por: Tocador | null) => {
-      // A qualidade do toque ja' esta' no Hitter de quem bateu: ele mede antes
-      // de mandar a bola. Queimou, o som sai abafado.
-      const hitter = (por as { hitter?: { ultimaQualidade: number } } | null)?.hitter;
+      // O que o toque foi ja' esta' no Hitter de quem bateu: ele anota antes de
+      // mandar a bola. Queimou, o som sai abafado.
+      const hitter = (por as { hitter?: { ultimaQualidade: number; ultimaAcao: Acao | null } } | null)?.hitter;
       const limpo = !hitter || hitter.ultimaQualidade >= TOQUE.qualidadeMinima;
-      this.som.toque(intensidadeDoToque(velocidade), limpo);
+      const acao = hitter?.ultimaAcao ?? null;
+      this.sentirOGolpe(velocidade, por?.side ?? null, por !== null && por === this.player, limpo, acao);
+      if (acao === 'bloqueio' && this.player && por !== this.player) this.fuiBloqueado = true;
       if (this.online) this.online.sons[0]++;
       // Toque novo, lance novo: o rastro mostra so' o que veio depois dele.
       this.gravadorDoLance.zerar();
     },
     quicou: (v: number) => {
-      const forca = intensidadeDoQuique(v);
-      this.som.quique(forca);
-      if (this.online && forca > 0) this.online.sons[1]++;
+      this.sentirOQuique(v);
+      if (this.online && intensidadeDoQuique(v) > 0) this.online.sons[1]++;
     },
     redeTocada: () => {
       this.som.rede();
@@ -407,11 +527,15 @@ export class Game {
   private descartaveis: Array<{ dispose(): void }> = [];
 
   private state: GameState = 'menu';
+  /** O que o placar esta' mostrando. A hora do dia sai daqui. */
+  private readonly placarNaTela: { home: number; away: number; alvo: number } = { home: 0, away: 0, alvo: MATCH.pointsToWin };
   /** O angulo da volta da camera do menu, e onde ela estava no ultimo quadro. */
-  private giroDoMenu = 0.9;
+  private faseDoMenu = -0.5;
   private poseDoMenu: { posicao: THREE.Vector3; giro: THREE.Quaternion } | null = null;
   /** O voo em andamento: de onde saiu, e quanto ja' andou (0 a 1). */
   private voo: { posicao: THREE.Vector3; giro: THREE.Quaternion; t: number } | null = null;
+  /** O fim do set, da ultima bola ate' sair da tela do resultado. */
+  private festa: Festa | null = null;
 
   /**
    * O criador aberto: o giro que o jogador pediu, o giro que o boneco ja'
@@ -419,19 +543,21 @@ export class Game {
    * saiu e quanto do voo ja' foi.
    */
   private criador: {
-    giro: number; giroVisto: number; de: { posicao: THREE.Vector3; giro: THREE.Quaternion }; t: number; visivelAntes: boolean;
+    giro: number; giroVisto: number; de: PoseDeSaida; t: number; visivelAntes: boolean;
+    /** O campo de visao da foto. So' muda numa tela em pe'. */
+    campo: number;
     /** O que o criador escondeu da quadra em foco, pra devolver ao fechar. */
     escondidos: THREE.Object3D[];
   } | null = null;
-  /** A camera voltando do criador pra volta do menu. */
-  private voltaDoCriador: { posicao: THREE.Vector3; giro: THREE.Quaternion; t: number } | null = null;
-  /** De onde vem a luz do sol (unitario, apontando pro sol). O criador fotografa a favor dela. */
-  private readonly paraOSol = new THREE.Vector3(0, 1, 0);
+  /** A camera voltando pra volta do menu, do criador ou da festa. */
+  private voltaAoMenu: (PoseDeSaida & { t: number }) | null = null;
   private lastTime = 0;
   private lastFrameDt = 0;
   /** A escala de resolucao escolhida nos ajustes. `null` e' o AUTO. */
   private resolucaoFixa: number | null = 1;
   private readonly resolucaoAutomatica = new ResolucaoAutomatica();
+  /** O AUTO trocou de escala: vale no proximo quadro, logo antes do desenho. */
+  private escalaMudou = false;
 
   constructor(canvas: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
@@ -459,23 +585,8 @@ export class Game {
     // nascem em construirQuadra, logo abaixo.
     setMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
 
-    /**
-     * O fundo so' aparece onde a cupula do ceu NAO cobre — hoje, no cenario
-     * QUADRA, onde ela some e sobra o branco.
-     */
-    this.scene.background = new THREE.Color(COLORS.sky);
-    /**
-     * A nevoa usa a cor do ceu RENTE AO HORIZONTE — se destoar do que esta'
-     * atras, a borda da areia recorta como adesivo (a licao e' do rpk.fps, onde
-     * a parede do fundo fazia isso).
-     *
-     * E ela comeca bem mais perto do que comecava. A 60 m nao havia bruma
-     * nenhuma dentro da area de jogo, e o resultado era uma areia com o MESMO
-     * tom rente aos pes e a vinte metros — medido, 172,133,74 contra
-     * 173,134,75. Isso nao e' "praia ao sol", e' falta de profundidade: e' o
-     * degrade que diz ao olho o que esta' longe.
-     */
-    this.scene.fog = new THREE.Fog(COLORS.horizonte, 22, 150);
+    this.imagem = new Imagem(this.renderer);
+    this.descartaveis.push(this.imagem);
 
     this.camera = new THREE.PerspectiveCamera(
       CAMERA.fov,
@@ -501,17 +612,28 @@ export class Game {
     this.descartaveis.push(...praia.descartaveis);
     this.praia = praia;
 
-    // A cupula cabe dentro do alcance de visao: maior que o `far`, ela seria
-    // recortada e o ceu viraria preto.
-    this.ceu = construirCeu(CAMERA.far * 0.9);
-    this.scene.add(this.ceu.malha);
-    this.descartaveis.push(...this.ceu.descartaveis);
+    this.orla = construirOrla();
+    this.scene.add(this.orla.raiz);
+    this.descartaveis.push(...this.orla.descartaveis);
+
+    // A cupula do ceu cabe dentro do alcance de visao: maior que o `far`, ela
+    // seria recortada e o ceu viraria preto.
+    this.iluminacao = new Iluminacao(
+      this.scene, this.orla, this.imagem, CAMERA.far * 0.9, ehCelular() ? CELULAR.mapaDeSombra : 2048,
+    );
+    this.descartaveis.push(this.iluminacao);
 
     for (const lugar of PRAIA) {
       const arena = new Arena(lugar.id, lugar.posicao, lugar.rotacao);
       this.arenas.push(arena);
       this.scene.add(arena.raiz);
       this.descartaveis.push(arena);
+      // O publico da praia e' do mundo, entao a quadra so' avisa.
+      const quadra = this.arenas.length - 1;
+      arena.publicoDeFora = (forca) => {
+        if (this.orla.raiz.visible) this.orla.comemorar(quadra, forca);
+        else if (this.noGinasio) this.ginasio?.comemorar(forca);
+      };
     }
 
     this.banhista = new Banhista(COLORS.home, this.arenas.map((a) => a.court));
@@ -531,17 +653,16 @@ export class Game {
      */
     const minha = this.arenas[0]!;
 
-    this.criarLuzes();
-
     this.rig = new CameraRig(this.camera, minha.court, 'home');
     this.entrarNaQuadra(minha, 'home');
 
     this.ligarTelas();
     this.carregarDicas();
     this.aplicarAjustes();
-    this.scene.add(this.rastro.objeto);
+    this.scene.add(this.rastro.objeto, this.particulas.objeto, this.cauda.objeto);
+    this.descartaveis.push(this.particulas, this.cauda);
+    this.rig.encaixar();
     this.aquecerShaders();
-    this.rastro.esconder();
 
     // Perder o foco pausa. Um jogo de navegador que continua rodando numa aba
     // escondida devolve o jogador a um ponto que ele nao viu acontecer.
@@ -549,74 +670,6 @@ export class Game {
 
     window.addEventListener('resize', this.onResize);
     requestAnimationFrame(this.loop);
-  }
-
-  /**
-   * Sol e luz do ceu.
-   *
-   * Sao DUAS, e continuam sendo duas pra sempre. No three, entrar ou sair uma
-   * luz da cena — inclusive com `visible = false` — invalida os programas de
-   * shader de todos os materiais, e a recompilacao trava o quadro. Se um dia
-   * precisar apagar alguma, use `intensity = 0`.
-   */
-  private criarLuzes(): void {
-    // Menos preenchimento e mais sol: com o hemisferico forte a cena inteira
-    // recebe luz igual de todo lado, e luz igual de todo lado e' a definicao de
-    // chapado. O contraste entre os dois e' o que desenha o volume.
-    const ceu = new THREE.HemisphereLight(COLORS.skyLight, COLORS.groundLight, 0.85);
-    this.scene.add(ceu);
-
-    const sol = new THREE.DirectionalLight(COLORS.sunLight, 3.4);
-    // Mesma direcao do prototipo: Euler(52, -35, 0) apontando pra frente.
-    const direcao = new THREE.Vector3(0, 0, 1)
-      .applyEuler(new THREE.Euler(THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(-35), 0))
-      .negate();
-    sol.position.copy(direcao).multiplyScalar(30);
-    this.paraOSol.copy(direcao);
-    sol.castShadow = true;
-
-    /**
-     * O frustum da sombra cobre a quadra e a zona livre, e mais nada.
-     *
-     * E' o ajuste que decide se a sombra tem resolucao: esticar o frustum pra
-     * cobrir area vazia gasta o mapa inteiro em areia sem nada em cima.
-     */
-    /**
-     * O frustum da sombra cobre a PRAIA inteira, nao uma quadra.
-     *
-     * Com varias arenas lado a lado, apertar o frustum na quadra do jogador
-     * deixaria as outras sem sombra nenhuma — e quadra sem sombra ao lado de
-     * quadra com sombra le' como bug, nao como distancia.
-     */
-    const extremo = this.arenas.reduce((max, a) => Math.max(max, Math.abs(a.court.matrix.elements[12]!)), 0);
-    const alcance = extremo + this.arenas[0]!.court.halfLengthFree + 4;
-    sol.shadow.camera.left = -alcance;
-    sol.shadow.camera.right = alcance;
-    sol.shadow.camera.top = alcance;
-    sol.shadow.camera.bottom = -alcance;
-    sol.shadow.camera.near = 1;
-    sol.shadow.camera.far = 80;
-    const mapa = ehCelular() ? CELULAR.mapaDeSombra : 2048;
-    sol.shadow.mapSize.set(mapa, mapa);
-
-    /**
-     * O quanto a borda borra, e o quanto a sombra escurece.
-     *
-     * `radius` e' em TEXELS do mapa, e o disco do PCF tem cinco amostras: ate'
-     * 4 a borda fica lisa; em 7 ja' aparece o granulado do giro por pixel.
-     *
-     * `bias` e' o -0,0008 de sempre do PCF, que tapa o acne na areia.
-     *
-     * `intensity` e' a outra metade do "sombra dura": ela nao era so' de borda
-     * afiada, era tambem preta demais. Sol de praia tem ceu inteiro fazendo
-     * preenchimento, e nenhuma sombra ao ar livre chega a 100%.
-     */
-    sol.shadow.bias = -0.0008;
-    sol.shadow.radius = 4;
-    sol.shadow.intensity = 0.72;
-
-    this.scene.add(sol);
-    this.scene.add(sol.target);
   }
 
   /**
@@ -631,6 +684,10 @@ export class Game {
    *
    * Se voce adicionar material ou geometria novos, eles precisam estar na cena
    * neste ponto — senao o custo volta a cair no meio da partida.
+   *
+   * Roda de novo quando o ajuste GRAFICOS muda: com e sem o acabamento em HDR
+   * os programas sao outros, e o que esta' escondido no menu (areia no ar,
+   * cauda, marcadores) so' compilaria no meio do primeiro rally.
    */
   private aquecerShaders(): void {
     // Todo mundo ja' esta' na cena: quadra, rede, postes, bola e os dois
@@ -640,13 +697,33 @@ export class Game {
 
     // O banhista tambem: ele nasce escondido, e material escondido nao compila.
     // O primeiro Q do jogador nao pode ser o quadro em que o shader nasce.
+    const banhistaVisivel = this.banhista.objeto.visible;
     this.banhista.objeto.visible = true;
+    this.rastro.prepararAquecimento();
+    this.particulas.prepararAquecimento();
+    this.cauda.prepararAquecimento();
+    // A orla tambem, mesmo se o cenario de saida nao for a praia: o mar e' um
+    // programa proprio, e trocar pra AREIA no menu nao pode travar o quadro.
+    const orlaVisivel = this.orla.raiz.visible;
+    this.orla.raiz.visible = true;
 
-    this.rig.encaixar();
-    this.renderer.render(this.scene, this.camera);
+    this.iluminacao.aplicar();
+    // Pelo mesmo caminho do jogo: em HDR os materiais sao outros programas.
+    this.imagem.desenhar(this.scene, this.camera);
+    this.orla.raiz.visible = orlaVisivel;
 
     for (const arena of this.arenas) arena.esconderMarcadores();
-    this.banhista.objeto.visible = false;
+    this.banhista.objeto.visible = banhistaVisivel;
+    this.limparOsEfeitos();
+  }
+
+  /** Nada no ar: troca de quadra, volta pro menu, partida nova. */
+  private limparOsEfeitos(): void {
+    this.rastro.esconder();
+    this.particulas.zerar();
+    this.cauda.zerar();
+    this.impacto.zerar();
+    this.animo = 0;
   }
 
   // ==================================================================
@@ -703,7 +780,6 @@ export class Game {
     this.screens.meuVisual = () => this.meuVisual;
 
     this.screens.mostrarMenu(true);
-    this.hud.definirNomes(MEU_NOME, 'CPU');
     void this.buscarModeloDaQuadra();
     void this.buscarModeloDoAtleta();
   }
@@ -796,38 +872,21 @@ export class Game {
   private aplicarCenario(): void {
     const naQuadra = this.quadraUnica;
 
-    /**
-     * A QUADRA de modelo vale nos dois cenarios de partida.
-     *
-     * O estadio e' a vizinhanca dela, nao um substituto: dentro da arquibancada
-     * vai a mesma quadra do cenario QUADRA, e nao areia. Areia ali era a praia
-     * de novo, com arquibancada em volta — que nao e' nem uma coisa nem outra.
-     */
+    // A mesma quadra de modelo vale no estadio e no ginasio: eles sao a
+    // vizinhanca dela, nao um substituto.
     const molde = naQuadra ? this.modeloDaQuadra?.molde ?? null : null;
-    // A borda azul da laje so' aparece no estudio: no estadio o chao ja' e' ela.
-    for (const arena of this.arenas) arena.usarModelo(molde, this.noEstudio);
-
-    // O chao acompanha, e sao TRES: areia na praia, branco chapado no estudio,
-    // concreto dentro do estadio. Ver `TipoDePiso`.
-    this.praia.usarPiso(!naQuadra ? 'areia' : this.noEstudio ? 'estudio' : 'arena');
+    for (const arena of this.arenas) arena.usarModelo(molde);
+    this.praia.usarPiso(!naQuadra ? 'areia' : this.noGinasio ? 'ginasio' : 'arena');
+    this.particulas.fofo = !naQuadra;
 
     /**
-     * O ceu some so' no estudio.
-     *
-     * E' aqui que os dois cenarios de partida se separam, e e' o unico lugar:
-     * o QUADRA e' um estudio, sem ceu e sem horizonte; o ESTADIO e' ao ar
-     * livre, com a arquibancada recortada contra o ceu. Ler cenario por um
-     * booleano so' — "uma quadra so'" e "sem ceu" — era a conta que juntava
-     * duas perguntas diferentes.
-     *
-     * Fundo e nevoa tem que andar juntos: a nevoa que destoa do fundo recorta a
-     * borda do chao como adesivo — a licao e' antiga e esta' escrita la' em
-     * cima, onde os dois nasceram com a mesma cor.
+     * O ceu some so' no ginasio, e sao DUAS perguntas: "uma quadra so'" e
+     * "coberto". O estadio e' a primeira sem ser a segunda. Quem pinta fundo,
+     * nevoa e luz e' a `Iluminacao`: la' dentro nao ha' hora.
      */
-    this.ceu.malha.visible = !this.noEstudio;
-    const fundo = this.noEstudio ? COLORS.brancoDaQuadra : COLORS.horizonte;
-    (this.scene.background as THREE.Color).setHex(fundo);
-    (this.scene.fog as THREE.Fog).color.setHex(fundo);
+    this.iluminacao.ceu.malha.visible = !this.noGinasio;
+    this.iluminacao.fechar(this.noGinasio);
+    this.orla.raiz.visible = !naQuadra;
 
     /**
      * E sobra UMA quadra.
@@ -850,6 +909,17 @@ export class Game {
     this.arenasVivas = unica ? [unica] : [...this.arenas];
     for (const arena of this.arenas) arena.raiz.visible = this.arenasVivas.includes(arena);
 
+    // O refletor da noite e a sombra seguem as quadras vivas: as tres na praia,
+    // e so' a sua (com o que esta' em volta) nos lugares de uma quadra so'.
+    porPocas(this.arenasVivas.map((a) => a.court.matrix.elements).map((m) => ({ x: m[12]!, z: m[14]! })));
+    if (unica) {
+      const m = unica.court.matrix.elements;
+      const meia = this.noEstadio ? ESTADIO.meiaDaSombra : COURT.length / 2 + COURT.freeZone + 2;
+      this.iluminacao.cobrir(_ponto.set(m[12]!, 1.5, m[14]!), meia, meia);
+    } else {
+      this.iluminacao.cobrir(_ponto.set(0, 1.5, 0), LIMITE_DA_PRAIA.x - 8, COURT.length / 2 + COURT.freeZone + 4);
+    }
+
     /**
      * A arquibancada vai SO' na quadra viva.
      *
@@ -863,16 +933,25 @@ export class Game {
     // Pedir o arquivo so' agora: quem nunca abrir o ESTADIO nunca baixa 1,5 MB.
     if (this.noEstadio && !this.modeloDoEstadio) void this.buscarEstadio();
 
-    /**
-     * Onde da' pra andar depois de sair da quadra, e sao tres respostas.
-     *
-     * Na praia, a caixa das tres quadras. No estadio, o anel de LED. No
-     * estudio, uma volta curta em torno da quadra — andar mais do que isso ali
-     * e' caminhar pro branco infinito, que nao e' lugar nenhum.
-     */
-    this.banhista.limite = !naQuadra ? LIMITE_DA_PRAIA
-      : this.noEstadio ? { x: ESTADIO.passeio.x, z: ESTADIO.passeio.z }
-      : { x: COURT.width / 2 + COURT.freeZone + 4, z: COURT.length / 2 + COURT.freeZone + 4 };
+    // O salao anda junto com a quadra viva. Montado na primeira vez que alguem
+    // escolhe: quem so' joga na praia nao paga por ele.
+    if (this.noGinasio && !this.ginasio) {
+      this.ginasio = construirGinasio();
+      this.scene.add(this.ginasio.raiz);
+      this.descartaveis.push(this.ginasio);
+    }
+    if (this.ginasio) {
+      this.ginasio.raiz.visible = this.noGinasio;
+      if (unica) this.ginasio.raiz.position.setFromMatrixPosition(unica.court.matrix);
+      this.escreverNaParede();
+    }
+
+    // Onde da' pra andar depois de sair da quadra: na praia, a caixa das tres;
+    // nos lugares cobertos, por dentro do anel de placas.
+    this.banhista.limite = !naQuadra ? LIMITE_DA_PRAIA : { x: ESTADIO.passeio.x, z: ESTADIO.passeio.z };
+
+    // A arquibancada e as placas da praia so' existem na praia.
+    this.banhista.obstaculos = naQuadra ? [] : this.orla.obstaculos;
 
     // A legenda esconde as teclas da praia: tecla que nao faz nada na tela e'
     // pior do que tecla nenhuma.
@@ -908,16 +987,42 @@ export class Game {
     // Ligar o AUTO parte da escala que estava valendo, e nao do zero.
     if (fixa === null && this.resolucaoFixa !== null) this.resolucaoAutomatica.reiniciar(this.resolucaoFixa);
     this.resolucaoFixa = fixa;
+    // Sem placa de video, cada passe a mais e' a tela inteira feita na mao.
+    const graficos = this.screens.ajustes.graficos;
+    const estava = this.imagem.ligada;
+    this.imagem.definir(graficos === 'alto' || (graficos === 'auto' && !ehCelular() && !detectRenderer().software));
+    this.tremorLigado = this.screens.ajustes.tremor === 'sim';
+    this.acertarAHora(true);
     this.onResize();
+    if (this.imagem.ligada !== estava && this.particulas.objeto.parent) this.aquecerShaders();
+  }
+
+  /**
+   * Pra que hora o ceu tem que ir: a do ajuste (ou da etapa), ou a que o placar
+   * diz. Chamado quando uma das duas coisas muda, e nao todo quadro.
+   */
+  private acertarAHora(jaAgora = false): void {
+    const pedida = this.horaForcada ?? this.screens.ajustes.hora;
+    if (pedida !== 'placar') {
+      this.iluminacao.irPara(HORAS.indexOf(pedida), true);
+      return;
+    }
+    // O placar da TELA, e nao o da partida: no visitante do online quem sabe os
+    // pontos e' a foto que chegou.
+    const { home, away, alvo } = this.placarNaTela;
+    this.iluminacao.irPara(this.state === 'menu' ? 1 : horaDoPlacar(home, away, alvo), jaAgora);
   }
 
   private comecarPartida(): void {
+    deitarATela();
+    this.sairDaFesta();
     this.screens.mostrarMenu(false);
     this.screens.esconderFim();
     this.hud.mostrar(true);
     // Partida nova comeca com o poder cheio: herdar a barra gasta do set
     // anterior e' punir por uma partida que ja' acabou.
     this.tempo.zerar();
+    this.limparOsEfeitos();
 
     this.aplicarAjustes();
 
@@ -939,16 +1044,16 @@ export class Game {
     this.pontosPerdidos = 0;
     if (minha) {
       minha.match.pontosParaVencer = this.modo !== 'circuito' ? this.screens.ajustes.pontos : MATCH.pointsToWin;
-      this.hud.alvoDaPartida(minha.match.pontosParaVencer);
     }
     for (const arena of this.arenasVivas) {
       if (arena === minha || arena.match.estadoAtual === 'parada') arena.match.comecar();
     }
     this.state = 'playing';
+    this.acertarAHora(true);
   }
 
   private pausar(): void {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' || this.festa) return;
     this.state = 'paused';
     this.screens.mostrarPausa(true, this.placarDaPausa());
     // Sem cursor nao se clica em "continuar".
@@ -972,21 +1077,27 @@ export class Game {
      * jogador repetir a partida ate' ganhar. O botao avisa antes — ver
      * `Screens.rotuloDeSair`.
      */
-    if (this.modo === 'circuito' && this.adversario && this.progresso.torneio) {
-      this.screens.mostrarPausa(false);
-      const { voce, ele } = this.placarDoCircuito();
-      this.state = 'over';
-      this.registrarNoCircuito(false, voce, ele);
+    const arena = this.minhaArena;
+    if (this.modo === 'circuito' && this.adversario && this.progresso.torneio && arena && this.player) {
+      const dele = oposto(this.player.side);
+      arena.match.encerrar(dele);
+      arena.reagirAoPonto({ lado: dele, motivo: 'BOLA NO CHAO', destaque: null, virada: null }, true);
+      this.terminarPartida(false);
+      // Quem desistiu nao espera a festa do outro.
+      this.pularAFesta();
       return;
     }
 
+    this.sairDaFesta(true);
     if (this.online) this.fecharOnline();
 
     this.screens.mostrarPausa(false);
     this.screens.esconderFim();
     this.hud.mostrar(false);
+    this.limparOsEfeitos();
     this.screens.mostrarMenu(true);
     this.state = 'menu';
+    this.acertarAHora(true);
   }
 
   /** O placar que a pausa mostra. Quem esta' na areia nao tem placar. */
@@ -1008,34 +1119,176 @@ export class Game {
     this.sairProMenu();
   }
 
+  /**
+   * O set acabou. O resultado se decide, se salva e se manda AGORA: quem fechar a
+   * pagina no meio da festa nao perde nada. A tela dele e' que espera.
+   */
   private terminarPartida(venceu: boolean): void {
-    const placar = this.minhaArena?.match.placar;
-    if (!placar) return;
-
-    this.state = 'over';
-    this.som.fim(venceu);
-
-    if (this.modo === 'circuito' && this.adversario && this.progresso.torneio) {
-      const { voce, ele } = this.placarDoCircuito();
-      this.registrarNoCircuito(venceu, voce, ele);
-      return;
-    }
-
-    if (this.online?.jogando) {
-      const lado = this.player?.side ?? 'home';
-      this.online.conexao.enviar({
-        tipo: 'fim', vencedor: venceu ? lado : (lado === 'home' ? 'away' : 'home'), placar: [placar.home, placar.away],
-      });
-      const { voce, ele } = this.placarDoCircuito();
-      this.screens.mostrarFim(venceu, voce, ele, NOME_DO_AMIGO, 'ONLINE', true);
-      return;
-    }
-
     const arena = this.minhaArena;
-    const quem = arena ? this.oponenteNa(arena)?.nome ?? 'CPU' : 'CPU';
-    // Do SEU lado, e nao casa x fora: na praia da' pra entrar pelo lado de la'.
+    const eu = this.player;
+    if (!arena || !eu || this.festa) return;
+
     const { voce, ele } = this.placarDoCircuito();
-    this.screens.mostrarFim(venceu, voce, ele, quem);
+    const numeros = arena.match.numeros;
+    const dele = oposto(eu.side);
+    const r = this.resultado(venceu, eu, arena[dele], { voce, ele }, numeros[eu.side], numeros[dele]);
+    let mostrar = (): void => this.screens.mostrarFim(r);
+
+    if (this.modo === 'circuito') {
+      const saida = this.registrarNoCircuito(venceu, voce, ele);
+      if (saida) mostrar = () => this.screens.mostrarFimDoCircuito(r, saida.desfecho, saida.etapa);
+    } else if (this.online?.jogando) {
+      const { home, away } = arena.match.placar;
+      this.online.conexao.enviar({
+        tipo: 'fim', vencedor: venceu ? eu.side : dele, placar: [home, away],
+        numeros: [numerosParaFio(numeros.home), numerosParaFio(numeros.away)],
+      });
+    }
+    this.comecarAFesta(venceu, arena, eu, mostrar);
+  }
+
+  /** O que a tela do fim mostra, do SEU lado, e nao casa x fora: na praia da' pra entrar pelo lado de la'. */
+  private resultado(
+    venceu: boolean, eu: Athlete, ele: Athlete, pontos: { voce: number; ele: number },
+    meus: NumerosDeUmLado, dele: NumerosDeUmLado,
+  ): ResultadoDoFim {
+    return {
+      venceu,
+      rotulo: this.online ? 'ONLINE' : 'AMISTOSO',
+      eu: ladoDoPlacar(eu),
+      ele: ladoDoPlacar(ele),
+      pontos,
+      linhas: linhasDoFim(meus, dele),
+      // No online, so' quem criou a sala recomeca: a partida mora no computador dele.
+      podeRepetir: this.online?.papel !== 'visitante',
+    };
+  }
+
+  // ==================================================================
+  // a festa — ver core/festa.ts
+  // ==================================================================
+
+  /**
+   * Da ultima bola ate' a tela do resultado: o lance em camera lenta, a camera
+   * indo ate' voce, o papel picado. O `state` continua 'playing' ate' a tela abrir;
+   * depois o mundo segue andando atras dela, com quem ganhou ainda pulando.
+   */
+  private comecarAFesta(venceu: boolean, arena: Arena, eu: Athlete, mostrar: () => void): void {
+    // No online o jogo corre por tras da pausa, e o fim do set fecha ela.
+    if (this.state === 'paused') this.screens.mostrarPausa(false);
+    this.state = 'playing';
+    this.voo = null;
+    this.festa = { t: 0, venceu, arena, eu, mostrar, voo: null, papel: FESTA.entrePapeis };
+    document.body.classList.add('festa');
+    // O corpo agora e' da festa (`conduzirAFesta`). O do outro navegador tambem para de ler tecla.
+    if (this.player) this.player.input = null;
+    if (this.online?.remoto) this.online.remoto.input = null;
+    // No online o mundo e' dos dois: a camera lenta fica de fora, como a congelada.
+    if (!this.online) this.impacto.arrastar(IMPACTO.ultimoPonto.escala, IMPACTO.ultimoPonto.duracao);
+  }
+
+  /** O corpo na festa: parado, virado pra camera se ganhou, pra rede se perdeu. Antes da quadra andar. */
+  private conduzirAFesta(f: Festa, dt: number): void {
+    const m = f.eu.motor;
+    m.moverPara(_daFesta.set(0, 0, 0));
+    if (!f.venceu) m.encarar(f.arena.court.direcaoParaRede(f.eu.side, _daFesta));
+    else if (f.voo) {
+      f.arena.court.paraMundo(this.enquadrarAFesta(f, f.voo.angulo), _daFesta);
+      m.encarar(_daFesta.sub(m.posicao));
+    }
+    f.eu.festejar(dt);
+  }
+
+  /** A camera da festa e o alvo dela, no espaco da quadra. Devolve a camera (`_daFesta`). */
+  private enquadrarAFesta(f: Festa, angulo: number): THREE.Vector3 {
+    f.arena.court.paraLocal(f.eu.motor.posicao, _noQuadro);
+    cameraDaFesta(_noQuadro, angulo, CAMERA.fov, this.camera.aspect, _daFesta, _alvoDaFesta);
+    return _daFesta;
+  }
+
+  /** Um quadro da festa, depois do `rig`: daqui pra frente a camera e' esta. */
+  private andarAFesta(f: Festa, dt: number): void {
+    const antes = f.t;
+    f.t += dt;
+    const { arena, eu } = f;
+    const c = arena.court;
+    const dono = f.venceu ? eu : arena[oposto(eu.side)];
+
+    if (antes < FESTA.camera && f.t >= FESTA.camera) {
+      const ele = c.paraLocal(arena[oposto(eu.side)].motor.posicao, _alvoDaFesta);
+      const angulo = anguloDaFesta(c.paraLocal(eu.motor.posicao, _daFesta), ele, this.camera.aspect);
+      f.voo = { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), angulo };
+      this.rastro.esconder();
+      this.som.fim(f.venceu);
+      this.som.torcida(f.venceu ? 1 : 0.6);
+      this.soltarPapel(dono, FESTA.papeis);
+    }
+    if (!f.voo) return;
+
+    f.papel -= dt;
+    if (f.papel <= 0) {
+      f.papel += FESTA.entrePapeis;
+      this.soltarPapel(dono, FESTA.papeisDepois);
+    }
+
+    const vai = POUCO_MOVIMENTO ? 0 : Math.sin((f.t - FESTA.camera) * FESTA.ritmo) * FESTA.balanco;
+    c.paraMundo(this.enquadrarAFesta(f, f.voo.angulo + vai), this.camera.position);
+    this.camera.lookAt(c.paraMundo(_alvoDaFesta, _alvoDaFesta));
+    const e = POUCO_MOVIMENTO ? 1 : vooDaFesta(f.t);
+    if (e < 1) {
+      _giroDoVoo.copy(this.camera.quaternion);
+      this.camera.position.lerpVectors(f.voo.posicao, _destinoDoVoo.copy(this.camera.position), e);
+      this.camera.quaternion.slerpQuaternions(f.voo.giro, _giroDoVoo, e);
+    }
+
+    if (f.t >= FESTA.tela || (f.t >= FESTA.daPraPular && this.pediuPraPular)) this.abrirOResultado();
+  }
+
+  private soltarPapel(dono: Athlete, quantos: number): void {
+    const { x, z } = dono.motor.posicao;
+    this.particulas.papel(x, z, FESTA.chuva, FESTA.chuva, quantos, [ladoDoPlacar(dono).cor, ...PAPEIS]);
+  }
+
+  /** Qualquer botao que se aperta quando se quer que algo ande logo. */
+  private get pediuPraPular(): boolean {
+    const i = this.input;
+    return i.wasPressed('Escape') || i.wasPressed('Enter') || i.wasPressed('Space') || i.wasPressed('KeyE')
+      || i.wasMousePressed(0);
+  }
+
+  private abrirOResultado(): void {
+    if (!this.festa || this.state !== 'playing') return;
+    this.state = 'over';
+    this.festa.mostrar();
+  }
+
+  /** Direto pro resultado, com a camera ja' la'. */
+  private pularAFesta(): void {
+    const f = this.festa;
+    if (!f) return;
+    this.impacto.zerar();
+    f.t = FESTA.camera - 1e-3;
+    this.andarAFesta(f, FESTA.viagem);
+    this.abrirOResultado();
+  }
+
+  /** O corpo volta a ser seu, e a camera sai de onde esta': pro jogo, ou pra volta do menu. */
+  private sairDaFesta(proMenu = false): void {
+    const f = this.festa;
+    if (!f) return;
+    this.festa = null;
+    document.body.classList.remove('festa');
+    if (this.player) this.player.input = this.input;
+    if (this.online?.remoto) this.online.remoto.input = this.online.entrada;
+
+    const pose = { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone() };
+    if (!proMenu) {
+      this.poseDoMenu = pose;
+      return;
+    }
+    // Atras do menu o mundo para: ninguem pode ficar pendurado no meio de um pulo.
+    f.arena.recompor();
+    this.voltaAoMenu = { ...pose, campo: this.camera.fov, t: 0 };
   }
 
   // ==================================================================
@@ -1063,7 +1316,10 @@ export class Game {
     this.comecarPartida();
 
     const arena = this.minhaArena;
-    if (!arena) return;
+    if (!arena) {
+      this.focar(this.arenaEmFoco);
+      return;
+    }
     if (this.desafiado) this.oponenteNa(arena)?.assumir(this.desafiado, this.habilidadeDoMenu);
 
     /**
@@ -1094,15 +1350,17 @@ export class Game {
   }
 
   private abrirSala(papel: Papel, codigo: string): void {
+    // Ja' aqui: a partida comeca quando o outro chega, e ai' nao ha' toque nenhum.
+    deitarATela();
     this.fecharOnline();
     const conexao = new Conexao(this.servidorDeSalas, codigo, papel);
     this.online = {
       papel, conexao, codigo, jogando: false, visualDoOutro: null,
       entrada: null, remoto: null, desdeAFoto: 0, sons: [0, 0, 0], eco: -1,
       fotos: new BufferDeFotos(), relogio: new RelogioDoAnfitriao(), colocacaoVista: -1,
-      carga: 0, carregando: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
+      toquesVistos: 0, carga: 0, carregando: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
       comando: comandoParado(), desdeOComando: 0,
-      comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', mira: null,
+      comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', estadoVisto: '', mira: null,
     };
     this.screens.estadoOnline('esperando', codigo, papel === 'anfitriao'
       ? 'Mande este codigo pro seu amigo. A partida comeca quando ele entrar.'
@@ -1160,20 +1418,24 @@ export class Game {
       }
       case 'ponto':
         if (o.papel !== 'visitante') break;
-        this.hud.ponto(m.lado, m.motivo as MotivoDoPonto, m.lado === 'home' ? NOME_DO_AMIGO : MEU_NOME);
-        this.som.apito();
-        if (m.lado === 'home') this.vibrar(VIBRACAO.pontoContra);
+        this.pontoDoOnline({
+          // O protocolo ja' conferiu os textos (`lerMensagem`).
+          lado: m.lado, motivo: m.motivo as MotivoDoPonto, destaque: m.destaque as Destaque | null, virada: lerVirada(m.virada),
+        });
         break;
       case 'fim': {
-        if (o.papel !== 'visitante') break;
-        const venceu = m.vencedor === 'away';
-        this.state = 'over';
-        this.som.fim(venceu);
-        this.screens.mostrarFim(venceu, m.placar[1], m.placar[0], NOME_DO_AMIGO, 'ONLINE', false);
+        if (o.papel !== 'visitante' || this.festa) break;
+        const { home, away } = this.arenaEmFoco;
+        const r = this.resultado(
+          m.vencedor === 'away', away, home, { voce: m.placar[1], ele: m.placar[0] },
+          numerosDoFio(m.numeros[1]), numerosDoFio(m.numeros[0]),
+        );
+        this.comecarAFesta(r.venceu, this.arenaEmFoco, away, () => this.screens.mostrarFim(r));
         break;
       }
       case 'recomecar':
         if (o.papel !== 'visitante') break;
+        this.sairDaFesta();
         this.screens.esconderFim();
         this.screens.mostrarPausa(false);
         o.fotos.zerar();
@@ -1182,6 +1444,7 @@ export class Game {
         o.placarVisto = '';
         o.saqueVisto = '';
         this.state = 'playing';
+        this.voarDoMenu();
         break;
       case 'saiu':
         this.quedaOnline('O outro jogador saiu da partida.');
@@ -1214,7 +1477,7 @@ export class Game {
     remoto.input = entrada;
     remoto.remoto = entrada;
     remoto.folgaDoBuffer = ONLINE.folgaDoToqueRemoto;
-    remoto.vestir(o.visualDoOutro);
+    remoto.vestir(uniformeDeVisitante(o.visualDoOutro, this.meuVisual));
     arena.ocupar('away', remoto);
     o.entrada = entrada;
     o.remoto = remoto;
@@ -1234,6 +1497,13 @@ export class Game {
     this.comecarPartida();
     const arena = this.minhaArena;
     if (arena) this.focar(arena);
+    this.voarDoMenu();
+  }
+
+  /** O visitante ficou sabendo de um ponto: a faixa, o som, e os dois corpos. */
+  private pontoDoOnline(p: Ponto): void {
+    this.anunciarOPonto(p, p.lado === 'home' ? NOME_DO_AMIGO : MEU_NOME, p.lado === 'away');
+    this.arenaEmFoco.reagirAoPonto(p, p.virada === 'FIM DE JOGO');
   }
 
   /** O anfitriao, a cada quadro: solta as teclas remotas lidas e manda a foto. */
@@ -1272,6 +1542,7 @@ export class Game {
         ec: o.eco,
         sn: [o.sons[0], o.sons[1], o.sons[2]],
         pv: m.pontosParaVencer,
+        tl: [m.toquesDoLado('home'), m.toquesDoLado('away')],
       },
     });
   }
@@ -1300,7 +1571,7 @@ export class Game {
     const dele = new Fantoche(NOME_DO_AMIGO, 'home', COLORS.home, arena.court, arena.ball, arena.rally);
     dele.vestir(o.visualDoOutro);
     const meu = new Fantoche(MEU_NOME, 'away', COLORS.away, arena.court, arena.ball, arena.rally);
-    meu.vestir(this.meuVisual);
+    meu.vestir(uniformeDeVisitante(this.meuVisual, o.visualDoOutro));
     arena.ocupar('home', dele);
     arena.ocupar('away', meu);
     arena.ball.soltar();
@@ -1338,17 +1609,26 @@ export class Game {
     const foto = o.relogio.pronto ? o.fotos.amostrar(o.relogio.instanteDoDesenho(agora)) : null;
     if (foto) this.aplicarFoto(foto, arena);
     if (ultima) this.seguirAPartida(ultima, arena);
-    this.pilotar(dt, arena);
+    if (this.festa) {
+      this.conduzirAFesta(this.festa, dt);
+      arena.away.motor.update(dt);
+    } else this.pilotar(dt, arena);
     arena.home.update(dt);
     arena.away.update(dt);
     if (ultima) this.desenharBola(dt, agora, ultima, foto, arena);
+    arena.ball.desenhar(dt);
+    // So' o tremor: o tempo do mundo e' do anfitriao, e nao para aqui.
+    this.impacto.passo(dt);
 
     this.enviarComando(dt, arena);
-    this.barrasDoVisitante(ultima, arena);
+    this.barraDoVisitante();
     const meu = arena.away;
     const vale = meu.sacando || arena.court.ladoDe(arena.ball.posicao) === 'away';
-    arena.marcadoresDeFora(ultima?.bp ?? true, vale ? o.mira : null, o.carregando ? o.carga / ATAQUE.cargaMaxima : 0);
+    if (this.festa) arena.esconderMarcadores();
+    else arena.marcadoresDeFora(ultima?.bp ?? true, vale ? o.mira : null, o.carregando ? o.carga / ATAQUE.cargaMaxima : 0);
     this.rig.update(dt);
+    if (this.festa) this.andarAFesta(this.festa, dt);
+    this.sentirOChao(dt, dt, arena, ultima?.bp ?? true, ultima?.e === 'rally');
   }
 
   /** O que vem do passado, interpolado: o atleta do outro, o placar, o saque, os sons. */
@@ -1359,13 +1639,14 @@ export class Game {
     const placar = `${f.pl[0]}:${f.pl[1]}:${f.pv}`;
     if (placar !== o.placarVisto) {
       o.placarVisto = placar;
-      this.hud.placar(f.pl[0], f.pl[1]);
-      this.hud.alvoDaPartida(f.pv);
+      this.mostrarPlacar(f.pl[0], f.pl[1], f.pv);
     }
     if (f.sq !== o.saqueVisto) {
       o.saqueVisto = f.sq;
-      this.hud.saque(f.sq, f.sq === 'home' ? NOME_DO_AMIGO : MEU_NOME, f.sq === 'away');
+      this.hud.saque(f.sq, f.sq === 'away');
     }
+    const comABola = f.e === 'rally' ? arena.court.ladoDe(arena.ball.posicao) : null;
+    this.hud.toques(comABola, comABola ? f.tl[comABola === 'home' ? 0 : 1] : 0);
     const relogio = f.e === 'esperandoSaque' ? f.rs : null;
     this.hud.relogioDoSaque(relogio);
     const bip = arena.away.sacando ? bipDoSaque(this.relogioAnterior, relogio) : null;
@@ -1375,11 +1656,20 @@ export class Game {
 
     // O som segue os contadores do anfitriao: subiu, aconteceu.
     if (o.sonsVistos) {
-      if (f.sn[0] > o.sonsVistos[0]) this.som.toque(0.7);
-      if (f.sn[1] > o.sonsVistos[1]) this.som.quique(0.6);
+      if (f.sn[0] > o.sonsVistos[0]) {
+        // Quem bateu e' quem tem um toque a mais. Pelo lado da bola nao da': no
+        // bloqueio ela esta' em cima da rede.
+        const meu = f.away[A.toques]! > o.toquesVistos;
+        const v = meu ? f.away : f.home;
+        this.sentirOGolpe(
+          v[A.velocidade]!, meu ? 'away' : 'home', meu, v[A.qualidade]! >= TOQUE.qualidadeMinima, ACOES[v[A.acao]!] ?? null,
+        );
+      }
+      if (f.sn[1] > o.sonsVistos[1]) this.sentirOQuique(Math.abs(f.bv[1]) / SURFACE.sand.restitution);
       if (f.sn[2] > o.sonsVistos[2]) this.som.rede();
     }
     o.sonsVistos = [f.sn[0], f.sn[1], f.sn[2]];
+    o.toquesVistos = f.away[A.toques]!;
   }
 
   /**
@@ -1391,16 +1681,26 @@ export class Game {
     const o = this.online!;
     const meu = arena.away;
     const v = ultima.away;
-    const toquesAntes = meu.hitter.toques;
+    const primeira = o.colocacaoVista < 0;
     if (v[A.colocado] !== o.colocacaoVista) {
       aplicarAtleta(v, meu, arena.court);
       o.colocacaoVista = v[A.colocado]!;
     } else {
       aplicarDiscreto(v, meu);
     }
-    if (meu.hitter.toques > toquesAntes && toquesAntes > 0) {
-      this.vibrar(vibracaoDoToque(meu.hitter.ultimaAcao ?? ''));
+    // O humor do ponto dura o intervalo. Pela MUDANCA, e nao pelo estado: a noticia
+    // do ponto chega antes da foto do intervalo, e a do rally apagaria ele na hora.
+    if (ultima.e !== o.estadoVisto) {
+      if (o.estadoVisto === 'intervalo' || o.estadoVisto === 'acabou') {
+        arena.home.reagir(null);
+        meu.reagir(null);
+      }
+      o.estadoVisto = ultima.e;
     }
+    // A primeira foto traz os toques que ja' foram: nao sao novidade.
+    if (primeira) this.ultimoToqueVisto = meu.hitter.toques;
+    this.avisarQualidadeDoToque(meu);
+    this.mostrarEnergia(arena, meu);
   }
 
   /**
@@ -1483,15 +1783,13 @@ export class Game {
     ball.mesh.position.copy(_bolaOnline).add(o.erroDaBola);
   }
 
-  /** As barras FORCA e TOQUE de quem entrou: as duas daqui, da barra e da bola daqui. */
-  private barrasDoVisitante(ultima: Foto | null, arena: Arena): void {
+  /** O arco da forca de quem entrou: o da barra daqui. */
+  private barraDoVisitante(): void {
     const o = this.online!;
     const leitura = lerCarga(o.carga);
-    this.hud.carga(o.carregando ? o.carga / ATAQUE.cargaMaxima : -1, leitura.naZona, leitura.passou);
-    const meu = arena.away;
-    const pos = meu.motor.posicao;
-    const pode = ultima?.e === 'rally' && !ultima.bp && !meu.sacando && meu.hitter.alcanca(arena.ball, pos);
-    this.hud.janelaDeToque(pode ? meu.hitter.qualidadeDoContato(arena.ball, pos) : -1);
+    this.hud.carga(
+      o.carregando ? o.carga / ATAQUE.cargaMaxima : -1, leitura.naZona, leitura.passou, this.arenaEmFoco.away.energia >= 1,
+    );
   }
 
   /**
@@ -1506,8 +1804,10 @@ export class Game {
     const input = this.input;
     const cmd = o.comando;
 
-    cmd.d = direcaoParaFio(direcaoDoTeclado(input, this.camera, _dirOnline), c);
-    if (miraDoPonteiro(input, this.camera, c.floorY, _miraOnline)) {
+    // Na festa ninguem joga: vai so' o corpo, que ainda pula do lado de la'.
+    const jogando = this.festa === null;
+    cmd.d = jogando ? direcaoParaFio(direcaoDoTeclado(input, this.camera, _dirOnline), c) : [0, 0];
+    if (jogando && miraDoPonteiro(input, this.camera, c.floorY, _miraOnline)) {
       c.limitarMiraDoJogador(_miraOnline, 'home', _vOnline);
       o.mira = (o.mira ?? new THREE.Vector3()).copy(_vOnline);
       cmd.m = pontoParaFio(_vOnline, c);
@@ -1517,11 +1817,13 @@ export class Game {
     }
 
     let instante = false;
-    if (input.wasPressed('Space')) { cmd.n[0]++; instante = true; }
-    if (input.wasPressed('KeyC')) { cmd.n[1]++; instante = true; }
-    if (input.wasMousePressed(2) || input.wasPressed('KeyR')) { cmd.n[2]++; instante = true; }
-    const tq = input.isMouseDown(0) || input.isDown('KeyE');
-    const fc = input.isDown('KeyF');
+    if (jogando) {
+      if (input.wasPressed('Space')) { cmd.n[0]++; instante = true; }
+      if (input.wasPressed('KeyC')) { cmd.n[1]++; instante = true; }
+      if (input.wasMousePressed(2) || input.wasPressed('KeyR')) { cmd.n[2]++; instante = true; }
+    }
+    const tq = jogando && (input.isMouseDown(0) || input.isDown('KeyE'));
+    const fc = jogando && input.isDown('KeyF');
     // Soltar o toque e' o instante do ataque: vai na hora, como o pulo.
     if (tq !== cmd.tq || fc !== cmd.fc) instante = true;
     cmd.tq = tq;
@@ -1571,6 +1873,7 @@ export class Game {
     else { arena.liberar('home'); arena.liberar('away'); }
     this.modo = 'amistoso';
     this.cenarioForcado = null;
+    this.horaForcada = null;
     this.rastro.esconder();
     this.aplicarAjustes();
   }
@@ -1578,12 +1881,14 @@ export class Game {
   /** Caiu, recusou, o outro saiu: volta pro menu e conta o que houve na tela ONLINE. */
   private quedaOnline(texto: string): void {
     const estava = this.online?.jogando ?? false;
+    this.sairDaFesta(true);
     this.fecharOnline();
     if (estava) {
       this.screens.mostrarPausa(false);
       this.screens.esconderFim();
       this.hud.mostrar(false);
       this.state = 'menu';
+      this.acertarAHora(true);
       this.screens.abrirOnline();
     }
     this.screens.estadoOnline('erro', '', texto);
@@ -1609,7 +1914,8 @@ export class Game {
     this.criador = {
       giro: 0,
       giroVisto: 0,
-      de: { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone() },
+      de: { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), campo: this.camera.fov },
+      campo: CAMERA.fov,
       t: 0,
       visivelAntes: this.banhista.objeto.visible,
       escondidos: [],
@@ -1621,7 +1927,7 @@ export class Game {
       o.visible = false;
       this.criador.escondidos.push(o);
     }
-    this.voltaDoCriador = null;
+    this.voltaAoMenu = null;
     this.banhista.vestir(this.meuVisual);
     this.banhista.objeto.visible = true;
     this.screens.mostrarJogador(true, this.meuVisual);
@@ -1633,7 +1939,7 @@ export class Game {
     this.banhista.objeto.visible = c.visivelAntes;
     for (const o of c.escondidos) o.visible = true;
     this.criador = null;
-    this.voltaDoCriador = { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), t: 0 };
+    this.voltaAoMenu = { posicao: this.camera.position.clone(), giro: this.camera.quaternion.clone(), campo: this.camera.fov, t: 0 };
     this.screens.mostrarJogador(false);
     this.screens.mostrarMenu(true);
   }
@@ -1662,7 +1968,7 @@ export class Game {
      * atravessa a rede nem sai da zona livre.
      */
     court.paraMundo(_centroDaQuadra.set(0, 0, 0), _centroDaQuadra);
-    court.paraLocal(_paraOSolLocal.copy(_centroDaQuadra).add(this.paraOSol), _paraOSolLocal);
+    court.paraLocal(_paraOSolLocal.copy(_centroDaQuadra).add(this.iluminacao.paraALuz), _paraOSolLocal);
     _paraOSolLocal.setY(0).normalize().applyAxisAngle(_EIXO_Y, k.tresQuartos);
     const meia = _paraOSolLocal.z >= 0 ? 1 : -1;
     const metade = k.distancia / 2;
@@ -1674,8 +1980,17 @@ export class Game {
     this.banhista.posar(_ponto, Math.atan2(_olhar.x - _ponto.x, _olhar.z - _ponto.z) + c.giroVisto, Math.min(dt, 0.1));
 
     this.camera.position.copy(_olhar);
-    this.camera.lookAt(_cameraAlvo.set(_ponto.x, k.alturaDoOlhar, _ponto.z));
-    this.camera.rotateY(k.desvio);
+    if (this.camera.aspect >= 1) {
+      this.camera.lookAt(_cameraAlvo.set(_ponto.x, k.alturaDoOlhar, _ponto.z));
+      this.camera.rotateY(k.desvio);
+    } else {
+      // Em pe' nao ha' lado pra onde jogar o boneco: ele vai pro vao acima das opcoes.
+      this.screens.vaoDoCriador(_vao);
+      caberNoVao(_vao, k.altura, k.distancia, k.corpo, _foto);
+      this.camera.lookAt(_cameraAlvo.set(_ponto.x, k.altura, _ponto.z));
+      this.camera.rotateX(_foto.inclinacao);
+      c.campo = _foto.campo;
+    }
     if (c.t < 1) {
       c.t = Math.min(1, c.t + Math.min(dt, 0.1) / k.voo);
       const e = suave(c.t);
@@ -1714,6 +2029,7 @@ export class Game {
     this.modo = 'amistoso';
     this.adversario = null;
     this.cenarioForcado = null;
+    this.horaForcada = null;
     this.screens.rotuloDeSair(false);
     for (const arena of this.arenas) {
       for (const atleta of [arena.home, arena.away]) {
@@ -1728,6 +2044,7 @@ export class Game {
     this.screens.esconderFim();
     this.hud.mostrar(false);
     this.state = 'menu';
+    this.acertarAHora(true);
     this.screens.mostrarCircuito(true, this.progresso.carreira, this.progresso.torneio);
   }
 
@@ -1770,6 +2087,7 @@ export class Game {
     this.modo = 'circuito';
     this.adversario = ele;
     this.cenarioForcado = DEFINICAO[t.etapa].local;
+    this.horaForcada = DEFINICAO[t.etapa].hora;
     this.screens.mostrarChave(false);
     this.screens.rotuloDeSair(true);
 
@@ -1800,15 +2118,15 @@ export class Game {
     this.voarDoMenu();
   }
 
-  private registrarNoCircuito(venceu: boolean, voce: number, ele: number): void {
+  /** Registra e SALVA, na hora. Quem mostra e' a tela do fim, depois da festa. */
+  private registrarNoCircuito(venceu: boolean, voce: number, ele: number): { desfecho: Desfecho; etapa: Etapa } | null {
     const t = this.progresso.torneio;
-    if (!t || !this.adversario) return;
+    if (!t || !this.adversario) return null;
 
     const saida = registrarPartida(t, this.progresso.carreira, venceu, { voce, ele });
     this.progresso = { versao: 1, carreira: saida.carreira, torneio: saida.torneio };
     this.salvarProgresso();
-
-    this.screens.mostrarFimDoCircuito(this.adversario.nome, voce, ele, saida.desfecho, t.etapa);
+    return { desfecho: saida.desfecho, etapa: t.etapa };
   }
 
   /**
@@ -1818,9 +2136,11 @@ export class Game {
    * caiu, ou o caminho ate' a taca. De la', o VOLTAR leva ao circuito.
    */
   private seguirNoCircuito(): void {
+    this.sairDaFesta(true);
     this.screens.esconderFim();
     this.hud.mostrar(false);
     this.state = 'menu';
+    this.acertarAHora(true);
     const t = this.progresso.torneio;
     if (t) this.screens.mostrarChave(true, t, this.progresso.carreira);
     else this.abrirCircuito();
@@ -1864,14 +2184,21 @@ export class Game {
      * pressupoem mais de uma quadra. No cenario de quadra unica elas nao tem
      * pra onde ir, e deixar cada uma falhar em silencio no seu proprio `if`
      * seria quatro jeitos diferentes de nao acontecer nada.
+     *
+     * Nem no online: a noticia do ponto e o fim saem dos eventos da quadra em
+     * FOCO, e olhar a vizinha deixaria o outro jogador sem saber de nada.
      */
-    if (!this.quadraUnica) {
+    if (!this.quadraUnica && !this.festa && !this.online?.jogando) {
       if (this.input.wasPressed('BracketLeft')) this.assistir(this.arenaFoco - 1);
       if (this.input.wasPressed('BracketRight')) this.assistir(this.arenaFoco + 1);
       if (this.input.wasPressed('Tab')) this.voltarPraMinhaQuadra();
     }
 
-    if (this.state === 'playing') {
+    if (this.festa) {
+      // Sem pausa e sem sair: sao tres segundos, e um botao ja' pula eles. Com a
+      // tela do resultado aberta (`over`) o mundo segue andando atras dela.
+      this.update(dt);
+    } else if (this.state === 'playing') {
       // Entrar e sair de quadra. Uma tecla so' vale de cada vez: quem esta'
       // jogando sai, quem esta' na areia entra.
       if (this.online?.jogando) {
@@ -1926,9 +2253,23 @@ export class Game {
       contexto: this.player || this.online?.jogando ? 'quadra' : 'areia',
       podeTrocarDeLugar: this.online?.jogando ? false : this.player ? this.modo === 'amistoso' : this.quadraAoAlcance,
       cameraLonge: this.rig.estaLonge,
+      largar: this.daPraLargar,
     });
 
+    this.iluminacao.atualizar(dt);
+    this.som.fundo(
+      this.quadraUnica ? 'publico' : 'praia', this.festa ? FESTA.animo : this.state === 'playing' ? this.animo : 0,
+    );
+    this.acertarLente();
+    this.posicionarHud();
     this.hud.update(dt);
+    // Trocar o tamanho do canvas APAGA a imagem. Feita depois do desenho, cada
+    // ajuste da resolucao automatica mostrava um quadro preto; aqui, quem apaga
+    // desenha por cima no mesmo quadro.
+    if (this.escalaMudou) {
+      this.escalaMudou = false;
+      this.aplicarEscala();
+    }
     this.render();
     this.input.endFrame();
 
@@ -1938,7 +2279,7 @@ export class Game {
      * trabalho e' a placa de video atrasando — o caso em que menos pixel ajuda.
      */
     if (this.resolucaoFixa === null && this.resolucaoAutomatica.amostrar(cru, (performance.now() - inicio) / 1000)) {
-      this.aplicarEscala();
+      this.escalaMudou = true;
     }
   };
 
@@ -1961,14 +2302,23 @@ export class Game {
      */
     // No online o mundo e' um so' pros dois: camera lenta de um seria camera
     // lenta imposta ao outro. O poder fica de fora.
-    const querLento = this.player !== null && !this.online
+    const querLento = this.player !== null && !this.online && !this.festa
       && (this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight'));
-    const dtJogo = dt * this.tempo.passo(dt, querLento);
+    // A congelada do golpe entra aqui tambem, e pelo mesmo motivo fica fora do
+    // online: parar o meu mundo pararia o do outro.
+    const congelando = !this.online && this.impacto.congelando;
+    const doGolpe = this.impacto.passo(dt);
+    const dtJogo = dt * this.tempo.passo(dt, querLento) * (this.online ? 1 : doGolpe);
 
     // Todas as arenas VIVAS avancam, inclusive as que ninguem esta' olhando. E'
     // o que faz a praia ter jogo acontecendo em vez de quadras congeladas — e
     // no cenario de quadra unica a lista tem um item so'.
+    if (this.festa) this.conduzirAFesta(this.festa, dtJogo);
     for (const arena of this.arenasVivas) arena.update(dtJogo);
+    this.verSeAcabouLonge();
+    if (congelando) this.arenaEmFoco.terminarGestos(dt);
+    if (this.orla.raiz.visible) this.orla.atualizar(dtJogo);
+    else if (this.noGinasio) this.ginasio?.atualizar(dtJogo);
     if (this.online?.jogando) this.atualizarAnfitriao(dt);
 
     // O caminho da bola em foco, enquanto o rally vale.
@@ -1993,16 +2343,19 @@ export class Game {
 
     // A roda aproxima e afasta nos DOIS modos. O que muda e' o que ela mexe:
     // andando, o raio da orbita; jogando, a altura e a distancia da camera.
-    this.rig.aproximar(this.input.roda);
+    if (!this.festa) this.rig.aproximar(this.input.roda);
 
     const carga = this.player?.leituraDaCarga;
     this.hud.carga(
       this.player?.carregandoAtaque ? this.player.forcaDoAtaque : -1,
       carga?.naZona ?? false,
       carga?.passou ?? false,
+      (this.player?.energia ?? 0) >= 1 && !this.player?.sacando,
     );
-    this.hud.janelaDeToque(this.player?.janelaDeToque ?? -1);
-    this.avisarQualidadeDoToque();
+    const comABola = foco.match.rallyVivo ? foco.court.ladoDe(foco.ball.posicao) : null;
+    this.hud.toques(comABola, comABola ? foco.match.toquesDoLado(comABola) : 0);
+    if (this.player) this.avisarQualidadeDoToque(this.player);
+    this.mostrarEnergia(foco, this.minhaArena === foco ? this.player : null);
     this.atualizarDicas(dt);
     const relogio = this.minhaArena?.match.segundosParaSacar ?? null;
     this.hud.relogioDoSaque(relogio);
@@ -2016,6 +2369,93 @@ export class Game {
     this.hud.tempo(this.player ? this.tempo.fracao : -1, this.tempo.ativo);
 
     this.rig.update(dtJogo);
+    // No relogio, e por cima do `rig`: a camera da festa nao e' a do jogo.
+    if (this.festa) this.andarAFesta(this.festa, dt);
+    this.sentirOChao(dtJogo, dt, foco, foco.ball.presa, foco.match.rallyVivo);
+  }
+
+  /**
+   * A sua partida acabou enquanto voce assistia a quadra do lado.
+   *
+   * O fim chega por evento, e so' a quadra em FOCO tem ouvinte. Sem olhar aqui, a
+   * sua ficava em 15 pra sempre, sem resultado — e no circuito, sem registro.
+   */
+  private verSeAcabouLonge(): void {
+    const minha = this.minhaArena;
+    if (this.festa || !this.player || !minha || minha === this.arenaEmFoco) return;
+    if (minha.match.estadoAtual !== 'acabou') return;
+    this.voltarPraMinhaQuadra();
+    this.terminarPartida(minha.match.vencedor === this.player.side);
+  }
+
+  /**
+   * A pancada inteira, de quem quer que seja: som, congelada, tremor, clarao e a
+   * cauda na cor de quem bateu. O visitante do online chama daqui tambem.
+   */
+  private sentirOGolpe(velocidade: number, lado: Side | null, meu: boolean, limpo: boolean, acao: Acao | null): void {
+    const ehSuper = limpo && acao === 'super';
+    if (ehSuper) this.som.super();
+    else if (acao === 'bloqueio') this.som.bloqueio(intensidadeDoToque(velocidade));
+    else this.som.toque(intensidadeDoToque(velocidade), limpo);
+
+    const { posicao, velocidade: rumo } = this.arenaEmFoco.ball;
+    const cor = ehSuper ? COLORS.super : lado === 'home' ? COLORS.home : lado === 'away' ? COLORS.away : 0xffffff;
+    this.cauda.bater(cor, ehSuper);
+    if (!limpo) return;
+    const f = ehSuper ? this.impacto.golpeSuper() * IMPACTO.daSuper.clarao : this.impacto.golpe(velocidade, meu);
+    this.particulas.estalo(posicao, rumo, f, cor);
+    _noQuadro.copy(posicao).project(this.camera);
+    this.imagem.foco.set((_noQuadro.x + 1) / 2, (_noQuadro.y + 1) / 2);
+  }
+
+  /** A bola no chao: som, areia, e o chao sente se ela veio cravada. `v` e' a vertical da chegada. */
+  private sentirOQuique(v: number): void {
+    this.som.quique(intensidadeDoQuique(v));
+    const { posicao, velocidade } = this.arenaEmFoco.ball;
+    // A horizontal ja' passou pelo atrito do quique: desfaz, pra saber como ela veio.
+    const vx = velocidade.x / SURFACE.sand.tangential;
+    const vz = velocidade.z / SURFACE.sand.tangential;
+    const f = clamp01((Math.hypot(v, vx, vz) - 3) / 19);
+    this.particulas.quique(posicao, vx, vz, f);
+    if (f > 0.45) this.impacto.tremer(f * 0.5);
+  }
+
+  /** Um quadro da areia, da cauda e do publico. Depois da camera: a cauda vira de lado pra ela. */
+  private sentirOChao(dtJogo: number, dt: number, arena: Arena, presa: boolean, vivo: boolean): void {
+    for (const quem of [arena.home, arena.away]) {
+      const caiu = this.particulas.seguir(quem, quem.motor, dtJogo);
+      if (caiu > 0 && this.particulas.fofo) this.som.areia(caiu);
+      if (quem.energia >= 1) this.particulas.faiscas(quem, quem.motor, dtJogo);
+    }
+    if (!this.player && !this.online) this.particulas.seguir(this.banhista, this.banhista.motor, dtJogo);
+    this.particulas.update(dtJogo, dt);
+
+    if (presa) this.cauda.zerar();
+    else this.cauda.update(dtJogo, arena.ball.posicao, arena.ball.velocidade.length(), this.camera.position);
+
+    this.animo = clamp01(this.animo + (vivo ? dt / 14 : -dt / 4));
+    this.baterPalmas(dt, arena, presa);
+  }
+
+  /**
+   * PONTO DE JOGO: enquanto alguem segura a bola, a arquibancada bate palma no
+   * compasso, cada vez mais depressa — e cala quando ela sobe. O silencio e'
+   * metade do efeito.
+   */
+  private baterPalmas(dt: number, arena: Arena, presa: boolean): void {
+    const { home, away, alvo } = this.placarNaTela;
+    const p = this.palmas;
+    if (!presa || pontoDeJogo(home, away, alvo) === null) {
+      p.ha = 0;
+      p.falta = SOM.palmas.primeira;
+      return;
+    }
+    p.ha += dt;
+    p.falta -= dt;
+    if (p.falta > 0) return;
+    p.falta += compassoDasPalmas(p.ha);
+    this.som.palmas(this.quadraUnica ? 1 : 0.7);
+    arena.animarOPublico(SOM.palmas.corpo);
   }
 
   /**
@@ -2029,17 +2469,20 @@ export class Game {
 
     const p = this.player;
     const arena = this.minhaArena;
-    if (!p || !arena || !this.dicasLigadas) return;
+    if (!p || !arena || !this.dicasLigadas || this.festa) return;
 
     const id = escolherDica({
       rallyVivo: arena.match.rallyVivo,
       sacando: p.sacando,
       bolaNoMeuLado: p.bolaDoMeuLado,
       meusToques: p.meusToques,
-      barraDeToque: p.janelaDeToque >= 0,
+      anelNaBola: p.aberturaDoToque !== null,
       carregando: p.carregandoAtaque,
       acabouDeQueimar: this.queimouHa > 0,
       pontosPerdidos: this.pontosPerdidos,
+      meusSaques: this.meusSaques,
+      superPronta: p.energia >= 1,
+      fuiBloqueado: this.fuiBloqueado,
     }, this.dicasVistas, this.desdeAUltimaDica);
     if (!id) return;
 
@@ -2072,7 +2515,10 @@ export class Game {
   private nomeDaAcao(acao: string): string {
     if (this.dispositivo === 'controle') return NOME_NO_CONTROLE[acao] ?? acao.toUpperCase();
     if (this.dispositivo === 'toque') {
-      return ({ tocar: 'TOQUE', mergulho: 'MERGULHO', lento: 'LENTO', entrar: 'ENTRAR' } as Record<string, string>)[acao] ?? acao.toUpperCase();
+      const botoes: Record<string, string> = {
+        tocar: 'TOQUE', mergulho: 'MERGULHO', lento: 'LENTO', entrar: 'ENTRAR', pular: 'PULAR', levantar: 'LARGAR',
+      };
+      return botoes[acao] ?? acao.toUpperCase();
     }
     const id = acao === 'entrar' ? 'tocar' : acao;
     return nomeDaTecla(teclaDa(this.screens.teclas, id)) || acao.toUpperCase();
@@ -2092,34 +2538,105 @@ export class Game {
    * Conta pro jogador como saiu o toque que ele acabou de dar.
    *
    * O gatilho e' o CONTADOR do Hitter, e nao a qualidade: dois toques seguidos
-   * podem sair identicos, e comparar qualidade perderia o segundo.
-   *
-   * Saque nao entra. Ele sai da mao, parado e no eixo do corpo — nao ha'
-   * contato pra medir, e um "NO PONTO" garantido a cada saque so' ensinaria o
-   * jogador a ignorar o aviso.
+   * podem sair identicos, e comparar qualidade perderia o segundo. O que se
+   * escreve e' decidido em `ui/avisoDoToque.ts`.
    */
-  private avisarQualidadeDoToque(): void {
-    const hitter = this.player?.hitter;
-    if (!hitter || hitter.toques === this.ultimoToqueVisto) return;
+  private avisarQualidadeDoToque(eu: Athlete): void {
+    const h = eu.hitter;
+    if (h.toques === this.ultimoToqueVisto) return;
+    this.ultimoToqueVisto = h.toques;
 
-    this.ultimoToqueVisto = hitter.toques;
+    this.vibrar(vibracaoDoToque(h.ultimaAcao ?? ''));
+    if (h.ultimaQualidade < TOQUE.qualidadeMinima) this.queimouHa = 1.5;
+    if (h.ultimaAcao === 'saque' || h.ultimaAcao === 'viagem') this.meusSaques++;
+    this.hud.toqueDado({
+      acao: h.ultimaAcao, qualidade: h.ultimaQualidade, leitura: h.ultimaLeitura, velocidade: h.ultimaVelocidade,
+    });
+  }
 
-    /**
-     * Quando o golpe foi um ATAQUE ou um SAQUE, quem manda no aviso e' a barra.
-     *
-     * Os dois avisos ocupam a mesma linha da tela, e nesses golpes o tempo do
-     * dedo e' o que o jogador acabou de decidir — dizer "NA PONTA" pra quem
-     * passou da zona mandaria consertar a coisa errada.
-     */
-    const cobraACarga = hitter.ultimaAcao === 'saque'
-      || hitter.ultimaAcao === 'ataque'
-      || hitter.ultimaAcao === 'cortada';
+  /** O medidor da SUPER dos dois, e o aviso no quadro em que o meu enche. */
+  private mostrarEnergia(arena: Arena, eu: Athlete | null): void {
+    this.hud.energia(arena.home.energia, arena.away.energia);
+    const pronta = eu !== null && eu.energia >= 1;
+    if (pronta && !this.superEstavaPronta) {
+      this.som.energiaCheia();
+      this.hud.golpe('SUPER PRONTA', 'super');
+    }
+    this.superEstavaPronta = pronta;
+  }
 
-    this.vibrar(vibracaoDoToque(hitter.ultimaAcao ?? ''));
-    if (hitter.ultimaQualidade < TOQUE.qualidadeMinima) this.queimouHa = 1.5;
+  /** No ar e perto da rede, o botao de levantar LARGA. O do toque muda de nome na hora. */
+  private get daPraLargar(): boolean {
+    const eu = this.online?.papel === 'visitante' ? this.arenaEmFoco.away : this.player;
+    return eu !== null && !eu.motor.noChao && !eu.motor.mergulhando && eu.daPraLargar();
+  }
 
-    if (cobraACarga) this.hud.avisoDaCarga(this.player!.ultimaLeituraDaCarga.naZona, this.player!.ultimaLeituraDaCarga.passou);
-    else this.hud.qualidadeDoToque(hitter.ultimaQualidade);
+  /**
+   * O HUD que mora NO LANCE: o medidor abraca o atleta, o anel abraca a bola, e
+   * a seta mostra a bola que saiu por cima da tela.
+   *
+   * Roda depois da camera — do `rig` E do voo que sai do menu —, senao tudo
+   * aqui anda um quadro atrasado em relacao ao que abraca.
+   */
+  private posicionarHud(): void {
+    const visitante = this.online?.jogando === true && this.online.papel === 'visitante';
+    const foco = this.arenaEmFoco;
+    const eu = visitante ? foco.away : this.minhaArena === foco ? this.player : null;
+    const jogando = !this.festa && (this.state === 'playing' || (this.state === 'paused' && this.online?.jogando === true));
+    if (!eu || !jogando) {
+      foco.markers.esconderAnel();
+      this.hud.bolaFora(null);
+      return;
+    }
+
+    // `lookAt` mexe no giro e nao na matriz; sem isto a conta sai da camera de
+    // um quadro atras.
+    this.camera.updateMatrixWorld();
+    const largura = window.innerWidth;
+    const altura = window.innerHeight;
+
+    const pes = eu.motor.posicao;
+    _noQuadro.set(pes.x, pes.y, pes.z).project(this.camera);
+    const yDosPes = _noQuadro.y;
+    _noQuadro.set(pes.x, pes.y + ATHLETE.height, pes.z).project(this.camera);
+    const corpo = Math.abs(((_noQuadro.y - yDosPes) / 2) * altura);
+    const xDoCorpo = ((_noQuadro.x + 1) / 2) * largura;
+    const yDoCorpo = ((1 - (_noQuadro.y + yDosPes) / 2) / 2) * altura;
+
+    // O aviso do toque sai do lado pra onde a bola NAO vai: em cima dela, ele
+    // tampava justo o que se precisa ver em seguida. Subindo reto, vai pro lado
+    // da tela em que sobra espaco.
+    const bola = foco.ball.mesh.position;
+    _noQuadro.copy(bola).addScaledVector(foco.ball.velocidade, 0.35).project(this.camera);
+    const desvio = _noQuadro.z > 1 ? 0 : ((_noQuadro.x + 1) / 2) * largura - xDoCorpo;
+    const livre = Math.abs(desvio) < corpo * 0.2 ? (xDoCorpo < largura / 2 ? 1 : -1) : desvio > 0 ? -1 : 1;
+    this.hud.ancorar(xDoCorpo, yDoCorpo, corpo, livre);
+
+    const vivo = visitante ? this.online!.fotos.ultima?.e === 'rally' : foco.match.rallyVivo;
+    const abertura = vivo ? eu.aberturaDoToque : null;
+    if (abertura === null) foco.markers.esconderAnel();
+    else foco.markers.mostrarAnel(bola, abertura, this.meusToquesNaJogada(eu, visitante) >= foco.match.maxToques - 1);
+
+    // Presa na mao ou parada na areia, a bola nao se perde de vista.
+    if (foco.ball.presa || foco.ball.parada) {
+      this.hud.bolaFora(null);
+      return;
+    }
+    _noQuadro.copy(bola).applyMatrix4(this.camera.matrixWorldInverse);
+    // Passando por cima da camera, ela esta' ATRAS do plano de corte, e
+    // projetar ali devolveria o ponto espelhado.
+    const atras = _noQuadro.z > -0.5;
+    const ladoDela = Math.sign(_noQuadro.x) || 1;
+    _noQuadro.copy(bola).project(this.camera);
+    if (atras) this.hud.bolaFora(ladoDela > 0 ? largura : 0, bola.y);
+    else if (_noQuadro.y > 1) this.hud.bolaFora(((_noQuadro.x + 1) / 2) * largura, bola.y);
+    else this.hud.bolaFora(null);
+  }
+
+  /** Quantos toques o meu lado ja' deu nesta jogada. No visitante, pela foto. */
+  private meusToquesNaJogada(eu: Athlete, visitante: boolean): number {
+    if (!visitante) return this.arenaEmFoco.match.toquesDoLado(eu.side);
+    return this.online?.fotos.ultima?.tl[1] ?? 0;
   }
 
   /** A arena em que voce esta' jogando. `null` enquanto voce anda pela areia. */
@@ -2281,7 +2798,7 @@ export class Game {
 
     const nome = PRAIA[this.arenas.indexOf(perto.arena)]?.nome ?? perto.arena.id;
     const cor = perto.lado === 'home' ? 'AZUL' : 'VERMELHO';
-    this.hud.dicaDaPraia(`ENTRAR NA QUADRA ${nome} · LADO ${cor}`, this.nomeDaAcao('entrar'));
+    this.hud.dicaDaPraia(`ENTRAR NA QUADRA ${nome}, LADO ${cor}`, this.nomeDaAcao('entrar'));
   }
 
   /** Entra na quadra mais perto, se houver uma ao alcance. */
@@ -2332,20 +2849,39 @@ export class Game {
     this.arenaFoco = this.arenas.indexOf(arena);
     this.ligarEventosDaArena(arena);
 
-    this.hud.definirNomes(arena.home.nome, arena.away.nome);
-    this.hud.placar(arena.match.placar.home, arena.match.placar.away);
-    this.hud.alvoDaPartida(arena.match.pontosParaVencer);
+    this.hud.definirLados(ladoDoPlacar(arena.home), ladoDoPlacar(arena.away));
+    this.mostrarPlacar(arena.match.placar.home, arena.match.placar.away, arena.match.pontosParaVencer);
 
     /**
      * A linha de saque tambem, e nao so' o placar.
      *
      * Ela so' muda por EVENTO, e evento a gente perde ao trocar de arena: quem
-     * sai da quadra no meio do rally fica com "SAQUE: VOCE" na tela pelo resto
-     * da partida dos bots, e o relogio do saque junto.
+     * sai da quadra no meio do rally fica com o saque na mao pelo resto da
+     * partida dos bots, e o relogio dele junto.
      */
     const quemSaca = arena.match.quemSaca;
-    const sacador = quemSaca === 'home' ? arena.home : arena.away;
-    this.hud.saque(quemSaca, sacador.nome, arena.humano?.side === quemSaca);
+    this.hud.saque(quemSaca, arena.humano?.side === quemSaca);
+  }
+
+  /** O placar, ate' quanto vai, e se o proximo ponto pode acabar com ele. */
+  private mostrarPlacar(home: number, away: number, alvo: number): void {
+    this.placarNaTela.home = home;
+    this.placarNaTela.away = away;
+    this.placarNaTela.alvo = alvo;
+    this.acertarAHora();
+    this.hud.alvoDaPartida(alvo);
+    this.hud.placar(home, away);
+    this.hud.pontoDeJogo(pontoDeJogo(home, away, alvo));
+    this.escreverNaParede();
+  }
+
+  /** O placar da parede do ginasio, com o que esta' na tela. */
+  private escreverNaParede(): void {
+    if (!this.ginasio || !this.noGinasio) return;
+    const { home, away } = this.arenaEmFoco;
+    this.ginasio.placar(
+      { ...daParede(home), pontos: this.placarNaTela.home }, { ...daParede(away), pontos: this.placarNaTela.away },
+    );
   }
 
   /**
@@ -2376,23 +2912,17 @@ export class Game {
     const nomeDe = (lado: 'home' | 'away'): string =>
       (lado === 'home' ? arena.home : arena.away).nome;
 
-    arena.match.eventos.placarMudou = (home, away) => this.hud.placar(home, away);
+    arena.match.eventos.placarMudou = (home, away) => this.mostrarPlacar(home, away, arena.match.pontosParaVencer);
     arena.match.eventos.saqueMudou = (lado) => {
-      const euSaco = arena.humano !== null && arena.humano.side === lado;
-      this.hud.saque(lado, nomeDe(lado), euSaco);
+      this.hud.saque(lado, arena.humano !== null && arena.humano.side === lado);
     };
-    arena.match.eventos.pontoFeito = (lado, motivo) => {
-      this.hud.ponto(lado, motivo, nomeDe(lado));
-      this.som.apito();
-      if (this.online?.jogando) this.online.conexao.enviar({ tipo: 'ponto', lado, motivo });
+    arena.match.eventos.pontoFeito = (ponto) => {
+      const meu = arena.humano ? arena.humano.side === ponto.lado : null;
+      this.anunciarOPonto(ponto, nomeDe(ponto.lado), meu);
+      if (this.online?.jogando) this.online.conexao.enviar({ tipo: 'ponto', ...ponto });
       const quem = arena.ball.ultimoTocador?.side;
       this.rastro.mostrar(this.gravadorDoLance, quem === 'home' ? COLORS.home : quem === 'away' ? COLORS.away : 0xffffff);
-      // A torcida existe so' no estadio, e torce pra casa: ponto seu a anima mais.
-      if (this.noEstadio) this.som.torcida(arena.humano && arena.humano.side === lado ? 1 : 0.4);
-      if (arena.humano && arena.humano.side !== lado) {
-        this.vibrar(VIBRACAO.pontoContra);
-        this.pontosPerdidos++;
-      }
+      if (meu === false) this.pontosPerdidos++;
     };
     arena.ball.ouvinte = this.ouvinteDaBola;
     arena.match.eventos.partidaAcabou = (vencedor) => {
@@ -2408,10 +2938,25 @@ export class Game {
     };
   }
 
+  /**
+   * O ponto, na tela e no ouvido. O visitante do online chama daqui tambem,
+   * quando a noticia chega. `meu` e' null pra quem so' assiste.
+   */
+  private anunciarOPonto(ponto: Ponto, nome: string, meu: boolean | null): void {
+    this.hud.ponto(ponto, chamadaDoPonto(nome));
+    this.som.apito();
+    // Ponto seu anima mais o publico; jogada com nome e rally comprido, tambem.
+    // Na praia ele e' menor.
+    const grito = (meu ? 0.75 : 0.35) + (ponto.destaque ? 0.2 : 0);
+    this.som.torcida(grito * (this.quadraUnica ? 1 : 0.7) + this.animo * 0.25);
+    if (meu === false) this.vibrar(VIBRACAO.pontoContra);
+  }
+
   /** Desliga o HUD de uma arena, pra ela jogar em silencio. */
   private desligarEventosDaArena(arena: Arena): void {
     arena.ball.ouvinte = null;
-    this.rastro.esconder();
+    arena.markers.esconderAnel();
+    this.limparOsEfeitos();
     this.gravadorDoLance.zerar();
     arena.match.eventos.placarMudou = undefined;
     arena.match.eventos.saqueMudou = undefined;
@@ -2426,26 +2971,27 @@ export class Game {
    */
   private cameraDoMenu(dt: number): void {
     const c = MENU_CAMERA;
-    this.giroDoMenu += Math.min(dt, 0.1) * c.velocidade;
+    if (!POUCO_MOVIMENTO) this.faseDoMenu += Math.min(dt, 0.1) * c.velocidade;
+    const giro = c.meio + Math.sin(this.faseDoMenu) * c.abertura;
     this.arenaEmFoco.court.paraMundo(_centroDoMenu.set(0, 0, 0), _centroDoMenu);
     this.camera.position.set(
-      _centroDoMenu.x + Math.sin(this.giroDoMenu) * c.raio,
+      _centroDoMenu.x + Math.sin(giro) * c.raio,
       c.altura,
-      _centroDoMenu.z + Math.cos(this.giroDoMenu) * c.raio,
+      _centroDoMenu.z + Math.cos(giro) * c.raio,
     );
     this.camera.lookAt(_centroDoMenu.x, c.alturaDoOlhar, _centroDoMenu.z);
     this.camera.rotateY(c.desvio);
 
     // Voltando do criador: da pose de la' ate' a volta, sem corte seco.
-    const v = this.voltaDoCriador;
+    const v = this.voltaAoMenu;
     if (v) {
-      v.t = Math.min(1, v.t + Math.min(dt, 0.1) / CRIADOR.voo);
+      v.t = POUCO_MOVIMENTO ? 1 : Math.min(1, v.t + Math.min(dt, 0.1) / CRIADOR.voo);
       const e = suave(v.t);
       _destinoDoVoo.copy(this.camera.position);
       _giroDoVoo.copy(this.camera.quaternion);
       this.camera.position.lerpVectors(v.posicao, _destinoDoVoo, e);
       this.camera.quaternion.slerpQuaternions(v.giro, _giroDoVoo, e);
-      if (v.t >= 1) this.voltaDoCriador = null;
+      if (v.t >= 1) this.voltaAoMenu = null;
     }
 
     this.poseDoMenu ??= { posicao: new THREE.Vector3(), giro: new THREE.Quaternion() };
@@ -2469,7 +3015,7 @@ export class Game {
     const pose = this.poseDoMenu;
     this.poseDoMenu = null;
     if (!pose || this.rig.modoAtual === 'passeio') return;
-    this.voo = { posicao: pose.posicao, giro: pose.giro, t: 0 };
+    this.voo = { posicao: pose.posicao, giro: pose.giro, t: POUCO_MOVIMENTO ? 1 : 0 };
     this.aplicarVoo(0);
   }
 
@@ -2492,12 +3038,59 @@ export class Game {
   }
 
   private render(): void {
-    // O info do three zera sozinho a cada render(): ler ANTES do proximo passe.
+    // O contador do three e' zerado no comeco de cada quadro: ler ANTES.
     const alvo = this.renderer.getDrawingBufferSize(_bufSize);
     const escala = `${Math.round(this.escalaDeResolucao * 100)}%${this.resolucaoFixa === null ? ' auto' : ''}`;
     this.perf.sample(this.lastFrameDt, this.renderer.info, alvo.x, alvo.y, escala);
 
-    this.renderer.render(this.scene, this.camera);
+    /**
+     * O tremor e o soco da lente entram SO' em volta do desenho, e saem.
+     *
+     * A camera de jogo se amacia a partir de onde ela esta', e a mira do mouse
+     * sai dela: um tremor escrito de verdade na posicao viraria deriva da
+     * camera e faria o ponto mirado sambar no chao.
+     */
+    const c = this.camera;
+    const t = this.impacto.tremor(_tremor);
+    const mexe = this.tremorLigado && this.state === 'playing' && (t.soco > 0 || t.giroX !== 0);
+    this.imagem.puxao = mexe ? t.soco : 0;
+    if (!mexe) {
+      this.imagem.desenhar(this.scene, c);
+      return;
+    }
+    _poseSemTremor.copy(c.position);
+    _giroSemTremor.copy(c.quaternion);
+    const fov = c.fov;
+    c.translateX(t.x);
+    c.translateY(t.y);
+    c.quaternion.multiply(_giroDoTremor.setFromEuler(_eulerDoTremor.set(t.giroX, t.giroY, t.giroZ)));
+    c.fov = fov - t.fov;
+    c.updateProjectionMatrix();
+    this.imagem.desenhar(this.scene, c);
+    c.position.copy(_poseSemTremor);
+    c.quaternion.copy(_giroSemTremor);
+    c.fov = fov;
+    c.updateProjectionMatrix();
+  }
+
+  /**
+   * A lente deste quadro. So' muda numa tela em pe' (`campoVertical`), e so' em
+   * jogo: no menu e na festa o assunto esta' no meio, e vale a de sempre. Nos voos
+   * entre um e outro ela vai junto com a camera.
+   */
+  private acertarLente(): void {
+    const c = this.camera;
+    let jogo = 1;
+    if (this.state === 'menu') jogo = 0;
+    else if (this.festa) jogo = 1 - (POUCO_MOVIMENTO && this.festa.voo ? 1 : vooDaFesta(this.festa.t));
+    else if (this.voo) jogo = suave(this.voo.t);
+    let fov = CAMERA.fov + (campoVertical(c.aspect) - CAMERA.fov) * jogo;
+    if (this.criador) fov = lerp(this.criador.de.campo, this.criador.campo, suave(this.criador.t));
+    else if (this.voltaAoMenu) fov = lerp(this.voltaAoMenu.campo, fov, suave(this.voltaAoMenu.t));
+    if (fov === c.fov) return;
+    c.fov = fov;
+    c.updateProjectionMatrix();
+    esconderPlacasPerto(fov > CAMERA.fov ? CAMERA.placaPerto : 0);
   }
 
   private get escalaDeResolucao(): number {

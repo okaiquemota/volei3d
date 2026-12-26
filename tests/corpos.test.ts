@@ -6,10 +6,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import {
-  CATALOGO, FAMILIAS, PECAS, VISUAL_PADRAO, acessoriosDe, ajustar, carregarMeuVisual, chaveDoVisual,
-  encaixa, guardarMeuVisual, lerVisual, opcoesDe, parteDe, trocarFamilia, visualDaFonte, visualSorteado,
+  CAMISAS_DE_PRAIA, CATALOGO, FAMILIAS, GUARDA_ROUPA_DE_PRAIA, PECAS, VISUAL_PADRAO, acessoriosDe, ajustar,
+  carregarMeuVisual, chaveDoVisual, encaixa, guardarMeuVisual, lerVisual, opcoesDe, parecidas, parteDe, trocarFamilia,
+  uniformeDeVisitante, visualDaFonte, visualDePraia, visualSorteado,
   type Familia, type Peca, type Visual,
 } from '../src/players/corpos';
+import { COLORS } from '../src/config';
 import { Corpos, ESFERA_DO_CORPO, MALHA_DO_CORPO, malhasDoVisual, type ArquivoDeCorpo } from '../src/players/montarCorpo';
 import { Animador, estadoDoMotor } from '../src/players/Animador';
 import type { EstadoDoCorpo } from '../src/players/animacoes';
@@ -87,6 +89,48 @@ test('o sorteio da CPU sempre fecha e sobrevive ao save', () => {
   assert.ok(vistos.size > 300, `so ${vistos.size} corpos diferentes`);
   const familias = new Set([...vistos].map((k) => k.split('|')[0]));
   assert.equal(familias.size, 2, 'o sorteio esqueceu uma familia');
+});
+
+/** Toda combinacao do guarda-roupa, e nao so' as que o sorteio deu: a perna curta e' a que abre. */
+test('a CPU sem nome vem vestida pra praia, e qualquer combinacao fecha', () => {
+  for (const familia of FAMILIAS) {
+    const g = GUARDA_ROUPA_DE_PRAIA[familia];
+    for (const cabeca of g.cabeca) for (const tronco of g.tronco) for (const pernas of g.pernas) for (const pes of g.pes) {
+      const v: Visual = { ...visualDaFonte(familia, CATALOGO[familia].base), cabeca, tronco, pernas, pes };
+      assert.ok(encaixa(v), `${familia}: ${cabeca}/${tronco}/${pernas}/${pes} nao fecha`);
+    }
+  }
+  const sorte = semente(11);
+  for (let i = 0; i < 200; i++) {
+    const v = visualDePraia(sorte);
+    assert.ok(encaixa(v));
+    assert.deepEqual(lerVisual(JSON.parse(JSON.stringify(v))), v);
+    assert.ok(v.camisa !== null && CAMISAS_DE_PRAIA.includes(v.camisa));
+    assert.ok(!parecidas(v.camisa!, COLORS.home), 'camisa da cor do seu time');
+    assert.notEqual(v.camisa, v.calca, 'camisa e bermuda da mesma cor');
+  }
+});
+
+/**
+ * No online os dois podem chegar com o corpo padrao. As duas maquinas fazem a
+ * conta sozinhas, entao ela tem que dar o mesmo nas duas.
+ */
+test('camisa igual nos dois lados da rede: o visitante troca', () => {
+  const igual = uniformeDeVisitante(VISUAL_PADRAO, VISUAL_PADRAO);
+  assert.equal(igual.camisa, COLORS.away);
+  assert.equal(igual.cabeca, VISUAL_PADRAO.cabeca, 'trocou mais que a camisa');
+  // Quem nao mandou corpo entra com o padrao, e troca tambem.
+  assert.deepEqual(uniformeDeVisitante(null, null), igual);
+
+  const vermelho: Visual = { ...VISUAL_PADRAO, camisa: 0xc8312b };
+  assert.equal(uniformeDeVisitante(vermelho, VISUAL_PADRAO).camisa, 0xc8312b, 'trocou sem precisar');
+  const contraVermelho = uniformeDeVisitante(vermelho, vermelho).camisa!;
+  assert.ok(!parecidas(contraVermelho, 0xc8312b), 'a reserva tambem e vermelha');
+
+  // Camisa do pack (sem cor escolhida): igual so' se for a mesma peca.
+  const punk = visualDaFonte('masculino', 'punk');
+  assert.equal(uniformeDeVisitante(punk, visualDaFonte('masculino', 'king')).camisa, null);
+  assert.notEqual(uniformeDeVisitante(punk, punk).camisa, null);
 });
 
 test('trocar de familia leva as pecas de mesmo nome, ou a base', () => {

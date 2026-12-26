@@ -21,8 +21,8 @@ export const COURT = {
   length: 16,
   /** Largura no eixo X. Oficial: 8 m. */
   width: 8,
-  /** Largura da fita das linhas demarcatorias. */
-  lineWidth: 0.06,
+  /** Largura da fita das linhas. O maximo oficial: com 5 cm, a linha do outro lado some na tela. */
+  lineWidth: 0.08,
   /**
    * Faixa de areia em volta da quadra.
    *
@@ -291,6 +291,8 @@ export const ESTADIO = {
    * de verdade, e atravessar ela e' o unico jeito errado de sair da quadra.
    */
   passeio: { x: 8.3, z: 12.3 },
+  /** Ate' onde vai a sombra em volta da quadra (m): a arquibancada baixa, que e' a que se ve'. */
+  meiaDaSombra: 32,
 
   /**
    * A torcida.
@@ -360,6 +362,15 @@ export const MERGULHO = {
    * sozinho ja' derruba a qualidade a zero.
    */
   defesaExtra: 0.3,
+
+  /**
+   * No voo, o corpo ainda chega mais perto da bola: o toque espera ate' esta
+   * qualidade, ou ate' a bola descer a `ultimaChance` metros da areia. Sem isto
+   * ele saia no primeiro quadro do alcance esticado, a 2,4 m, onde todo contato
+   * queima — e o peixinho salvava a bola so' pra estragar a jogada.
+   */
+  qualidadeParaBater: 0.55,
+  ultimaChance: 0.32,
 
   /** Segundos caido antes de voltar a correr. E' o preco. */
   levantar: 0.85,
@@ -556,6 +567,111 @@ export const PLAYER = {
 } as const;
 
 /**
+ * AS JOGADAS: largada, bloqueio, saque viagem e a SUPER cortada.
+ *
+ * Nenhuma tem tecla propria. As quatro saem de coisas que o jogador ja' faz —
+ * pular, levantar, sacar, soltar no ponto — no lugar e na hora em que um
+ * jogador de volei faria. E uma responde a' outra: a pancada fura a defesa, o
+ * bloqueio devolve a pancada, a largada passa por cima do bloqueio, e quem
+ * espera a largada na frente abre o fundo pra pancada.
+ */
+export const LARGADA = {
+  /** So' ate' esta distancia da rede (m). Do fundo, levantar no ar continua levantando. */
+  alcance: 4.5,
+  /** Onde ela cai do outro lado, em metros da rede. O lado e' o da mira. */
+  perto: 1.3,
+  longe: 3.2,
+  /**
+   * O voo pedido, em multiplos da queda livre do ponto de contato.
+   *
+   * Em 1 a bola sai reta e despenca; um fio acima ela ainda da' um beijo pra
+   * cima, e le' como toque e nao como tapa. De 3 m de altura da' 0,71 s: no
+   * meio da quadra o outro chega; no canto, a 4 m dele, so' de peixinho.
+   */
+  voo: 1.06,
+  /** Folga sobre a fita (m): maior que a da pancada, porque a bola e' lenta. */
+  folga: 0.2,
+} as const;
+
+export const BLOQUEIO = {
+  /** Ate' que distancia da rede (m) o corpo ainda poe as maos do outro lado. */
+  distancia: 1.05,
+  /** Onde ficam as maos: do lado de quem ATACA, a estes metros do plano da rede. */
+  plano: 0.16,
+  /**
+   * Quanto as maos alcancam acima dos pes (m): o braco esticado de quem tem
+   * 1,86. Com o pulo de 0,85 chega a 3,25, e uma cortada cruza a rede entre 2,4
+   * e 3: pular na hora cobre quase todas, e o que decide e' estar NA FRENTE.
+   */
+  alcance: 2.4,
+  /** Quanto cobrem pra cada lado do corpo (m), e ate' onde o bloqueio e' LIMPO. */
+  largura: 0.8,
+  limpo: 0.42,
+  /** Pegou a menos disto da ponta dos dedos (m): espirra, mesmo de frente. */
+  dedos: 0.12,
+  /** Mais devagar que isto (m/s, contra a rede) a bola passa: e' por aqui que a largada vence. */
+  velocidadeMinima: 8,
+  /** Limpo: a bola volta pro chao de quem atacou. Fracao da velocidade, minimo e queda (m/s). */
+  volta: 0.5,
+  voltaMinima: 5,
+  queda: 5,
+  /**
+   * Espirrou: ela morre pra cima, no campo de quem bloqueou (m/s). Sobe a 4,5 m
+   * e cai a 2,7 da rede em 1,2 s — da' tempo de pousar e ir buscar.
+   */
+  sobe: 6.2,
+  entra: 2.2,
+} as const;
+
+export const VIAGEM = {
+  /** Altura dos pes (m) a partir da qual o saque pulado e' viagem, e nao um saque com pulinho. */
+  alturaMinima: 0.3,
+  /**
+   * Onde a bola esta' no alto do salto, no espaco do corpo (m). Ela sobe da
+   * palma ate' aqui e volta, junto com o corpo: solta no alto, sai de 3 m.
+   */
+  lado: -0.2,
+  acima: 2.15,
+  frente: 0.3,
+  /**
+   * O preco: o erro da barra vale mais, e a batida espalha mais (m). O voo cai
+   * de 1,17 s pra uns 0,85 — sem risco seria o unico saque do jogo.
+   */
+  erro: 1.5,
+  espalhamento: 0.35,
+  /**
+   * Quantos passos de `HIT.timeStep` o solver pode alongar o voo ate' passar da
+   * fita. De 8,5 m da rede, uma mira curta pede bem mais que os 8 da cortada, e
+   * com 8 o saque curto morria na rede sem o jogador saber por que.
+   */
+  passos: 14,
+} as const;
+
+/**
+ * A SUPER cortada: enche jogando bem, e sai sozinha na proxima cortada solta
+ * DENTRO da zona. Cheia, ela espera; soltou fora da zona, foi so' uma cortada.
+ */
+export const SUPER = {
+  /** Velocidade pedida (m/s). A cortada normal para em 24. */
+  velocidade: 30,
+  /**
+   * Acima disto (m/s) a bola queima quase toda mao: custa ate' `custo` de
+   * qualidade a mais na velocidade cheia. Nenhum outro golpe chega aqui.
+   */
+  quente: 25,
+  custo: 0.3,
+  /**
+   * O que enche o medidor. Um rally bem jogado (passe e levantamento limpos,
+   * cortada no ponto, e o ponto) da' uns 0,22: sao quatro ou cinco por SUPER,
+   * tres ou quatro num set de 15. No dobro disto ela saia a cada dois pontos e
+   * deixava de ser um acontecimento.
+   */
+  ganho: { limpo: 0.03, naZona: 0.09, defesa: 0.08, bloqueio: 0.16, ponto: 0.07, pontoPerdido: 0.04 },
+  /** Bola chegando mais rapido que isto (m/s) e que voce segurou: conta como defesa. */
+  defesa: 14,
+} as const;
+
+/**
  * A qualidade do toque.
  *
  * Ate' aqui, tocar na bola era binario: se ela estava dentro do volume de
@@ -609,6 +725,10 @@ export const TOQUE = {
    */
   forcaMinima: 0.55,
 
+  /** Daqui pra cima o contato e' LIMPO: o HUD diz PERFEITO, e ele enche a SUPER. */
+  perfeito: 0.7,
+  /** Daqui pra baixo ele foi NA PONTA do braco. So' o HUD le'. */
+  naPonta: 0.4,
   /**
    * Abaixo disto o toque QUEIMA: a bola sobe fraca e pra qualquer lado.
    *
@@ -619,6 +739,30 @@ export const TOQUE = {
   /** Altura e espalhamento da bola queimada. */
   apiceDoQueimado: 3.2,
   espalhamentoDoQueimado: 3.0,
+} as const;
+
+/**
+ * O anel que fecha em volta da bola: a leitura do QUANDO (ver `core/contato.ts`).
+ */
+export const ANEL = {
+  /**
+   * Segundos antes do alcance em que o anel surge.
+   *
+   * A bola fica no alcance por 0,18 s, menos que o tempo de reacao de qualquer
+   * pessoa. Surgindo 0,55 s antes, sobra tempo de ver o anel, sentir o ritmo
+   * dele e clicar na hora — e nao e' tanto que vire uma bola com anel o jogo
+   * inteiro.
+   */
+  antecedencia: 0.55,
+  /** Quao aberto ele esta' quando a bola chega na ponta do braco. */
+  naBorda: 0.34,
+  /** Raio do anel, em raios da bola: fechado (abraca a bola) e recem-surgido. */
+  raioFechado: 1.55,
+  raioAberto: 5.2,
+  /** Espessura do traco, em pixels de tela: nao engorda com a bola perto. */
+  traco: 3.2,
+  /** Fechado, ele engrossa: e' o sinal de AGORA. */
+  tracoFechado: 5,
 } as const;
 
 export const PASSEIO = {
@@ -634,7 +778,7 @@ export const PASSEIO = {
 } as const;
 
 /**
- * Dificuldade da IA. Tudo que separa facil de dificil sao estes cinco numeros.
+ * Dificuldade da IA. Tudo que separa facil de dificil sao estes numeros.
  * "normal" e' exatamente o comportamento do prototipo em Unity.
  */
 export interface AiSkill {
@@ -702,12 +846,23 @@ export interface AiSkill {
    * ponto — que e' o risco de quem deixa passar na quadra de verdade.
    */
   margemDeFora: number;
+  /** Chance de largar em vez de cravar, com a bola em cima da rede. Ver `LARGADA`. */
+  chanceDeLargada: number;
+  /** Chance de ir pra rede bloquear. Um sorteio por posse do outro lado. */
+  chanceDeBloquear: number;
+  /** Chance de sacar pulando. Ver `VIAGEM`. */
+  chanceDeViagem: number;
+  /** Chance de se jogar na bola que correndo nao da'. Um sorteio por bola lida. */
+  chanceDeMergulhar: number;
 }
 
 export const AI_SKILL: Record<'facil' | 'normal' | 'dificil', AiSkill> = {
-  facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.4, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85 },
-  normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 1.1, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4 },
-  dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.8, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15 },
+  facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.4, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85,
+    chanceDeLargada: 0.06, chanceDeBloquear: 0, chanceDeViagem: 0, chanceDeMergulhar: 0.1 },
+  normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 1.1, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4,
+    chanceDeLargada: 0.1, chanceDeBloquear: 0.2, chanceDeViagem: 0.15, chanceDeMergulhar: 0.3 },
+  dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.8, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15,
+    chanceDeLargada: 0.12, chanceDeBloquear: 0.45, chanceDeViagem: 0.5, chanceDeMergulhar: 0.6 },
 };
 
 /**
@@ -742,6 +897,11 @@ export const ATRIBUTO = {
 export const AI = {
   /** Distancia ate' o alvo em que a IA para de correr. */
   arriveThreshold: 0.2,
+  /**
+   * Segundos a mais com a bola na mao quando o ponto pode fechar o set. E' o que
+   * qualquer um faz, e e' o tempo das palmas (`SOM.palmas`) apertarem.
+   */
+  respiroNoPontoDeJogo: 1.6,
   /** Profundidade minima e maxima do ataque no campo adversario. */
   attackDepthMin: 0.35,
   attackDepthMax: 0.9,
@@ -769,6 +929,30 @@ export const AI = {
    * ou nao bate. Bater mal e' melhor que ver a bola cair.
    */
   alturaDaUltimaChance: 0.5,
+
+  /**
+   * O bloqueio da CPU: vai pra rede quando a bola do outro vai descer a menos
+   * de `perto` metros dela, espera a `daRede` metros, e pula quando ele sai do
+   * chao — com uma fracao do tempo de reacao dela, porque o pulo do outro ela
+   * esta' olhando.
+   */
+  bloqueio: { perto: 3.4, daRede: 0.55, reacao: 0.45 },
+
+  /**
+   * Quando a CPU larga mais: o outro esta' no ar na rede (o bloqueio dele nao
+   * alcanca a largada), ou parado la' atras (`fundo`, em metros da rede).
+   */
+  largada: { contraBloqueio: 3, contraFundo: 1.6, fundo: 5.4, teto: 0.8 },
+
+  /**
+   * O peixinho da CPU: so' com a bola a caminho do chao ha' menos de `cedo`
+   * segundos, e so' se correndo nao da'. Mais cedo que isso o corpo cairia
+   * antes da bola; mais tarde que `tarde` ele nem sai do chao.
+   */
+  mergulho: { cedo: 0.42, tarde: 0.1, folga: 2.1 },
+
+  /** O salto do saque viagem: bate quando passou desta fracao do pulo (1 e' o alto). */
+  alturaDaViagem: 0.8,
 } as const;
 
 export const MATCH = {
@@ -780,8 +964,11 @@ export const MATCH = {
   hardCap: 25,
   /** Toques permitidos por lado antes da bola cruzar a rede. */
   maxTouches: 3,
-  /** Pausa entre o ponto e o proximo saque. */
-  pointBreak: 1.7,
+  /**
+   * Pausa entre o ponto e o proximo saque. Cabem nela a espera da faixa, a faixa
+   * inteira (as duas abaixo) e um instante com o rastro do lance sozinho.
+   */
+  pointBreak: 2.1,
 
   /**
    * Segundos pra sacar depois que a bola vai pra mao.
@@ -795,8 +982,13 @@ export const MATCH = {
    * esta' perdendo simplesmente nao saca.
    */
   tempoLimiteDeSaque: 8,
-  /** Tempo que o aviso de ponto fica na tela. */
-  announcement: 2.0,
+  /**
+   * Quanto a faixa do ponto espera pra entrar. O ponto sai no instante em que a
+   * bola toca a areia, e a faixa entrando junto tampava justo onde ela caiu.
+   */
+  esperaDoAviso: 0.4,
+  /** Tempo que a faixa leva atravessando a tela. */
+  announcement: 1.45,
   /** Pausa de uma quadra de bots entre uma partida e a proxima. */
   descansoEntrePartidas: 6,
 } as const;
@@ -843,6 +1035,14 @@ export const CAMERA = {
    * as duas mudancas sao a mesma decisao.
    */
   fov: 45,
+  /**
+   * Daqui pra baixo (largura / altura) a lente abre, pra a quadra nao sair pelos
+   * lados (`core/lente.ts`). Em 4:3 as quinas de perto da quadra encostam na borda
+   * na camera de ombro: e' o mais estreito que a lente de 45 aguenta.
+   */
+  aspectoMinimo: 4 / 3,
+  /** Numa tela em pe', a placa mais perto que isto (m) some: ver `esconderPlacasPerto`. */
+  placaPerto: 4.6,
   near: 0.1,
   far: 400,
   /**
@@ -1020,53 +1220,15 @@ export const CAMERA = {
 const AZUL_DA_QUADRA = 0x3198b6;
 
 export const COLORS = {
-  /** Ver `AZUL_DA_QUADRA`. Borda da quadra e piso da arena, a mesma tinta. */
-  azulDaQuadra: AZUL_DA_QUADRA,
-  /**
-   * O ceu, em tres paradas: horizonte, meio e zenite.
-   *
-   * Uma cor so' era o que havia, e uma cor so' nao e' ceu. O olho le' distancia
-   * pelo degrade — e' por ele que a areia longe parece longe. `horizonte` e'
-   * tambem a cor da NEVOA: e' nele que o chao tem que se dissolver, e nevoa que
-   * destoa do que esta' atras recorta a borda do chao como adesivo.
-   */
-  horizonte: 0xc3dff2,
-  sky: 0x4a9ede,
-  zenite: 0x1d64b8,
   sand: 0xe8bf82,
+  /** A areia que voa: mais clara que o chao, senao ela some contra ele. */
+  areiaNoAr: 0xffe2b0,
+  /** Tudo que e' da SUPER: a labareda no corpo, o clarao e a cauda aqui; o aro e o arco no `hud.css` (`--rosa`). */
+  super: 0xff2e88,
   /**
-   * O branco do cenario QUADRA. UM so' numero, de proposito.
-   *
-   * Fundo, nevoa e chao usam este mesmo valor, e nao tres tons parecidos: a
-   * primeira tentativa deu ao chao um branco de material ILUMINADO (0xf2f2ef) e
-   * ao ceu um branco puro, e o resultado foi um chao cinza contra um ceu branco
-   * — um horizonte sujo, que e' exatamente o que o cenario esta' tentando nao
-   * ter.
-   *
-   * A luz do ceu aqui e' azulada (`skyLight`), entao QUALQUER cor de material
-   * sai puxando pro cinza-azulado. Branco de verdade num chao so' sai desligando
-   * a iluminacao dele — ver `usarPiso`.
-   */
-  brancoDaQuadra: 0xffffff,
-  /**
-   * O chao em volta da quadra dentro do ESTADIO.
-   *
-   * Nao pode ser areia (a quadra de modelo em cima de areia le' como quadra
-   * largada na praia) nem o branco do estudio (chapado, sem sombra, some
-   * debaixo da arquibancada).
-   *
-   * Passou por dois erros antes de chegar aqui, e os dois sao sobre CONTEXTO:
-   *
-   * Primeiro o cinza da laje do modelo, 0x3c3f45 — um buraco quase preto
-   * ocupando metade da tela ao lado de uma quadra turquesa. Cinza de concreto
-   * lido na foto de um estadio nao e' cinza de concreto lido ao lado de cor
-   * saturada. Depois um cinza claro, que resolvia o buraco e continuava sendo
-   * uma ilha: a quadra virava um tapete colorido largado num galpao.
-   *
-   * Num ginasio de verdade nao ha' piso "em volta da quadra" — a quadra e o
-   * salao sao a MESMA superficie, e a borda da quadra so' continua ate' a
-   * arquibancada. Por isso este e' o azul da propria quadra, e nao uma cor
-   * escolhida pra acompanhar ela.
+   * O chao em volta da quadra coberta (estadio e ginasio): a tinta da borda da
+   * propria quadra. Cinza de concreto lia como buraco ao lado de cor saturada, e
+   * num ginasio de verdade nao ha' piso "em volta" — e' a mesma superficie.
    */
   pisoDaArena: AZUL_DA_QUADRA,
 
@@ -1106,29 +1268,307 @@ export const COLORS = {
     laranja: 0xe2542f,
     amarelo: 0xf7c23a,
     marinho: 0x123a7a,
+    rosa: 0xe64c86,
   },
-  line: 0xf7f7f2,
-  post: 0x33383f,
+  /** O ginasio: tudo escuro e azulado, pra quadra ser a unica coisa clara. */
+  ginasio: {
+    degrau: 0x33436b,
+    assentoA: 0x2f74d6,
+    assentoB: 0xe8623a,
+    escada: 0x6d7fa8,
+    parede: 0x24315a,
+    paredeAlta: 0x18213f,
+    costela: 0x3c4d80,
+    teto: 0x0f1530,
+    viga: 0x44557f,
+    piso: [0x8a5a34, 0x6e4526],
+  },
+  /** A arquibancada da praia: madeira pintada de branco, tabuas azul e coral. */
+  arquibancadaDaPraia: {
+    corpo: 0xe8edf0,
+    assentoA: 0x2a7fd0,
+    assentoB: 0xff7a4d,
+    escada: 0xf7f2e6,
+    ferro: 0xc3ccd4,
+  },
+  /**
+   * A linha da praia e' AZUL, como a fita de verdade. Era branca, e branco em
+   * cima de areia no sol nao tem contraste nenhum: a linha do fundo do
+   * adversario — a que se mira — sumia.
+   */
+  line: 0x1f4fc4,
+  /** A espuma em volta do poste, e a cinta clara nela. */
+  post: 0xff6b3d,
+  cintaDoPoste: 0xfff3df,
+  /** A fita de cima da rede: escura, pra recortar tanto na areia quanto no mar. */
+  fitaDaRede: 0x14306e,
   home: 0x2970d1,
   away: 0xd94d38,
+} as const;
+
+/**
+ * A ORLA: o que faz a areia ser praia, e nao deserto.
+ *
+ * Ate' aqui a praia era areia lisa ate' o horizonte, sumindo numa nevoa
+ * branca — e o veredito de quem jogou foi "ta tudo feio". Faltava o que diz
+ * "praia" de longe: o mar, coqueiros, guarda-sois, morro no fundo, nuvem.
+ *
+ * Tudo isso e' SO' desenho, como o estadio: nao tem colisor, e o `Court` nao
+ * sabe que existe. Por isso mora sempre FORA de `LIMITE_DA_PRAIA` — quem
+ * passeia nunca atravessa um coqueiro — e o teste da orla confere isso.
+ *
+ * Vale so' no cenario AREIA.
+ */
+export const ORLA = {
   /**
-   * O par QUENTE/FRIO, que e' o que da' volume a uma cena.
-   *
-   * O sol era quase branco (0xfff7e6) e a luz de ceu um cinza-azulado morno:
-   * com os dois quase da mesma cor, a face iluminada e a face na sombra saiam
-   * do mesmo tom e o corpo ficava CHAPADO. Nao e' falta de luz, e' falta de
-   * diferenca entre as duas.
-   *
-   * Agora o sol e' ambar de fim de tarde e a luz de ceu e' azul de verdade. A
-   * mesma superficie ganha lado quente e lado frio, e e' dai que vem o relevo —
-   * a sombra deixa de ser "o mesmo, mais escuro" e passa a ser outra cor.
-   *
-   * `groundLight` e' o que a areia devolve por baixo: dourado, nao marrom, pra
-   * a sombra na areia nao virar um buraco cinza.
+   * Quanto o tom da areia varia em escala de metros (fracao da cor).
+   * Acima de ~0,1 a mancha vira sujeira; abaixo de 0,04 ninguem ve'.
    */
-  sunLight: 0xffe7b8,
-  skyLight: 0x6ba4de,
-  groundLight: 0xc49a63,
+  manchasDaAreia: 0.07,
+  /**
+   * Onde a agua encontra a areia, em z do MUNDO, na media.
+   *
+   * O mar fica do lado +Z, atras do adversario, que e' pra onde a camera de
+   * jogo olha: e' ali que ele aparece na tela, no alto do quadro, por cima da
+   * outra quadra. O limite de passeio acaba em z = 22; sobram 14 m de areia
+   * pra faixa dos guarda-sois e pra areia molhada.
+   */
+  linhaDaAgua: 36,
+  /** Quanto a linha da praia serpenteia (m). Reta, ela le' como borda de piscina. */
+  sinuosidade: 2.4,
+  /** Quanto a onda sobe e desce na areia (m), e em quanto tempo (s). */
+  vaiEVem: 1.8,
+  periodoDaOnda: 7.5,
+  /** A faixa de areia molhada antes da agua (m): onde a onda chega e volta. */
+  faixaMolhada: 4,
+  /** A cor da espuma. As da agua mudam com a hora: moram em `AMBIENTES`. */
+  espuma: 0xf4fbff,
+  /** A areia molhada: a mesma areia, mais escura e mais saturada. */
+  areiaMolhada: 0xc2a679,
+  /** Quantos de cada coisa. A semente fixa deixa a praia igual a cada carga. */
+  semente: 7341,
+  coqueiros: 46,
+  guardaSois: 14,
+  barracas: 5,
+} as const;
+
+/**
+ * O CAMPEONATO montado na areia: placas, arquibancada com gente, varal de
+ * luzes, torres de refletor e bandeiras em volta das quadras.
+ *
+ * Tudo e' medido a partir da ZONA LIVRE (os 4 m em volta da quadra) e nada
+ * entra nela: nenhuma destas coisas tem colisor pro atleta, e um banco ali
+ * seria atravessado no meio de um peixinho. Quem PASSEIA pela areia e'
+ * empurrado pra fora delas (`world/evento.ts`).
+ *
+ * O que manda no tamanho e' a camera de jogo. Ela ve' so' 2,5 graus acima do
+ * horizonte: a 28 m, nada acima de 5 m aparece. Por isso o varal tem 4,6 m — no
+ * alto do quadro, atras do adversario — e so' o mastro das torres entra na tela.
+ */
+export const EVENTO = {
+  /** Metros da zona livre ate' as placas, e o tamanho de cada uma. */
+  folgaDasPlacas: 0.7,
+  placa: { largura: 3.2, altura: 0.8, porLado: 4 },
+  arquibancada: {
+    fileiras: 3,
+    /** Fundura e altura de cada degrau (m). Gente sentada tem 40 cm de coxa e 40 de canela. */
+    fundo: 0.75,
+    degrau: 0.42,
+    /** Meia largura do espinhaco, entre os dois lados. */
+    espinhaco: 0.3,
+    meioComprimento: 6.5,
+    /** Das placas ate' o primeiro degrau: por aqui se passa andando. */
+    passagem: 1.75,
+    /** Entre uma pessoa e outra (m), e quanto dos lugares fica ocupado. */
+    assento: 0.62,
+    lotacao: 0.8,
+    /** O corredor da escada, no meio: meia largura. */
+    escada: 0.45,
+  },
+  /** Do banco ao alto da cabeca de quem esta' sentado (m). */
+  alturaDoPublico: 0.92,
+  /**
+   * `z` e' onde o cabo cruza atras da linha de fundo: ATRAS da camera de ombro
+   * (14,5 m) e fora do quadro da tatica. Entre a camera e a quadra, cada lampada
+   * apagada era um losango branco do tamanho do atleta.
+   */
+  varal: { altura: 4.6, alturaNoPublico: 5, barriga: 0.75, entreLampadas: 0.95, z: 17.2 },
+  torre: { altura: 9.5, z: 9.6 },
+  bandeira: { altura: 3.3, x: 7.9, z: 13.2 },
+} as const;
+
+/**
+ * O GINASIO: o salao fechado em volta da quadra coberta.
+ *
+ * Quem manda no tamanho sao as cameras: a tatica fica a 21 m da rede e a 10,5
+ * de altura, e as duas (a sua, e a de quem entra na sala online, do outro lado)
+ * tem que caber do lado de DENTRO da parede.
+ */
+export const GINASIO = {
+  meiaX: 19,
+  meiaZ: 25,
+  altura: 13,
+  arquibancada: {
+    fileiras: 6,
+    fundo: 0.82,
+    degrau: 0.44,
+    assento: 0.62,
+    lotacao: 0.86,
+    /** Meia largura de cada escada, e quantos blocos de cadeira cada lado tem. */
+    escada: 0.5,
+    /** Onde comeca o primeiro degrau, da rede ou do eixo da quadra (m), e ate' onde vai. */
+    lado: { comeco: 10.7, meioComprimento: 13.2, blocos: 3 },
+    fundoDaQuadra: { comeco: 16.4, meioComprimento: 9.2, blocos: 2 },
+  },
+  /** Do banco ao alto da cabeca (m). */
+  alturaDoPublico: 0.92,
+  /** A fita de propaganda na parede, acima da ultima fileira. */
+  fita: { y: 4.25, altura: 0.85, largura: 3.4 },
+  /** O placar de verdade, na parede de cada fundo. */
+  placar: { largura: 7.2, altura: 1.8, y: 4 },
+  /** Os fachos de luz: raio em cima e embaixo, e o quanto aparecem no ar. */
+  facho: { raioEmCima: 0.3, raioEmbaixo: 2.7, forca: 0.05 },
+} as const;
+
+/**
+ * A HORA DO DIA: a luz, o ceu, o mar e o acabamento da imagem, tudo junto.
+ *
+ * Uma receita por hora, e nao numeros soltos em cada modulo: a nevoa tem que
+ * ser da cor do ceu, a luz tem que vir de onde o sol esta', o mar reflete o
+ * horizonte. Mexer num sem os outros e' como a praia fica feia. Quem mistura
+ * uma hora na outra e' `world/ambiente.ts`.
+ *
+ * Os angulos sao da camera de jogo: AZIMUTE 0 e' pra onde ela olha (o mar),
+ * positivo pra direita da tela; ALTURA e' em graus acima do horizonte.
+ *
+ * O ASTRO (o que se ve' no ceu) e a LUZ (o que faz sombra) tem angulos
+ * separados de proposito. Sol encostado no mar e' lindo no ceu e pessimo como
+ * luz: a 3 graus a sombra tem 35 m e tudo que olha pra camera fica no escuro.
+ */
+export const AMBIENTES = {
+  dia: {
+    cores: {
+      horizonte: 0xbfe3f7, meio: 0x5fb2ea, zenite: 0x1b5fb8, astro: 0xfff1cf, nuvem: 0xffffff,
+      luz: 0xffecc8, doCeu: 0x79b0e6, doChao: 0xcfa877,
+      aguaRasa: 0x35c7c2, aguaFunda: 0x0f6db8, reflexo: 0x9fd0ee, cintilacao: 0xffffff, contorno: 0x9dbbe6,
+      sombras: 0x20407a, luzes: 0xfff2d6,
+    },
+    valores: {
+      astroAzimute: 150, astroAltura: 52, halo: 0.5, disco: 5, estrelas: 0,
+      luzAzimute: 145, luzAltura: 50, forcaDaLuz: 3.3, preenchimento: 1.05, sombra: 0.74,
+      nevoaPerto: 30, nevoaLonge: 230, escuro: 0, refletores: 0, cintila: 0.35, pisoDeLuz: 0.2,
+      exposicao: 1.14, saturacao: 1.1, contraste: 1.08, brilho: 0.28, vinheta: 0.14,
+    },
+  },
+  /**
+   * A hora dourada. O sol do ceu fica em cima do mar, na frente da camera; a
+   * LUZ vem do lado, um pouco de tras. Vindo de onde o sol esta', tudo que olha
+   * pra camera — inclusive o adversario inteiro — ficava na sombra.
+   */
+  tarde: {
+    cores: {
+      horizonte: 0xffd08c, meio: 0xf79a70, zenite: 0x4470c4, astro: 0xffd98a, nuvem: 0xffe0c2,
+      luz: 0xffcf9a, doCeu: 0x9fb2ee, doChao: 0xd6a583,
+      aguaRasa: 0x3fb3ad, aguaFunda: 0x1b5f9e, reflexo: 0x8fb6cc, cintilacao: 0xffd58c, contorno: 0xffc78a,
+      sombras: 0x33307c, luzes: 0xffe6b8,
+    },
+    valores: {
+      astroAzimute: 20, astroAltura: 9, halo: 0.7, disco: 9, estrelas: 0,
+      luzAzimute: 108, luzAltura: 30, forcaDaLuz: 3.5, preenchimento: 1.45, sombra: 0.74,
+      nevoaPerto: 34, nevoaLonge: 260, escuro: 0, refletores: 0.15, cintila: 1, pisoDeLuz: 0.24,
+      exposicao: 1.08, saturacao: 1.06, contraste: 1.08, brilho: 0.42, vinheta: 0.26,
+    },
+  },
+  /** O sol encostado no mar. Dura pouco de proposito: e' a passagem pra noite. */
+  crepusculo: {
+    cores: {
+      horizonte: 0xff9d70, meio: 0xc06292, zenite: 0x30307a, astro: 0xffb060, nuvem: 0xf0929a,
+      luz: 0xffb894, doCeu: 0x8f8ce6, doChao: 0xc09a98,
+      aguaRasa: 0x5c86ae, aguaFunda: 0x2f3f86, reflexo: 0xc9718c, cintilacao: 0xffa45e, contorno: 0xffa07a,
+      sombras: 0x3d2a86, luzes: 0xffd0a8,
+    },
+    valores: {
+      astroAzimute: 20, astroAltura: 2.4, halo: 1.3, disco: 10, estrelas: 0.2,
+      luzAzimute: 108, luzAltura: 22, forcaDaLuz: 2.6, preenchimento: 1.6, sombra: 0.62,
+      nevoaPerto: 34, nevoaLonge: 250, escuro: 0.3, refletores: 0.6, cintila: 1.3, pisoDeLuz: 0.26,
+      exposicao: 1.18, saturacao: 1.04, contraste: 1.06, brilho: 0.5, vinheta: 0.32,
+    },
+  },
+  /** Refletor aceso: a quadra e' a ilha de luz, e o resto da praia vira fundo. */
+  noite: {
+    cores: {
+      horizonte: 0x3a5478, meio: 0x1b2c4e, zenite: 0x0a1122, astro: 0xe9f0ff, nuvem: 0x34435f,
+      luz: 0xfff0d9, doCeu: 0x6680b8, doChao: 0x5f5548,
+      aguaRasa: 0x2a5c72, aguaFunda: 0x12283f, reflexo: 0x33496b, cintilacao: 0xd4e4ff, contorno: 0x9cbcff,
+      sombras: 0x1c2f5c, luzes: 0xfff0cf,
+    },
+    valores: {
+      astroAzimute: -17, astroAltura: 6.5, halo: 0.22, disco: 2.2, estrelas: 1,
+      luzAzimute: -125, luzAltura: 56, forcaDaLuz: 3.1, preenchimento: 0.8, sombra: 0.82,
+      nevoaPerto: 34, nevoaLonge: 220, escuro: 1, refletores: 1, cintila: 0.7, pisoDeLuz: 0.16,
+      exposicao: 1.12, saturacao: 1.04, contraste: 1.1, brilho: 0.6, vinheta: 0.4,
+    },
+  },
+  /** Dentro do ginasio nao ha' hora: luz de teto, branca, igual sempre. */
+  ginasio: {
+    cores: {
+      horizonte: 0x2a3550, meio: 0x2a3550, zenite: 0x2a3550, astro: 0xffffff, nuvem: 0xffffff,
+      luz: 0xfff4e2, doCeu: 0xa9c0dd, doChao: 0xb58a66,
+      aguaRasa: 0x35c7c2, aguaFunda: 0x1477c4, reflexo: 0xffffff, cintilacao: 0xffffff, contorno: 0xbcd0f0,
+      sombras: 0x20407a, luzes: 0xfff2d6,
+    },
+    valores: {
+      astroAzimute: 150, astroAltura: 52, halo: 0, disco: 0, estrelas: 0,
+      luzAzimute: 150, luzAltura: 66, forcaDaLuz: 2.9, preenchimento: 1.2, sombra: 0.6,
+      nevoaPerto: 60, nevoaLonge: 400, escuro: 0, refletores: 1, cintila: 0, pisoDeLuz: 0.2,
+      exposicao: 1.1, saturacao: 1.08, contraste: 1.06, brilho: 0.34, vinheta: 0.25,
+    },
+  },
+} as const;
+
+export const HORA = {
+  /**
+   * Quantas "horas" (de uma receita pra outra) o ceu anda por segundo, no
+   * maximo. Quando a hora passa com o placar, cada ponto empurra o ALVO e o ceu
+   * vai atras devagar: a luz mudar num estalo no meio do rally tira o olho da
+   * bola.
+   */
+  passo: 0.03,
+  /**
+   * Em que fracao do set a noite chega. Antes do fim: os ultimos pontos, que
+   * sao os que decidem, sao jogados de refletor aceso.
+   */
+  noiteEm: 0.72,
+  /**
+   * A luz e' longe assim (m). Perto demais, com o sol baixo, um coqueiro ficava
+   * ATRAS da luz e nao fazia sombra.
+   */
+  distanciaDaLuz: 62,
+  /**
+   * O alcance de cada refletor na areia (m): o retangulo claro em volta da
+   * quadra, a partir de quantos metros PRA DENTRO dele a luz comeca a cair, e
+   * em quantos metros pra fora ela acaba. Caindo ja' de dentro, o meio da
+   * quadra e' o ponto mais claro da tela — que e' onde esta' o jogo.
+   */
+  poca: { meiaLargura: 7, meioComprimento: 11, deDentro: 9, morre: 15 },
+} as const;
+
+/**
+ * O acabamento da imagem (`core/Imagem.ts`): brilho em volta do que e' muito
+ * claro, curva de cor e vinheta. So' no grafico ALTO.
+ */
+export const IMAGEM = {
+  /**
+   * A partir de quanto uma cor transborda em brilho. Acima de 1 de proposito:
+   * a areia no sol chega perto de 1, e com limiar menor a praia inteira
+   * embaca — brilho em tudo e' o mesmo que brilho em nada.
+   */
+  limiar: 1.15,
+  joelho: 0.5,
+  /** Quantas vezes a imagem e' reduzida a' metade. Cinco: 1080p vira 34 px, um halo de tela inteira. */
+  niveis: 5,
+  /** Suavizacao do alvo de cor (MSAA). */
+  amostras: 4,
 } as const;
 
 export const STORAGE_KEY = 'volei3d.save.v1';
@@ -1230,9 +1670,25 @@ export const SOM = {
    * malha e' mola, ver Physics), e cada passo avisaria. Sem o limite, uma
    * bola na rede vira metralhadora.
    */
-  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04 } as Record<string, number>,
+  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04, areia: 0.1 } as Record<string, number>,
+  /** De que forca de toque (0 a 1) em diante o golpe ganha o estalo e o grave por baixo. */
+  pancada: 0.55,
+  /**
+   * O fundo de cada lugar: ondas na praia, gente no ginasio e no estadio. Baixo:
+   * e' o que faz o silencio entre dois toques nao ser silencio de app.
+   */
+  fundo: { praia: 0.075, publico: 0.05, publicoCheio: 0.16 },
   /** Ultimos segundos do relogio de saque em que um bip avisa. */
   bipDoSaque: 3,
+  /**
+   * As palmas do PONTO DE JOGO, enquanto alguem segura a bola: o compasso comeca
+   * em `devagar` e aperta ate' `depressa` ao longo de `aperta` segundos. Os 8 s do
+   * relogio de saque passam disso; a CPU saca antes, e pega o meio do aperto.
+   *
+   * `corpo` e' quanto da festa de um ponto cada palma vale: da' pra ver a
+   * arquibancada pulsar junta sem ninguem se levantar de vez.
+   */
+  palmas: { primeira: 0.35, devagar: 0.6, depressa: 0.3, aperta: 4.5, corpo: 0.22 },
 } as const;
 
 /**
@@ -1242,6 +1698,7 @@ export const SOM = {
 export const VIBRACAO = {
   toque: 12,
   ataque: 28,
+  super: 60,
   pontoContra: 45,
 } as const;
 
@@ -1281,6 +1738,145 @@ export const RASTRO = {
    * 15 m de camera (medido na imagem); 0,08 ainda le' la' sem competir aqui.
    */
   raio: 0.08,
+} as const;
+
+/**
+ * O IMPACTO: o que faz um golpe forte PARECER forte.
+ *
+ * Nada aqui muda a jogada: a bola sai igual, com ou sem isto. O que muda e' o
+ * instante do contato — o mundo para por um piscar, a camera leva o tranco e a
+ * imagem puxa pro meio — e e' nele que o olho decide se aquilo foi uma pancada.
+ */
+export const IMPACTO = {
+  /** Velocidade de saida (m/s) em que a bola comeca a pesar, e em que pesa tudo. Passe fica abaixo. */
+  leve: 11,
+  cheio: 26,
+  /**
+   * A congelada, em segundos de relogio, no golpe cheio, e a escala do tempo
+   * nela. Oito centesimos sao cinco quadros: o olho sente e nao chega a "ver"
+   * uma pausa. Com 0,15 o jogo parecia engasgar.
+   */
+  congelada: 0.08,
+  escalaDaCongelada: 0.03,
+  /** O golpe do outro lado pesa menos: a pancada e' de quem bateu. */
+  doOutro: 0.55,
+  /** Quanto o tremor some por segundo. Com 2,6 o golpe cheio treme por 0,35 s. */
+  esfria: 2.6,
+  /** O tremor cheio: giro (rad) e deslocamento (m) da camera. */
+  giro: 0.022,
+  desloca: 0.09,
+  /** O soco da lente: quantos graus o FOV fecha, e em quanto tempo volta (1/s). */
+  soco: 4.5,
+  voltaDoSoco: 9,
+  /**
+   * A SUPER, de qualquer um dos dois lados: congela quase o dobro, e o mundo
+   * volta arrastando. Sao tres ou quatro por set — pode parar o jogo pra ser vista.
+   */
+  daSuper: { congelada: 0.14, escala: 0.4, duracao: 0.4, clarao: 1.6 },
+  /** Camera lenta de fim de set: escala, duracao (s de relogio) e o quanto demora pra voltar ao normal. */
+  ultimoPonto: { escala: 0.22, duracao: 1.5, volta: 0.5 },
+  /** Quanto a bola estica na velocidade cheia, e quanto amassa no contato (fracao do raio). */
+  estica: 0.3,
+  amassa: 0.34,
+  /** Quanto dura o amassado (s). */
+  tempoDoAmassado: 0.07,
+} as const;
+
+/**
+ * O FIM DO SET: da ultima bola na areia ate' a tela do resultado, e a camera que
+ * fica em volta de quem jogou enquanto ela esta' aberta. Ver `core/festa.ts`.
+ *
+ * Segundos de RELOGIO, contados da bola na areia: o mundo esta' em camera lenta
+ * nessa hora (`IMPACTO.ultimoPonto`), e em tempo de jogo tudo isto duraria o triplo.
+ */
+export const FESTA = {
+  /** A camera so' sai daqui: antes, o assunto ainda e' a bola. */
+  camera: 0.85,
+  /** Quanto ela leva pra chegar. */
+  viagem: 1.7,
+  /** A tela do resultado: a camera ja' parou, e da' pra ver a pessoa antes de ler numero. */
+  tela: 3.2,
+  /**
+   * A partir de quando um botao pula pro resultado. Mais cedo que isso, o clique
+   * ainda e' o de quem tentava salvar a ultima bola.
+   */
+  daPraPular: 1.1,
+
+  /** A altura da camera (m): na do peito quem ganhou fica grande. */
+  altura: 1.15,
+  /**
+   * O enquadramento: a quantos metros do corpo, pra que altura ela olha, e onde o
+   * corpo fica de lado a lado, de -1 (esquerda) a 1.
+   *
+   * Deitada, o resultado mora na metade da esquerda e a pessoa na da direita. Em pe'
+   * ele mora na metade de baixo: ela se afasta e olha pro chao, e a pessoa sobe.
+   */
+  deitado: { distancia: 4.3, olhar: 1.28, noQuadro: 0.45 },
+  emPe: { distancia: 5.6, olhar: -0.1, noQuadro: 0 },
+  /** Quanto o outro aparece ao lado de quem jogou (rad): menos que isto ele some atras do corpo. */
+  doOutro: 0.19,
+  /** Ate' onde ela vai, do centro da quadra (m): por dentro das placas do estadio (8,5 e 12,5). */
+  limiteX: 7.3,
+  limiteZ: 11.5,
+  /** O menor vao entre ela e a rede (m): do outro lado da malha a pessoa apareceria quadriculada. */
+  daRede: 1.2,
+  /** A volta lenta com a tela aberta: quanto (rad) e em que ritmo (rad/s). */
+  balanco: 0.08,
+  ritmo: 0.3,
+
+  /** Os pulos de alegria de quem ganhou o set: o primeiro, e de quanto em quanto (s de jogo). */
+  primeiroPulo: 0.2,
+  entrePulos: 1.1,
+
+  /** O papel picado: quantos de uma vez, e os que seguem caindo com a tela aberta (de quanto em quanto, s). */
+  papeis: 150,
+  papeisDepois: 9,
+  entrePapeis: 0.45,
+  /** Metade da area onde ele cai, em volta de quem ganhou (m). */
+  chuva: 4.5,
+
+  /** O publico no fim: a parte do `animo` cheio que ele mantem com a tela aberta. */
+  animo: 0.7,
+} as const;
+
+/** A cauda da bola: um risco curto atras dela, so' quando ela vem rapida. */
+export const CAUDA = {
+  /** Pontos guardados. Com 28, ate' a cauda da SUPER ganha um ponto por quadro a 60 qps. */
+  pontos: 28,
+  /** Quanto tempo cada ponto dura (s de jogo). */
+  dura: 0.24,
+  /** Aparece a partir desta velocidade (m/s) e fica cheia nesta outra. */
+  leve: 9,
+  cheia: 22,
+  /** Quanto ela tapa o que esta' atras; o resto soma, como luz. */
+  cobre: 0.55,
+  /** Sai do tamanho da bola e chega na largura cheia em tantos metros. */
+  abre: 0.8,
+  /** O expoente da ponta: 1 e' um triangulo, menos que isso ela afina so' no fim. */
+  ponta: 0.75,
+  /**
+   * A da SUPER: mais larga, mais comprida, e quase toda cobrindo. Somada ao ceu
+   * e ao mar claros a cor dela virava branco, e branco e' a cauda de qualquer um.
+   * `corpo` enche o miolo: em 1, de dia, a areia passava por tras e o rosa virava
+   * salmao.
+   */
+  daSuper: { largura: 2.1, dura: 0.42, cobre: 0.92, corpo: 2.6 },
+} as const;
+
+/**
+ * A areia que voa, o clarao do golpe e o papel picado: um desenho so', com um
+ * numero fixo de lugares. Passou do maximo, a mais velha cede o dela.
+ */
+export const PARTICULAS = {
+  maximo: 420,
+  /** A cada quantos metros de corrida o pe' joga areia pra tras. E' a passada do `Run`. */
+  passada: 1.15,
+  /** Abaixo desta velocidade (m/s) o pe' pisa sem levantar nada. */
+  corrida: 3.4,
+  /** Quanto dura o buraco que a bola deixa na areia (s de jogo). */
+  marca: 6,
+  /** De quanto em quanto tempo (s) sobe uma faisca de quem esta' com a SUPER pronta. */
+  faisca: 0.05,
 } as const;
 
 /**

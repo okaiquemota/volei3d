@@ -299,9 +299,9 @@ export class Animador {
  * as mesmas animacoes — e a conta do angulo e' o tipo de coisa que, duplicada,
  * fica certa num lugar e invertida no outro.
  *
- * NAO mexe em `gesto`, `marcaDoGesto` nem `segurandoBola`: toque e saque nao
- * sao assunto do Motor, sao do `Hitter` e do `Match`. Quem tem um preenche
- * depois; o banhista deixa como esta'.
+ * NAO mexe em `gesto`, `marcaDoGesto`, `segurandoBola` nem `humor`: toque, saque
+ * e ponto nao sao assunto do Motor, sao do `Hitter` e do `Match`. Quem tem um
+ * preenche depois; o banhista deixa como esta'.
  */
 export function estadoDoMotor(motor: Motor, out: EstadoDoCorpo): EstadoDoCorpo {
   _andar.copy(motor.velocidadeHorizontal);

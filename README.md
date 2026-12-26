@@ -14,7 +14,9 @@ Abre e joga: não tem instalador, não tem plugin, não tem barra de carregament
 > [RIP.volei3d-unity](https://github.com/okaiquemota/RIP.volei3d-unity) — ela
 > funcionava, mas cada build levava de 20 a 30 minutos num runner de CI, exigia
 > licença Unity e entregava dezenas de MB com tela de carregamento. Esta versão
-> compila em **um segundo** e entrega **151 KB comprimidos**.
+> compila em **menos de um segundo**. O código são **300 KB comprimidos**, e os
+> modelos (os 21 personagens e a quadra coberta) somam 4,5 MB, que chegam enquanto
+> o menu já está na tela.
 
 ---
 
@@ -49,19 +51,30 @@ cd servidor && npx wrangler dev --port 8787 --local
 | Passar | Toque rápido no clique esquerdo (ou `E`) |
 | Atacar por cima da rede | **Segurar** o clique esquerdo e soltar |
 | Levantar no próprio campo | **Clique direito** ou `R` |
+| Largar (bola curta, por cima do bloqueio) | `R` no ar, perto da rede |
+| Bloquear | Pular na rede, na frente da bola dele |
 | Sacar | Segure e solte o clique esquerdo — a carga vale aqui também |
-| Sair da quadra e andar pela areia | `Q` |
-| Entrar na quadra em que você está encostado | `E` |
+| Saque viagem | Carregar, pular e soltar no alto |
 | Mergulhar | `C` |
 | Câmera lenta | Segurar `Shift` |
 | Forçar o ataque com carga baixa | Segurar `F` no contato |
 | Trocar o enquadramento (ombro ↔ tática) | Roda do mouse |
+| Sair da quadra e andar pela areia | `Q` |
+| Entrar na quadra em que você está encostado | `E` |
+| Girar a câmera (só fora da quadra) | Mover o mouse |
+| Assistir outra quadra | `[` e `]` |
+| Voltar a câmera pra você | `Tab` |
+| Jogar de novo | `R`, na tela do fim |
+| Pausar / desempenho | `Esc` / `F3` |
+| Andar pelos menus | Setas, `Enter` confirma, `Esc` volta, `Q`/`E` troca a etapa nos adversários |
+| Ver a lista de teclas em quadra | `H` |
 
-**Ajustes:** dificuldade, cenário, resolução, **PARTIDA** (amistoso até 7, 11
-ou 15 pontos — o circuito é sempre 15), **SOM** (desligado, baixo, médio, alto) e
-**VIBRAÇÃO** (no celular). O som é sintetizado na hora, sem arquivo nenhum:
-toque na bola (mais forte quanto mais forte ela sai, abafado quando queima),
-quique, rede, apito, torcida no estádio e o bip dos últimos segundos do saque.
+**Ajustes:** dificuldade, cenário, **HORA** (dia, tarde, noite, ou anoitecendo com o
+placar), **GRÁFICOS**, resolução, **PARTIDA** (amistoso até 7, 11 ou 15 pontos — o
+circuito é sempre 15), som, tremor, vibração (no celular), dicas e teclas. O som é
+sintetizado na hora, sem arquivo nenhum: o toque (mais forte quanto mais forte a bola
+sai, abafado quando queima), o quique, a rede, o apito, o mar, o burburinho da
+arquibancada e as palmas no ponto de jogo.
 
 **Controle de videogame** (Xbox, PlayStation e genéricos que o navegador
 reconhece): analógico esquerdo corre, direito mira (e gira a câmera na areia),
@@ -72,44 +85,39 @@ LB/RB trocam a câmera, START pausa. Os menus andam pelo direcional e A/B.
 legendas e as dicas passam a mostrar a tecla escolhida.
 
 **Primeira partida:** dicas curtas aparecem na hora em que a coisa acontece
-(a barra de toque surgiu, a bola queimou, o terceiro toque chegou), uma vez
+(a bola vem chegando, a bola queimou, o terceiro toque chegou), uma vez
 cada. Desligáveis em AJUSTES → DICAS. Depois de cada ponto, o **rastro** do
 lance decisivo fica desenhado na quadra até o próximo saque.
 
-**No celular** (deitado): o polegar esquerdo em qualquer ponto da metade
+**No celular**, deitado ou em pé: o polegar esquerdo em qualquer ponto da metade
 esquerda vira um joystick — perto do centro anda, longe corre. **Tocar na quadra
 é o mouse**: o ponto tocado é a mira, segurar carrega o ataque, soltar bate.
-Botões à direita: PULAR, LEVANTAR, MERGULHO, LENTO e FORCAR (um toque rápido
-por cima da rede); no alto, pausa, sair/entrar e CAM. Na areia, arrastar o dedo
-gira a câmera.
-| Girar a câmera (só fora da quadra) | Mover o mouse |
-| Assistir outra quadra | `[` e `]` |
-| Voltar a câmera pra você | `Tab` |
-| Reiniciar | `R`, na tela de fim de jogo |
-| Pausar / desempenho | `Esc` / `F3` |
-| Andar pelos menus | Setas, `Enter` confirma, `Esc` volta, `Q`/`E` troca a etapa nos adversários |
-| Esconder o manual de teclas | `H` |
+Botões à direita: PULAR, LEVANTAR (que no ar vira LARGAR), MERGULHO, LENTO e FORCAR
+(um toque rápido por cima da rede); no alto, pausa, sair/entrar e CAMERA. Na areia,
+arrastar o dedo gira a câmera. No Android, entrar numa partida pelo navegador pede
+tela cheia e deita sozinho.
 
-As duas barras ficam no alto, logo abaixo do placar. `TOQUE` é o quanto *este*
-contato sairia limpo se você batesse agora; `FORÇA` é um **QTE**: ela varre e tem
-uma zona marcada perto do fim.
+**O que se lê no meio do lance mora no lance**, porque quem joga olha pra bola:
 
-A legenda de teclas é uma **faixa deitada no rodapé**. Era um painel de pé na
-lateral, e aquilo valia para a câmera antiga, alta e distante; com a câmera de
-ombro a quadra ocupa o meio do quadro e é *larga*, então a lateral deixou de ser
-vazia. O rodapé é o único pedaço do quadro onde nunca acontece nada — a areia
-logo à frente do jogador, atrás do próprio corpo dele. Ela lista **só teclas**; o que cada barra significa e como
-o rally funciona está no menu, em **COMO JOGAR**, que é texto pra ler uma vez.
-`H` esconde a legenda, e a preferência fica guardada.
+- **a hora de bater** é um anel em volta da bola. Ele aparece aberto antes de ela
+  chegar no seu braço, fecha com ela, e fica **dourado** na hora boa;
+- **a força** é um arco ao lado do seu atleta, com a zona marcada, e a câmera lenta é o
+  arco do outro lado;
+- **como saiu o toque** é uma palavra do lado de quem tocou: PERFEITO, NA PONTA,
+  QUEIMOU.
+
+Nos cantos fica só o que se consulta entre um ponto e outro: o placar em folhinhas,
+como o da mesa do juiz, com o retrato dos dois. A cada ponto as folhas viram e a onda
+do calçadão atravessa a tela na cor de quem fez.
 
 **A interface é de jogo, e não de formulário.** O menu é um mosaico de blocos à
-esquerda — CIRCUITO grande, AMISTOSO largo, ADVERSÁRIOS e MEU JOGADOR (com o
-seu retrato), AJUSTES e COMO JOGAR menores — sobre a praia de verdade, com a câmera dando uma volta lenta em torno
-da quadra. Ao começar uma partida a câmera **voa** de lá até atrás de você em
-1,3 s. O placar em quadra é de transmissão de TV, com a bolinha de quem saca; o
-ponto atravessa a tela numa faixa na cor de quem fez; o fim de jogo é uma faixa
-torta com VITÓRIA, DERROTA ou CAMPEÃO (com confete). Ver *A interface* em
-*Decisões que valem explicar*.
+esquerda — CIRCUITO grande, e em volta AMISTOSO, ONLINE, ADVERSÁRIOS, MEU JOGADOR (com
+o seu retrato), AJUSTES e COMO JOGAR — sobre a praia de verdade, com a câmera dando uma
+volta lenta em torno da quadra. Ao começar uma partida a câmera **voa** de lá até atrás
+de você em 1,3 s. No fim do set ela faz o caminho contrário: a última bola cai em câmera
+lenta, a câmera sai do lugar dela e vai até quem jogou, quem ganhou comemora, quem
+perdeu lamenta, e o resultado abre do lado com os números da partida. Ver *A interface*
+em *Decisões que valem explicar*.
 
 **O teclado anda pelos menus como num console.** As setas movem a seleção pelo
 **espaço** da tela (a seta pra direita vai pro bloco que está à direita), `Enter`
@@ -185,7 +193,7 @@ O set segue o ajuste PARTIDA de quem criou.
 
 ### O circuito
 
-O menu tem quatro botões de jogo. **CIRCUITO** é a carreira: três torneios em
+**CIRCUITO** é a carreira: três torneios em
 escada, e é o modo principal do jogo. **AMISTOSO** é a partida avulsa de sempre,
 contra a CPU na dificuldade que o menu diz. **ADVERSÁRIOS** mostra o elenco
 inteiro, com a ficha de cada um, e deixa desafiar qualquer um deles num
@@ -354,13 +362,28 @@ são escritos à mão (ver *As animações que o pack não tinha*). Quem deita o
 no mergulho e quem sobe no pulo continua sendo o `Motor`; a animação só dá a
 pose. E a **cabeça acompanha a bola** por cima de qualquer clipe (`olhar.ts`).
 
-**Cor.** O renderer usa tone mapping filmico (ACES). Sem ele o que passa de 1 é
-cortado seco, e a saturação morre justamente onde há mais luz — dois tons de
-areia iluminada chegam à tela como a mesma cor. O sol é âmbar e a luz de céu é
-azul: é a diferença entre as duas que desenha volume, não a quantidade de luz.
-E o céu é uma cúpula com degradê, com a névoa começando a 22 m — sem isso a
-areia rente aos pés e a vinte metros davam o mesmo pixel, e nada no quadro dizia
-o que estava longe.
+**A luz tem hora.** O padrão é o jogo começar no fim da tarde e **anoitecer com o
+placar**: nos últimos pontos a praia está escura e a quadra é uma ilha de luz debaixo
+do refletor. Também dá pra fixar dia, tarde ou noite. Cada hora é uma receita de cor
+(sol, céu, névoa, mar, sombra), e a regra é a mesma em todas: a luz é quente, o céu que
+preenche é azul, e é a diferença entre as duas que desenha volume.
+
+São sempre as **mesmas duas luzes**. No Three, acender ou apagar uma luz recompila todos
+os materiais e trava o quadro, então o sol de dia e o refletor de noite são a mesma: o
+que muda é cor, força e direção.
+
+**O acabamento.** Com GRÁFICOS em ALTO a cena é desenhada em HDR e um passe final cuida
+do brilho em volta do que passa do branco, da curva de cor (ACES) e da borda da tela. No
+BAIXO, que é o padrão no celular, a imagem vai direto.
+
+**A orla.** A praia tem mar: água rasa turquesa na beira, azul no fundo, a
+onda indo e voltando sobre uma faixa de areia molhada, com espuma na beira e
+nas cristas. Em volta das quadras, coqueiros, guarda-sóis, barracas de palha,
+uma serra de morros do lado de terra e uma ilha. E há um **campeonato**:
+arquibancadas com gente que levanta no ponto, placas, bandeiras, varal de luzes e
+torres. Tudo é geometria primitiva com cor por face, e nada disso entra na zona livre
+de quadra nenhuma (`world/orla.ts` e `world/evento.ts`, com teste). A areia tem
+ondulação de vento no relevo, manchas largas de tom e, dentro da quadra, marca de pisada.
 
 **Quadra.** 16 m × 8 m, medidas oficiais de vôlei de praia, rede a 2,24 m. Zona
 livre de 4 m em volta, que também é o limite de corrida dos atletas.
@@ -379,11 +402,11 @@ a regra de verdade. E o sacador tem **8 segundos**, como no vôlei de verdade: p
 adversário. Sem relógio, quem está perdendo simplesmente não saca, e não havia
 nada no jogo que o obrigasse.
 
-**Dois cenários, e a mesma quadra por baixo.** No menu dá pra escolher entre
-**AREIA**, a quadra desenhada por código que o jogo sempre teve, e **QUADRA**, um
-modelo low-poly por cima do mesmo campo. É uma *pele*: os colisores, os limites
-de corrida, o julgamento de dentro e fora e o limite da mira saem todos do
-`Court` e do config, e nenhum deles muda. Trocar de cenário troca o que se vê,
+**Três cenários, e a mesma quadra por baixo.** **AREIA** é a praia com três quadras,
+desenhada por código. **GINÁSIO** é uma quadra coberta, um modelo low-poly por cima do
+mesmo campo. **ESTÁDIO** é essa quadra no meio de uma arquibancada. É tudo *pele*: os
+colisores, os limites de corrida, o julgamento de dentro e fora e o limite da mira saem
+todos do `Court` e do config, e nenhum deles muda. Trocar de cenário troca o que se vê,
 nunca o que vale.
 
 O encaixe é uma sorte geométrica: o modelo é de quadra indoor (9 × 18 m) e o
@@ -393,19 +416,14 @@ por outra conta, porque a fita do modelo termina a 2,10 m e o colisor que para a
 bola está a 2,24: escalando tudo junto, a bola passaria por cima do desenho e
 bateria no nada.
 
-**O cenário QUADRA é uma partida, não um lugar.** Fundo, névoa e chão usam o
-**mesmo** branco, e o chão deixa de ser iluminado para chegar lá — a luz de céu é
-azulada, então material branco sob ela sai cinza. A quadra fica sozinha num vazio
-branco, sem horizonte.
+**O ginásio** é um salão escuro com a quadra acesa: arquibancada dos quatro lados, uma
+fita de propaganda, fachos descendo do teto e um placar na parede que marca o jogo de
+verdade. Ele já foi um vazio branco com a quadra boiando no meio.
 
-E existe **uma** quadra. As outras duas somem da cena e param de ser atualizadas,
-o que é o único jeito honesto de dizer "só existe esta": escondidas e ainda
-jogando, elas continuariam gastando quadro e mudando placar pelas costas. Junto
-somem as quatro teclas que pressupõem mais de um lugar — sair (`Q`), entrar
-(`E`), assistir a vizinha (`[` `]`) e voltar para a sua (`Tab`) — e a linha
-`NA PRAIA` da legenda sai com elas.
-
-No cenário AREIA nada disso muda: três quadras, praia inteira, livre para andar.
+No GINÁSIO e no ESTÁDIO existe **uma** quadra. As outras duas somem da cena e param de
+ser atualizadas, o que é o único jeito honesto de dizer "só existe esta": escondidas e
+ainda jogando, elas continuariam gastando quadro e mudando placar pelas costas. Junto
+somem as teclas que pressupõem mais de um lugar.
 
 Do modelo sai só o que compete com o jogo: a bola de enfeite, porque duas bolas
 em campo não são decoração, são o jogador procurando qual das duas está em jogo.
@@ -489,27 +507,44 @@ fraca e já desviada — quem bate de qualquer jeito não mira. Depois, **passou
 força despenca e a bola sai torta, tanto mais quanto mais passou; e no fim da
 barra o golpe escapa sozinho, porque segurar pra sempre não pode ser estratégia.
 
-Medido, mesma posição e mesmo contato, só mudando quando o dedo solta:
+Medido em 200 batidas por caso, com o mesmo contato e a mesma mira, só mudando quando o
+dedo solta:
 
-| | de pé | no ar |
+| | de pé, a 4 m da rede | no ar, a 1,5 m |
 |---|---|---|
-| na zona | 16,6 m/s, erra 0,85 m, 16/16 dentro | 20,1 m/s, erra 0,69 m |
-| passou | 15,9 m/s, erra 3,24 m, **11/16 dentro** | 18,0 m/s, erra 2,58 m |
+| na metade da barra | 13,4 m/s, erra 0,67 m | 20,1 m/s, erra 0,69 m |
+| **na zona** | 13,4 m/s, erra 0,24 m | **25,6 m/s, erra 0,25 m** |
+| passou | 13,6 m/s, erra 1,36 m | 22,0 m/s, erra 1,32 m |
+| fim da barra | 12,9 m/s, erra 2,40 m, **29% fora** | 18,1 m/s, erra 2,42 m, **30% fora** |
 
 Antes disso ela era um acumulador que saturava no topo: segurar mais não mudava
 uma linha.
 
 **Força vem de altura.** Acertar a zona não é tudo: com os pés no chão a bola
-precisa *subir* para passar da fita, e a rede trava a batida em ~16 m/s por mais
+precisa *subir* para passar da fita, e a rede trava a batida em ~14 m/s por mais
 perfeito que seja o tempo. Carregue correndo, **pule**, e solte na zona em cima
-da bola — dali a mesma carga sai a 20. Não é uma regra, é a geometria da rede
+da bola — dali a mesma carga sai a 25. Não é uma regra, é a geometria da rede
 cobrando.
+
+**As jogadas não têm botão.** Elas saem do que o corpo já está fazendo:
+
+- **Bloqueio**: pular na rede, na frente da bola. De frente, ela volta pro chão de quem
+  atacou; na ponta dos dedos, espirra pra cima e vira bola pra buscar.
+- **Largada**: levantar no ar, perto da rede. Uma bola curta que o bloqueio não pega,
+  porque é lenta demais — e que o peixinho busca.
+- **Saque viagem**: carregar, pular e soltar no alto. Chega mais cedo e erra mais.
+- **SUPER**: o medidor enche jogando bem — toque limpo, batida na zona, defesa, bloqueio,
+  ponto. Cheio, a próxima cortada solta **na zona** sai a 30 m/s, com fogo na bola. Quem
+  está do outro lado também enche a dele.
+
+Cada uma responde a outra: a cortada perde pro bloqueio, o bloqueio perde pra largada, a
+largada perde pro peixinho.
 
 **O toque tem qualidade.** Não basta alcançar a bola: conta *onde* ela está em
 relação ao seu corpo e *quão rápido* ela vem. Contato no corpo sai inteiro; na
 ponta do braço a mira espalha, o ataque perde força, e no fundo da escala a bola
-**queima** — sobe fraca e pra qualquer lado, e aí é correr atrás. A barra
-`TOQUE` sobe enquanto a bola chega, e o aviso depois diz como saiu.
+**queima** — sobe fraca e pra qualquer lado, e aí é correr atrás. O anel em volta da
+bola fecha enquanto ela chega, e a palavra ao lado do atleta diz como saiu.
 
 A ideia é do [Volleyball Unbound](https://store.steampowered.com/app/518040/Volleyball_Unbound__Pro_Beach_Volleyball/),
 onde o miolo é acertar o tempo do contato e bola alta ou rápida é mais difícil
@@ -526,14 +561,14 @@ escolha. Agora o anel azul vai até a zona livre inteira: dá pra mirar em cima 
 linha, e dá pra mirar fora. E toda batida espalha um pouco, mesmo a perfeita,
 porque ninguém acerta o mesmo centímetro duas vezes.
 
-O risco, medido em 20 ataques por caso:
+O risco, medido em 200 cortadas por caso:
 
-| mirando | com o tempo certo | tendo passado da zona |
+| mirando | na zona | tendo passado |
 |---|---|---|
-| no meio do fundo | 0/20 fora | 2/20 |
-| perto da linha | 2/20 | 8/20 |
-| **em cima da linha** | **3/20** | **8/20** |
-| um passo além | 20/20 | 20/20 |
+| no meio do fundo | 0% fora | 0% |
+| a 60 cm da linha | 0% | 23% |
+| **em cima da linha** | **43%** | **42%** |
+| 70 cm além | 100% | 70% |
 
 **Marcadores no chão.** O anel branco mostra onde a bola **vai cair** — e
 aperta conforme ela chega, então diz também *quando*. O anel azul mostra para
@@ -545,6 +580,9 @@ lendo.
 e joga como se joga vôlei: o primeiro toque **arma** perto da rede, o segundo é
 ataque. Usa exatamente a mesma física de toque que você — erra por ter erro, não
 por ter regra própria, e a dificuldade é um punhado de números em `config.ts`.
+
+**E ele joga tudo que você joga**: pula no bloqueio, larga, saca viagem e mergulha, cada
+coisa com a chance da ficha dele.
 
 **E ele julga bola fora.** Antes salvava tudo: corria atrás de bola que ia morrer
 um metro depois da linha e devolvia, dando de presente um ponto que já era dele.
@@ -568,71 +606,87 @@ src/
   main.ts               bootstrap: renderer e Game, nessa ordem
   core/
     Game.ts             laço principal; roda todas as arenas, aponta a câmera
-    Input.ts            teclado e mouse (sem pointer lock — a mira é no chão)
+    Input.ts            teclado, mouse, dedo e controle, tudo virando a mesma ação
     CameraRig.ts        câmera em 3ª pessoa, presa à quadra e não ao corpo
+    lente.ts            o campo de visão pra cada formato de tela — lógica pura
+    contato.ts          o anel na bola: quando bater — lógica pura
+    impacto.ts          tremor, congelada e câmera lenta dos golpes — lógica pura
+    festa.ts            o fim do set: os tempos e a câmera — lógica pura
+    Imagem.ts           o acabamento: HDR, brilho, curva de cor e vinheta
     ballistics.ts       solvers de arco e previsão de queda — lógica pura
     gpu.ts              detecta renderização por software e adapta
     ResolucaoAutomatica.ts a resolução AUTO: quando descer e quando subir
-    math.ts             clamp, lerp, damp, AABB, aleatórios
+    dicas.ts teclas.ts joystick.ts controleDeJogo.ts rastro.ts math.ts
   world/
     Arena.ts            uma partida, numa quadra, num lugar do mundo
     praia.ts            onde ficam as quadras — só dado, sem código
-    buildBeach.ts       o chão: um só, pro mundo inteiro
     Court.ts            a única fonte de verdade sobre geometria de jogo
+    Physics.ts          o integrador da bola e as colisões
+    ambiente.ts         a hora do dia: a receita de cada momento — lógica pura
+    Iluminacao.ts       o único que escreve cor de luz, céu, névoa e mar
+    luzDaHora.ts        a poça do refletor, de noite
+    buildBeach.ts       o chão: um só, pro mundo inteiro
+    orla.ts buildOrla.ts       o mar, a vegetação, as barracas e os morros
+    evento.ts buildEvento.ts   o campeonato em volta das quadras da praia
+    ginasio.ts buildGinasio.ts o salão coberto
     buildCourt.ts       linhas, postes e a saia da rede — e os colisores junto
     buildRede.ts        o desenho da rede: malha e fita seguindo o pano
     tecidoDaRede.ts     o pano da rede, uma membrana simulada — lógica pura
-    Physics.ts          o integrador da bola e as colisões
-    Markers.ts          os anéis de queda e de mira, no chão
-    textures.ts         areia, rede e bola desenhadas em canvas 2D
-    buildQuadraModelo.ts a pele do cenário QUADRA
-    buildEstadio.ts     a arquibancada do cenário ESTÁDIO
+    buildQuadraModelo.ts buildEstadio.ts  a pele da quadra coberta e a arquibancada
     buildPlacas.ts      o anel de propaganda em volta da quadra
-    buildTorcida.ts     a torcida sentada, achada por raycast
+    buildTorcida.ts     a torcida: senta, levanta e joga os braços no ponto
+    Markers.ts          os anéis de queda, de mira e da hora de bater
+    Particulas.ts CaudaDaBola.ts RastroDoLance.ts  areia, faísca, papel e riscos
+    buildSky.ts         o céu, o sol, a lua, as nuvens e as estrelas
+    textures.ts lampadas.ts pecas.ts chao.ts
   ball/Ball.ts          estado, eventos e previsão de queda
   players/
     Athlete.ts          base comum do humano e da IA
-    Motor.ts            corrida e pulo (cinemático: não empurra a bola)
-    Hitter.ts           manchete, levantamento, cortada e saque
+    Motor.ts            corrida, pulo e mergulho (cinemático: não empurra a bola)
+    Hitter.ts           como cada toque sai: da manchete à SUPER
+    carga.ts            a leitura da barra de força — lógica pura
     Human.ts            lê o input, mira no chão
+    AI.ts               prevê, persegue, arma, ataca e bloqueia
+    Fantoche.ts         o outro jogador, no online
     Banhista.ts         você fora da quadra, andando pela areia
-    controle.ts         a direção que o teclado pede, relativa à câmera
-    AI.ts               prevê, persegue, arma e ataca
-    buildAthlete.ts     o corpo low-poly
     corpos.ts           montar personagem: peças, encaixe, sorteio, save
     catalogoDeCorpos.ts GERADO: as peças de cada personagem do pack
     montarCorpo.ts      monta um corpo com as peças: uma malha, um esqueleto
     carregarCorpos.ts   carrega os 21 arquivos do pack
-    animacoes.ts        qual clipe tocar, dado o estado do corpo
-    Animador.ts         o AnimationMixer e as transições
-    poses.ts            pulo, mergulho, pouso e os toques, escritos à mão
+    animacoes.ts Animador.ts   qual clipe tocar, e as transições
+    poses.ts            os gestos do vôlei e da comemoração, escritos à mão
     olhar.ts            a cabeça acompanhando a bola, por cima do clipe
-  match/Match.ts        placar, saque, toques, fim de jogo — lógica pura
-  match/Circuito.ts     torneios, chave e carreira — lógica pura
-  match/personagens.ts  o ELENCO: os personagens e as notas deles
-  match/habilidade.ts   de notas de 1 a 10 pra números de jogo
-  match/salvar.ts       o progresso no localStorage, à prova de falha
+  match/
+    Match.ts            placar, saque, toques, fim de jogo — lógica pura
+    jogadas.ts          bloqueio, energia da SUPER, o nome do ponto — lógica pura
+    estatisticas.ts     os números da partida e a virada — lógica pura
+    Circuito.ts         torneios, chave e carreira — lógica pura
+    personagens.ts habilidade.ts   o ELENCO, e o que cada nota vira
+    salvar.ts           o progresso no localStorage, à prova de falha
+  online/               protocolo, relógio, previsão da bola e conexão
+  audio/                Som.ts (as receitas) e mixagem.ts (as contas)
   ui/
-    HUD.ts              placar de transmissão, saque e avisos, em DOM
-    Screens.ts          menu, sub-telas, pausa, fim de jogo, ajustes
+    HUD.ts hud.css      o que aparece durante o jogo
+    avisoDoToque.ts     a palavra que sai de cada toque — lógica pura
+    ControleDeToque.ts  joystick e botões do celular
+    telaDeitada.ts      tela cheia deitada, no navegador do Android
+    Screens.ts style.css  menu, sub-telas, pausa e ajustes
+    TelaDoFim.ts fim.css  o resultado, com os números da partida
+    TelaCircuito.ts TelaElenco.ts TelaJogador.ts  a chave, as cartas e o criador
+    retratos.ts         a foto do boneco 3D, pras cartas, ficha e placar
     navegacao.ts        setas, Enter e Esc nos menus, pela posição na tela
     PerfMeter.ts        o painel do F3
-    TelaCircuito.ts     desenha o circuito e a chave a partir do estado
-    TelaJogador.ts      MEU JOGADOR: as escolhas do criador
-    retratos.ts         a foto do boneco 3D, pras cartas, ficha e perfil
-    TelaElenco.ts       as cartas, a ficha e a tela ADVERSÁRIOS
-    style.css           tokens, componentes, HUD e telas
-    fontes.css          Barlow e Barlow Condensed, empacotadas
-scripts/
-  preparar-estadio.mjs  a receita que transforma o estádio cru em asset
-  asset-report.mjs      quanto pesa cada asset, nos dois builds
-tests/                  balística, regras, poses, assets, circuito e o elenco
+servidor/               as salas do modo ONLINE (Cloudflare Worker)
+android/                o app, empacotado pelo Capacitor
+scripts/                a preparação dos modelos, os ícones e os builds
+tests/                  a lógica pura inteira, as poses, os corpos e os assets
 ```
 
 `ballistics`, `Match`, `Court` e `Hitter` **não tocam em nada de render** — nem
 `Mesh`, nem `Material`, nem `Scene`, nem geometria. Eles usam o Three só como
 biblioteca de vetores (`Vector3`, `Matrix4`), que roda no Node como qualquer
-outra. É por isso que essa parte tem teste e o resto não.
+outra. Tudo que está marcado como lógica pura segue a mesma regra, e é por isso que
+essa parte tem teste.
 
 ---
 
@@ -686,8 +740,10 @@ outra. É por isso que essa parte tem teste e o resto não.
   a carga cheia.
 - **Um buffer de 0,18 s guarda o clique adiantado.** Sem ele o jogo parece
   travado justamente quando o jogador acertou o tempo.
-- **Nenhum arquivo binário no repositório.** Textura é canvas 2D, geometria é
-  primitiva do Three. É por isso que o build de arquivo único funciona inteiro.
+- **Nenhuma imagem e nenhum som no repositório.** Textura é canvas 2D, som é
+  sintetizado e a praia inteira é primitiva do Three. De fora vêm só os modelos dos
+  personagens, da quadra coberta e do estádio, comprimidos o bastante pro build de
+  arquivo único levar tudo dentro.
 - **A quantidade de luzes nunca muda depois que o jogo carrega**, e os shaders
   são compilados antes da partida. No Three, qualquer um dos dois fora de hora
   trava o quadro.
@@ -705,7 +761,8 @@ for (let t = 0; t < 10; t += 1 / 60) __VOLEI.update(1 / 60);
 
 O pack de personagens traz `Idle`, `Walk`, `Run` nas quatro direções — e nada de
 vôlei. Faltavam pulo, mergulho, manchete, levantamento, ataque (de pé), cortada
-(no ar), saque, o pouso depois do salto e a espera do saque com a bola na mão.
+(no ar), largada, bloqueio, saque, o pouso depois do salto, a espera do saque com a bola
+na mão e as reações: vibrar no ponto, comemorar o set e lamentar.
 
 Elas estão em **`poses.ts`**, como número e comentário, do mesmo jeito que o
 resto do projeto é escrito. O que torna isso viável é o formato: a pose **não**
@@ -744,7 +801,7 @@ tocou a bola depois de tocar — o `Hitter` resolve e a bola sai no mesmo quadro
 sem aviso prévio. Quem faz o papel da armada é a própria mistura entre clipes,
 curta de propósito: uma armada de 0,2 s faria a bola sair antes da mão chegar.
 
-E os seis são desenhados por **silhueta**, não por anatomia. A primeira versão
+E todos são desenhados por **silhueta**, não por anatomia. A primeira versão
 tinha cada pose certa isolada e mesmo assim quatro delas liam como "levantou os
 dois braços" à distância da câmera — o erro não estava em nenhuma pose, estava na
 falta de contraste entre elas. Hoje o braço livre da cortada vai para o quadril e
@@ -792,6 +849,10 @@ porque é o que combina com uma praia ao sol:
   opção, aba, item da pausa. Quem aprende numa tela lê as outras.
 - **Botão é paralelogramo**, recortado com `clip-path` e não inclinado com `skew`:
   a forma corre, o texto fica reto.
+- **Em quadra, papel e tinta.** O placar são folhinhas brancas de número escuro, como o
+  da mesa do juiz, e a cada ponto a onda do calçadão atravessa a tela. É o único gesto
+  alto: o resto fica quieto, porque quem joga olha pra bola. E uma cor diz uma coisa só
+  — dourado é a hora, ciano é a câmera lenta, rosa é a SUPER.
 - **A praia viva atrás de tudo.** O véu é escuro à esquerda, onde o menu mora, e
   aberto à direita, onde a câmera gira devagar em volta da quadra.
 
@@ -824,14 +885,13 @@ cada.** Tudo que pesava era futebol. Jogando fora gol e alambrado, o modelo cai
 para 124 mil triângulos; quantização e meshopt fazem o resto (4,2 MB → 1,5 MB, e
 o decoder já vem com o three, em 29 kB).
 
-Dentro da arquibancada vai a **mesma quadra do cenário QUADRA** — o estádio é a
+Dentro da arquibancada vai a **mesma quadra do GINÁSIO** — o estádio é a
 vizinhança dela, não um substituto. Dá para **sair da quadra com `Q`** e andar
 pelo piso da arena, até o anel de placas.
 
 A laje azul do modelo **some** neste cenário: com o chão já daquele azul ela não
 desenha mais nada, e o topo dela — praticamente na altura do chão do mundo —
-deixava um retângulo tracejado de z-fighting em volta da quadra. No QUADRA ela
-continua, porque ali o chão é branco e a borda é o que separa a quadra do vazio.
+deixava um retângulo tracejado de z-fighting em volta da quadra.
 
 O piso passou por dois erros antes de acertar, e os dois eram sobre **contexto**:
 primeiro o cinza da laje do modelo (um buraco quase preto ao lado de uma quadra
@@ -865,17 +925,12 @@ duas moedas — a arquibancada do modelo não é regular (degrau mais fundo, esc
 no meio, canto chanfrado), e `ESTADIO.escala` já mudou três vezes, o que
 reescreveria a tabela a cada vez.
 
-São ~1.000 pessoas em **dois desenhos**: um `InstancedMesh` para os corpos e
-outro para as cabeças. Separados de propósito — `instanceColor` é uma cor por
-instância, então uma pessoa inteira numa geometria só sairia monocromática, e
-mil pílulas coloridas não leem como gente.
-
-Elas **balançam** parado e **pulam a cada ponto**. O movimento mexe só na
-translação da matriz de instância (índices 12, 13 e 14, que numa `Matrix4` em
-ordem de coluna *são* a translação): giro e escala nunca mudam, então recompor
-mil matrizes por quadro seria refazer a mesma conta para chegar no mesmo
-resultado. Cada pessoa tem fase própria — é o que separa uma torcida de um corpo
-de baile.
+São ~1.000 pessoas em **um desenho**: uma malha de gente instanciada, em que cada vértice
+sabe se é camisa, pele, cabelo ou bermuda, e o shader escolhe a cor daquela pessoa. Cada
+vértice carrega também **duas poses**, a sentada e a de pé com os braços pro alto. No
+ponto a placa de vídeo mistura uma na outra, e o processador não mexe em ninguém. Uma em
+cada cinco pessoas só olha: torcida que levanta inteira é coreografia. A mesma torcida
+senta na praia e no ginásio.
 
 E há uma **ordem** entre os quatro raios em volta da quadra, cada um morando num
 arquivo diferente, que tem teste porque nada no código obriga os quatro a
@@ -952,12 +1007,12 @@ a política de privacidade e o que falta fazer no Play Console estão em
 
 ## Desempenho
 
-A cena é leve: 37 desenhos por quadro na praia (três quadras, com a passada de
-sombra), 37 no ginásio e 64 no estádio. Se o fps estiver ruim, **a primeira
-pergunta não é sobre o jogo: é quem está desenhando.** O `F3` mostra o
-renderizador e acende em vermelho quando o navegador caiu para software
-(SwiftShader, llvmpipe, WARP). Nesse estado cada pixel sai da CPU e nenhuma
-otimização de shader muda a ordem de grandeza.
+A cena é leve: 69 desenhos por quadro na praia (três quadras com gente, mar e
+arquibancada, já com a passada de sombra), 49 no ginásio e 66 no estádio, e dez a mais
+com o acabamento em ALTO. Se o fps estiver ruim, **a primeira pergunta não é sobre o
+jogo: é quem está desenhando.** O `F3` mostra o renderizador e acende em vermelho quando
+o navegador caiu para software (SwiftShader, llvmpipe, WARP). Nesse estado cada pixel sai
+da CPU e nenhuma otimização de shader muda a ordem de grandeza.
 
 **A resolução é AUTO por padrão**: o jogo baixa a resolução quando o quadro pesa
 e sobe quando sobra, entre 50% e 100%. Só desce quando o peso é de pixel — com o
@@ -987,34 +1042,29 @@ próprio `shadow.radius`, com a mesma cara na câmera de jogo, a uma fração do
 custo — medido, o quadro caiu para um oitavo na praia e no ginásio. A conta e a
 bancada estão no `CLAUDE.md`.
 
-O estádio é o cenário mais caro: a arquibancada tem 124 mil triângulos e a
-torcida mais 50 mil (1005 pessoas). É geometria, que placa de vídeo come fácil;
-num notebook sem placa dedicada, a praia e o ginásio rodam melhor.
+O estádio é o cenário mais caro em geometria: 276 mil triângulos por quadro, contra 187
+mil na praia e 165 mil no ginásio. Placa de vídeo come isso fácil. O que pesa num
+computador sem placa dedicada é o acabamento: GRÁFICOS em BAIXO é o primeiro ajuste a
+mexer.
 
 ---
 
 ## Ideias pro próximo fim de semana
 
-- Som: toque, quique na areia, apito. O `Audio.ts` do rpk.fps é a fundação.
 - Duplas, em vez de um contra um.
 - Final do circuito em **melhor de três sets** (21, 21, 15), como no vôlei de
   praia de verdade. Hoje toda partida é um set de 15; mudar isso é mexer no
   `Match`, que é lógica testada, e merece ser feito com calma.
-- Estatística por partida (aces, cortadas, defesas): o `Hitter` já sabe qual foi
-  a ação de cada toque, falta contar.
 - Mais quadras, e com gente diferente em cada uma. Na praia do municipal, as
   outras quadras poderiam ser os OUTROS jogos da chave, com os personagens de
   verdade — hoje eles são simulados, e as quadras vizinhas são CPU sem nome.
 - Você também com ficha: pontos de treino ganhos no circuito pra subir as suas
   notas.
-- Multiplayer de verdade: hoje as outras quadras são bots. As partes puras
-  (`Match`, `Court`, `ballistics`, `Physics`) já rodariam num servidor Node sem
-  mudança; o que falta é `Athlete` e `Ball` pararem de importar render.
-- Placas de patrocínio nas âncoras que a quadra já cria.
+- No online, achar adversário sem precisar do código de um amigo.
 
 ## Créditos
 
-O cenário **QUADRA** usa o modelo *[Volleyball court](https://sketchfab.com/3d-models/volleyball-court-1d42899e76374926869d370a222be1c3)*,
+O cenário **GINÁSIO** usa o modelo *[Volleyball court](https://sketchfab.com/3d-models/volleyball-court-1d42899e76374926869d370a222be1c3)*,
 de **Konstantin**, sob [CC Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 O cenário **ESTÁDIO** usa *[Low Poly Football Stadium](https://sketchfab.com/3d-models/low-poly-football-stadium-c5b5277cebf647fd863f3b37da118c9b)*,

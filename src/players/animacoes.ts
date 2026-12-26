@@ -18,6 +18,7 @@ import type { Acao } from './Hitter';
  *
  * `cortada` e `ataque` sao a mesma batida por cima, e ja' foram o mesmo clipe:
  * a cortada saia de perna reta no ar. Agora a do ar tem pernas proprias.
+ * `viagem` e `super` sao cortadas: o corpo e' o mesmo, muda de onde e a quanto.
  */
 export const CLIPE_DO_TOQUE: Readonly<Record<Acao, string>> = {
   manchete: 'Manchete',
@@ -25,6 +26,17 @@ export const CLIPE_DO_TOQUE: Readonly<Record<Acao, string>> = {
   cortada: 'Cortada',
   ataque: 'Ataque',
   saque: 'Saque',
+  largada: 'Largada',
+  bloqueio: 'Bloqueio',
+  viagem: 'Cortada',
+  super: 'Cortada',
+};
+
+/** O que o corpo mostra depois do ponto. Quem decide e' `reacoesAoPonto` (`match/jogadas.ts`). */
+export type Humor = 'vibra' | 'comemora' | 'lamenta';
+
+export const CLIPE_DO_HUMOR: Readonly<Record<Humor, string>> = {
+  vibra: 'Vibra', comemora: 'Comemora', lamenta: 'Lamenta',
 };
 
 /** O que o corpo esta' fazendo agora. Tudo sai do `Motor` e do `Hitter`. */
@@ -54,6 +66,8 @@ export interface EstadoDoCorpo {
   pousando: boolean;
   /** Esperando pra sacar, com a bola na mao. Ver `camadaDoCorpo`. */
   segurandoBola: boolean;
+  /** Comemorando ou lamentando o ponto. So' aparece no corpo parado: andando, as pernas mandam. */
+  humor: Humor | null;
   /** Modulo da velocidade horizontal, em m/s. */
   velocidade: number;
   /**
@@ -131,7 +145,10 @@ export function clipeDoCorpo(estado: EstadoDoCorpo, anterior = ''): string {
   // recolhidas justamente pra poder substituir o `Pulo` la' em cima.
   if (estado.gesto) return CLIPE_DO_TOQUE[estado.gesto];
 
-  if (!estado.noChao) return 'Pulo';
+  // Quem pula comemorando nao esta' indo a' bola: o V dos bracos continua no ar,
+  // e o pouso nao recolhe eles.
+  const emFesta = estado.humor === 'comemora';
+  if (!estado.noChao) return emFesta ? 'SaltoDeFesta' : 'Pulo';
 
   /**
    * O pouso so' vale abaixo da corrida.
@@ -140,10 +157,12 @@ export function clipeDoCorpo(estado: EstadoDoCorpo, anterior = ''): string {
    * correndo pra proxima bola deslizaria agachado pela areia. Correndo, a
    * propria corrida e' o amortecimento.
    */
-  if (estado.pousando && estado.velocidade < CORRENDO) return 'Aterrissagem';
+  if (estado.pousando && !emFesta && estado.velocidade < CORRENDO) return 'Aterrissagem';
 
   const andando = anterior === 'Walk' || Object.hasOwn(CENTRO_DA_CORRIDA, anterior);
-  if (estado.velocidade < PARADO - (andando ? FOLGA_DO_PARADO : 0)) return 'Idle';
+  if (estado.velocidade < PARADO - (andando ? FOLGA_DO_PARADO : 0)) {
+    return estado.humor ? CLIPE_DO_HUMOR[estado.humor] : 'Idle';
+  }
 
   const a = estado.anguloDoAndar;
   const correndo = estado.velocidade >= CORRENDO - (Object.hasOwn(CENTRO_DA_CORRIDA, anterior) ? FOLGA_DA_CORRIDA : 0);

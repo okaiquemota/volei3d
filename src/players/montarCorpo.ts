@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CATALOGO, FAMILIAS, PECAS, parteDe, type Familia, type Peca, type Visual } from './corpos';
 import { medirPassos } from './Animador';
-import { montarClipes, RECEITAS } from './poses';
+import { fecharPunhos, montarClipes, RECEITAS } from './poses';
+import { porPocaDeLuz } from '../world/luzDaHora';
 
 /**
  * Monta o corpo de um `Visual` com as pecas do pack.
@@ -100,6 +101,39 @@ export const MALHA_DO_CORPO = 'corpo';
  */
 export const ESFERA_DO_CORPO: Readonly<THREE.Sphere> = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.5);
 
+/**
+ * O acabamento de todo corpo: um piso de luz e um fio de contorno.
+ *
+ * As cores do pack sao escuras, e o lado da sombra de um atleta caia perto do
+ * preto. O PISO acende uma parte da propria cor (a mesma saida da arquibancada:
+ * "o preto nao era cor, era luz"). O CONTORNO clareia a face que esta' de lado
+ * pra camera, mais em cima que embaixo, como o ceu faz num corpo na praia — e'
+ * ele que recorta o adversario da malha da rede.
+ *
+ * Uniformes de um objeto so', e nao campos do material: quem muda a hora do dia
+ * troca a cor aqui, e vale pra todo corpo sem recompilar nada.
+ */
+export const ACABAMENTO_DO_CORPO = {
+  piso: { value: 0.2 },
+  contorno: { value: new THREE.Color(0.62, 0.74, 0.9) },
+};
+
+function darAcabamento(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  // Quem anda pela praia de noite sai da poca do refletor, e o corpo escurece.
+  porPocaDeLuz(shader);
+  shader.uniforms.pisoDeLuz = ACABAMENTO_DO_CORPO.piso;
+  shader.uniforms.corDoContorno = ACABAMENTO_DO_CORPO.contorno;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float pisoDeLuz;\nuniform vec3 corDoContorno;')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        float deLado = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+        float praCima = 0.5 + 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        totalEmissiveRadiance += diffuseColor.rgb * pisoDeLuz
+          + corDoContorno * (0.25 + diffuseColor.rgb) * pow(deLado, 3.0) * praCima * praCima;
+      }`);
+}
+
 const ehCabelo = (nome: string): boolean => /^(Hair|Moustache)/.test(nome);
 const IDENTIDADE = new THREE.Matrix4();
 const _cor = new THREE.Color();
@@ -120,6 +154,7 @@ export class Corpos {
     this.material.name = MALHA_DO_CORPO;
     this.material.color.setRGB(1, 1, 1);
     this.material.vertexColors = true;
+    this.material.onBeforeCompile = darAcabamento;
   }
 
   /**
@@ -173,7 +208,7 @@ export class Corpos {
       // As receitas foram afinadas no homem; a mulher e' posada com ele de
       // referencia (ver `apontar`, em poses.ts). O homem vem primeiro em FAMILIAS.
       const referencia = familia === 'masculino' ? undefined : prontas.masculino?.esqueleto;
-      const animacoes = [...base.animations, ...montarClipes(esqueleto, RECEITAS, referencia)];
+      const animacoes = [...base.animations, ...fecharPunhos(montarClipes(esqueleto, RECEITAS, referencia), base.animations)];
       medirPassos(esqueleto, animacoes);
       prontas[familia] = {
         esqueleto, animacoes, partes, repouso, prontas: new Map(), ossos: [], inversas: [], conferida: [],

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { SOM } from '../src/config';
 import {
-  Limitador, bipDoSaque, intensidadeDoQuique, intensidadeDoToque, vibracaoDoToque, volumeDoNivel,
+  Limitador, bipDoSaque, compassoDasPalmas, intensidadeDoQuique, intensidadeDoToque, vibracaoDoToque, volumeDoNivel,
 } from '../src/audio/mixagem';
 
 /**
@@ -57,7 +58,20 @@ test('o bip do saque toca uma vez por segundo, so nos ultimos tres', () => {
   assert.equal(bipDoSaque(null, 2), null);
 });
 
+test('as palmas do ponto de jogo apertam o compasso, e nao viram zumbido', () => {
+  let antes = Infinity;
+  for (let t = 0; t <= 8; t += 0.5) {
+    const agora = compassoDasPalmas(t);
+    assert.ok(agora <= antes && agora >= SOM.palmas.depressa, `${agora.toFixed(2)} s aos ${t} s`);
+    antes = agora;
+  }
+  assert.equal(antes, SOM.palmas.depressa);
+});
+
 test('ataque vibra mais que passe', () => {
   assert.ok(vibracaoDoToque('ataque') > vibracaoDoToque('manchete'));
   assert.equal(vibracaoDoToque('saque'), vibracaoDoToque('cortada'));
+  assert.equal(vibracaoDoToque('bloqueio'), vibracaoDoToque('cortada'));
+  assert.equal(vibracaoDoToque('largada'), vibracaoDoToque('manchete'));
+  assert.ok(vibracaoDoToque('super') > vibracaoDoToque('cortada'));
 });
