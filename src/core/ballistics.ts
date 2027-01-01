@@ -167,6 +167,24 @@ export function folgaSobreARede(posLocal: THREE.Vector3, velLocal: THREE.Vector3
   return menor;
 }
 
+/** Onde a bola cruza o plano da rede (z = 0 local). Falso se ela nao chega la' antes do chao. */
+export function ondeCruzaARede(posLocal: THREE.Vector3, velLocal: THREE.Vector3, out: THREE.Vector3): boolean {
+  if (posLocal.z * velLocal.z >= 0) return false;
+  _simPos.copy(posLocal);
+  _simVel.copy(velLocal);
+  const lado = Math.sign(posLocal.z);
+  for (let t = 0; t < 8; t += PASSO) {
+    out.copy(_simPos);
+    passoDaBola(_simPos, _simVel, PASSO);
+    if (_simPos.z * lado <= 0) {
+      out.lerp(_simPos, out.z / (out.z - _simPos.z));
+      return true;
+    }
+    if (_simPos.y < 0) return false;
+  }
+  return false;
+}
+
 /**
  * Corrige o alvo pelo erro que o arrasto introduz.
  *

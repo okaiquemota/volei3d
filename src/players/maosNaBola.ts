@@ -23,7 +23,7 @@ type Ponto = readonly [number, number, number];
  * Do centro da bola ate' cada punho, em metros, no espaco do corpo (+X esquerda, +Y
  * cima, +Z frente). Direito e esquerdo; sem o esquerdo, o golpe e' de uma mao so'.
  */
-export const PUNHOS: Readonly<Record<Acao, readonly [Ponto, Ponto | null]>> = {
+export const PUNHOS: Readonly<Record<Acao | 'tocaAqui', readonly [Ponto, Ponto | null]>> = {
   // A plataforma: ela bate no antebraco, um palmo antes da mao.
   manchete: [[-0.03, -0.13, 0.06], [0.03, -0.13, 0.06]],
   // Os dedos em volta dela, por baixo e por tras.
@@ -35,10 +35,12 @@ export const PUNHOS: Readonly<Record<Acao, readonly [Ponto, Ponto | null]>> = {
   largada: [[-0.02, -0.13, -0.09], null],
   bloqueio: [[-0.09, -0.08, -0.13], [0.09, -0.08, -0.13]],
   saque: [[0, -0.14, -0.08], null],
+  // Aqui nao ha' bola: e' a palma na palma do parceiro.
+  tocaAqui: [[0, -0.09, -0.04], null],
 };
 
 /** Quem espalma vira a mao pra bola; na manchete ela segue o antebraco. */
-const ESPALMA: ReadonlySet<Acao> = new Set(['levantamento', 'ataque', 'cortada', 'super', 'viagem', 'largada', 'bloqueio']);
+const ESPALMA: ReadonlySet<Acao | 'tocaAqui'> = new Set(['levantamento', 'ataque', 'cortada', 'super', 'viagem', 'largada', 'bloqueio']);
 
 /** Do quadril ao ombro, e do tornozelo ao bico do pe', em metros. */
 const TRONCO = 0.48;
@@ -51,7 +53,7 @@ const ALTURA_DO_TORNOZELO = 0.085;
 export interface PedidoDeToque {
   /** Onde a bola encontra as maos, em mundo. */
   readonly bola: THREE.Vector3;
-  acao: Acao;
+  acao: Acao | 'tocaAqui';
   /** De 0 a 1, o quanto as maos ja' sao da bola, e o quanto o corpo. Ele sai antes: pesa mais. */
   maos: number;
   corpo: number;

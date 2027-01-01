@@ -175,6 +175,7 @@ export class AIPlayer extends Athlete {
     this.faltaPraPular = Infinity;
 
     if (this.sacando) this.atualizarSaque(dt);
+    else if (this.tarefa) this.andarSozinho(this.tarefa);
     else if (this.humor && !this.rally.rallyVivo) this.mostrarOHumor(dt);
     else {
       this.atualizarAlvoDeCorrida(dt);

@@ -753,7 +753,7 @@ const SALTO_DE_ATAQUE: Receita = {
  * TOCA AQUI — a mao direita vai no alto, ao encontro da do parceiro.
  *
  * Os dois ficam de frente, e a direita de um fica na frente da esquerda do outro:
- * por isso a mao puxa pro meio. Quem junta as duas no mesmo ponto e' `Alcance`.
+ * por isso a mao puxa pro meio. Quem junta as duas no mesmo ponto e' `MaosNaBola`.
  */
 const TOCA_AQUI: Receita = {
   nome: 'TocaAqui',

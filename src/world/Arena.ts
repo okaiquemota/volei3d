@@ -8,6 +8,7 @@ import type { Corpos } from '../players/montarCorpo';
 import { camisasDosTimes } from '../players/corpos';
 import type { Athlete } from '../players/Athlete';
 import { Dupla } from '../players/Dupla';
+import { EntrePontos } from '../players/EntrePontos';
 import { Human } from '../players/Human';
 import { Court, oposto, sinalDe, type Side } from './Court';
 import { PASSO } from './Physics';
@@ -63,6 +64,8 @@ export class Arena {
   /** Todo mundo que esta' jogando, os de casa primeiro. Refeita so' quando alguem troca. */
   atletas: readonly Athlete[] = [];
   private duplas: readonly Dupla[] = [];
+  /** O que todo mundo faz enquanto o proximo saque nao vem. */
+  readonly entrePontos: EntrePontos;
 
   private readonly descartaveis: Array<{ dispose(): void }> = [];
 
@@ -140,6 +143,8 @@ export class Arena {
 
     this.match = new Match(this.court, this.ball, this.home, this.away, eventos);
     this.rally.match = this.match;
+    this.entrePontos = new EntrePontos(this.court, this.ball, this.match);
+    this.match.prontoPraSacar = () => this.entrePontos.pronto;
 
     this.ball.aoTocar = (por) => {
       const quem = this.quemTocou() ?? this[por.side];
@@ -434,6 +439,7 @@ export class Arena {
   update(dt: number): void {
     this.recomecarSeAcabou(dt);
     this.match.update(dt);
+    this.entrePontos.update(dt, this.atletas, this.duplas);
     for (const d of this.duplas) d.update();
     for (const a of this.atletas) a.update(dt);
     this.darEspaco();
@@ -482,6 +488,8 @@ export class Arena {
    * E' empurrao, como o da rede, e so' em bot — ninguem tira voce do caminho.
    */
   private darEspaco(): void {
+    // Batendo as maos eles ficam mais perto que isto.
+    if (this.match.estadoAtual === 'intervalo') return;
     for (const { dono, jogadores: [a, b] } of this.duplas) {
       if (!a.motor.noChao || !b.motor.noChao) continue;
       _empurrao.subVectors(a.posicao, b.posicao);
@@ -629,6 +637,7 @@ export class Arena {
   /** Cada um no seu lugar, de pe' e com a pose assentada: e' como a quadra fica atras do menu. */
   recompor(): void {
     for (const a of this.atletas) {
+      a.tarefa = null;
       a.aoTerminarOPonto();
       // De uma vez: atras do menu o mundo nao anda, e a mistura entre os clipes
       // ficaria parada no meio.
@@ -667,7 +676,7 @@ export class Arena {
   private atualizarMarcadores(): void {
     // Acabou o set: a bola que ainda quica nao e' de ninguem.
     const acabou = this.match.vencedor !== null;
-    this.marcarQueda(acabou || this.ball.presa || this.ball.parada);
+    this.marcarQueda(acabou || !this.match.emJogo || this.ball.presa || this.ball.parada);
 
     const humano = this.humano;
     const vale = !acabou && humano !== null

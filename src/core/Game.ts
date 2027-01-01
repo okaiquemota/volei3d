@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI_SKILL, ATAQUE, ATHLETE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, FESTA, IMPACTO, MATCH, ONLINE, PASSEIO, RASTRO, SOM, SURFACE, TOQUE, VIBRACAO, type AiSkill } from '../config';
+import { AI_SKILL, ATAQUE, ATHLETE, CAMERA, CELULAR, COLORS, COURT, ESTADIO, FESTA, IMPACTO, INTERVALO, MATCH, ONLINE, PASSEIO, RASTRO, SOM, SURFACE, TOQUE, VIBRACAO, type AiSkill } from '../config';
 import { Input } from './Input';
 import { Tempo } from './Tempo';
 import { CameraRig } from './CameraRig';
@@ -34,6 +34,7 @@ import {
   aplicarAtleta, aplicarCorpo, aplicarDiscreto, direcaoParaFio, fotografarAtleta, pontoParaFio,
 } from '../online/sincronia';
 import { lerCarga } from '../players/carga';
+import { levarProLugar } from '../players/EntrePontos';
 import { Fantoche } from '../players/Fantoche';
 import { direcaoDoTeclado, miraDoPonteiro } from '../players/controle';
 import { lerVirada, linhasDoFim, numerosDoFio, numerosParaFio, type NumerosDeUmLado } from '../match/estatisticas';
@@ -194,6 +195,9 @@ interface EstadoOnline {
   /** A barra de forca, simulada aqui (ver `Comando.k`). */
   carga: number;
   carregando: boolean;
+  /** O botao ja' estava apertado quando o saque veio pra mim: so' vale depois de solto. */
+  soltaPrimeiro: boolean;
+  sacava: boolean;
   /** A foto de que a bola desenhada saiu, e o quanto o desenho ainda difere da previsao nova. */
   baseDaBola: Foto | null;
   erroDaBola: THREE.Vector3;
@@ -206,6 +210,9 @@ interface EstadoOnline {
   placarVisto: string;
   saqueVisto: string;
   estadoVisto: string;
+  /** Segundos de intervalo, contados aqui; e se na ultima foto a bola estava na mao de alguem. */
+  intervaloHa: number;
+  bolaVista: boolean;
   /** A mira do visitante, em mundo, pro anel dele. Null = sem mira. */
   mira: THREE.Vector3 | null;
 }
@@ -479,6 +486,8 @@ export class Game {
   private superEstavaPronta = false;
   /** O ultimo grito da dupla que ja' passou pela tela (`Dupla.gritos`), e a ultima chamada. */
   private gritosOuvidos = 0;
+  /** O que ja' se ouviu do intervalo, e de que quadra. Ver `ouvirOIntervalo`. */
+  private readonly doIntervalo = { arena: null as Arena | null, batidas: 0, pegadas: 0, arremessos: 0 };
   private chamadaOuvida: Dupla['chamada'] = null;
   /** O que o parceiro vai dizer do ponto, e daqui a quantos segundos. */
   private fala = { texto: '', em: 0, vez: 0 };
@@ -1430,9 +1439,9 @@ export class Game {
       papel, conexao, codigo, jogando: false, visualDoOutro: null,
       entrada: null, remoto: null, desdeAFoto: 0, sons: [0, 0, 0], eco: -1,
       fotos: new BufferDeFotos(), relogio: new RelogioDoAnfitriao(), colocacaoVista: -1,
-      toquesVistos: 0, carga: 0, carregando: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
+      toquesVistos: 0, carga: 0, carregando: false, soltaPrimeiro: false, sacava: false, baseDaBola: null, erroDaBola: new THREE.Vector3(),
       comando: comandoParado(), desdeOComando: 0,
-      comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', estadoVisto: '', mira: null,
+      comandoMudou: false, sonsVistos: null, placarVisto: '', saqueVisto: '', estadoVisto: '', intervaloHa: 0, bolaVista: true, mira: null,
     };
     this.screens.estadoOnline('esperando', codigo, papel === 'anfitriao'
       ? 'Mande este codigo pro seu amigo. A partida comeca quando ele entrar.'
@@ -1681,7 +1690,7 @@ export class Game {
     const ultima = o.fotos.ultima;
     const foto = o.relogio.pronto ? o.fotos.amostrar(o.relogio.instanteDoDesenho(agora)) : null;
     if (foto) this.aplicarFoto(foto, arena);
-    if (ultima) this.seguirAPartida(ultima, arena);
+    if (ultima) this.seguirAPartida(ultima, arena, dt);
     if (this.festa) {
       this.conduzirAFesta(this.festa, dt);
       arena.away.motor.update(dt);
@@ -1698,10 +1707,11 @@ export class Game {
     const meu = arena.away;
     const vale = meu.sacando || arena.court.ladoDe(arena.ball.posicao) === 'away';
     if (this.festa) arena.esconderMarcadores();
-    else arena.marcadoresDeFora(ultima?.bp ?? true, vale ? o.mira : null, o.carregando ? o.carga / ATAQUE.cargaMaxima : 0);
+    else arena.marcadoresDeFora(ultima?.e !== 'rally' || ultima.bp, vale ? o.mira : null, o.carregando ? o.carga / ATAQUE.cargaMaxima : 0);
     this.rig.update(dt);
     if (this.festa) this.andarAFesta(this.festa, dt);
-    this.sentirOChao(dt, dt, arena, ultima?.bp ?? true, ultima?.e === 'rally');
+    const parada = ultima?.bp !== false || o.intervaloHa > INTERVALO.reacao;
+    this.sentirOChao(dt, dt, arena, parada, ultima?.e === 'rally');
   }
 
   /** O que vem do passado, interpolado: o atleta do outro, o placar, o saque, os sons. */
@@ -1750,7 +1760,7 @@ export class Game {
    * quantos toques, que gesto. O corpo e' meu — com uma excecao: quando a
    * partida me COLOCA num lugar (saque, fim de ponto), eu vou pra la'.
    */
-  private seguirAPartida(ultima: Foto, arena: Arena): void {
+  private seguirAPartida(ultima: Foto, arena: Arena, dt: number): void {
     const o = this.online!;
     const meu = arena.away;
     const v = ultima.away;
@@ -1771,10 +1781,35 @@ export class Game {
       o.estadoVisto = ultima.e;
     }
     arena.rally.emJogoLa = ultima.e === 'rally' || ultima.e === 'esperandoSaque';
+    this.voltarProLugar(ultima, arena, dt);
     // A primeira foto traz os toques que ja' foram: nao sao novidade.
     if (primeira) this.ultimoToqueVisto = meu.hitter.toques;
     this.avisarQualidadeDoToque(meu);
     this.mostrarEnergia(arena, meu);
+  }
+
+  /**
+   * O intervalo de quem entrou na sala: o meu corpo vai pro lugar dele do mesmo jeito
+   * (`EntrePontos`), e a mao de quem saca sobe quando a bola vem chegando.
+   */
+  private voltarProLugar(ultima: Foto, arena: Arena, dt: number): void {
+    const o = this.online!;
+    const meu = arena.away;
+    const euSaco = ultima.sq === 'away';
+    const saca = arena[ultima.sq];
+    if (ultima.e !== 'intervalo') {
+      o.intervaloHa = 0;
+      arena.home.vaiPegarABola = meu.vaiPegarABola = false;
+      if (meu.tarefa && (ultima.e !== 'esperandoSaque' || meu.sacando || meu.chegou())) meu.tarefa = null;
+      return;
+    }
+    if (ultima.bp && !o.bolaVista && o.intervaloHa > 0) this.som.pegou();
+    o.bolaVista = ultima.bp;
+    o.intervaloHa += dt;
+    levarProLugar(meu, euSaco, euSaco, o.intervaloHa, MATCH.pointBreak - o.intervaloHa);
+    const { x, z } = arena.ball.posicao;
+    const perto = Math.hypot(x - saca.posicao.x, z - saca.posicao.z) < INTERVALO.arremesso.maoNoAlto * 12;
+    saca.vaiPegarABola = ultima.bp || (perto && arena.ball.velocidade.y < 0 && o.intervaloHa > INTERVALO.reacao);
   }
 
   /**
@@ -1793,18 +1828,24 @@ export class Game {
     const input = this.input;
 
     const dir = direcaoDoTeclado(input, this.camera, _dirOnline);
-    m.moverPara(dir);
-    const bolaPresa = o.fotos.ultima?.bp ?? true;
-    if (!bolaPresa && c.ladoDe(arena.ball.posicao) === 'away') {
-      m.encarar(_vOnline.subVectors(arena.ball.posicao, m.posicao));
-    } else {
-      m.encarar(c.direcaoParaRede('away', _vOnline));
+    const quer = dir.lengthSq() > 1e-4;
+    if (quer && arena.rally.emJogo) meu.tarefa = null;
+    const tarefa = meu.tarefa;
+    if (tarefa && (tarefa.semEscolha || !quer)) meu.andarSozinho(tarefa);
+    else {
+      m.moverPara(dir);
+      const bolaPresa = o.fotos.ultima?.bp ?? true;
+      if (!bolaPresa && c.ladoDe(arena.ball.posicao) === 'away') {
+        m.encarar(_vOnline.subVectors(arena.ball.posicao, m.posicao));
+      } else {
+        m.encarar(c.direcaoParaRede('away', _vOnline));
+      }
     }
     if (input.wasPressed('Space')) m.pular();
 
     // A barra, com a regra do `Human`: enche segurando, no teto sai sozinha,
     // o mergulho mata a carga. Cada aperto novo comeca do zero.
-    const tq = input.isMouseDown(0) || input.isDown('KeyE');
+    const tq = this.tocando(meu);
     if (input.wasPressed('KeyC') && !meu.sacando && m.livre && m.noChao) {
       m.mergulhar(dir);
       o.carga = 0;
@@ -1819,6 +1860,19 @@ export class Game {
     if (meu instanceof Fantoche) meu.carga = o.carregando ? o.carga : null;
 
     m.update(dt);
+  }
+
+  /**
+   * O botao de tocar do visitante, com a regra do `Human`: o dedo que ficou na barra desde
+   * o ponto anterior nao saca. Sem isto a barra enchia aqui e o anfitriao nao sacava.
+   */
+  private tocando(meu: Athlete): boolean {
+    const o = this.online!;
+    const apertado = this.input.isMouseDown(0) || this.input.isDown('KeyE');
+    if (!apertado) o.soltaPrimeiro = false;
+    else if (meu.sacando && !o.sacava) o.soltaPrimeiro = true;
+    o.sacava = meu.sacando;
+    return apertado && !o.soltaPrimeiro;
   }
 
   /**
@@ -1897,7 +1951,7 @@ export class Game {
       if (input.wasPressed('KeyC')) { cmd.n[1]++; instante = true; }
       if (input.wasMousePressed(2) || input.wasPressed('KeyR')) { cmd.n[2]++; instante = true; }
     }
-    const tq = jogando && (input.isMouseDown(0) || input.isDown('KeyE'));
+    const tq = jogando && this.tocando(arena.away);
     const fc = jogando && input.isDown('KeyF');
     // Soltar o toque e' o instante do ataque: vai na hora, como o pulo.
     if (tq !== cmd.tq || fc !== cmd.fc) instante = true;
@@ -2442,6 +2496,7 @@ export class Game {
     if (this.player) this.avisarQualidadeDoToque(this.player);
     this.mostrarEnergia(foco, this.minhaArena === foco ? this.player : null);
     this.ouvirOParceiro(foco, dt);
+    this.ouvirOIntervalo(foco);
     this.atualizarDicas(dt);
     const relogio = this.minhaArena?.match.segundosParaSacar ?? null;
     this.hud.relogioDoSaque(relogio);
@@ -2457,7 +2512,7 @@ export class Game {
     this.rig.update(dtJogo);
     // No relogio, e por cima do `rig`: a camera da festa nao e' a do jogo.
     if (this.festa) this.andarAFesta(this.festa, dt);
-    this.sentirOChao(dtJogo, dt, foco, foco.ball.presa, foco.match.rallyVivo);
+    this.sentirOChao(dtJogo, dt, foco, foco.ball.presa || foco.entrePontos.devolvendo, foco.match.rallyVivo);
   }
 
   /**
@@ -2682,6 +2737,21 @@ export class Game {
       }
     }
     if (this.fala.em > 0 && (this.fala.em -= dt) <= 0 && !this.festa) this.hud.fala(this.fala.texto);
+  }
+
+  /** As maos que se batem e a bola que volta pra mao, na quadra que esta' na tela. */
+  private ouvirOIntervalo(arena: Arena): void {
+    const { batidas, pegadas, arremessos } = arena.entrePontos;
+    const o = this.doIntervalo;
+    if (o.arena === arena) {
+      if (batidas > o.batidas) this.som.maos();
+      if (pegadas > o.pegadas) this.som.pegou();
+      if (arremessos > o.arremessos) this.particulas.quique(arena.ball.posicao, 0, 0, 0.12);
+    }
+    o.arena = arena;
+    o.batidas = batidas;
+    o.pegadas = pegadas;
+    o.arremessos = arremessos;
   }
 
   /** O ponto acabou de sair: escolhe o que o parceiro vai dizer dele. */

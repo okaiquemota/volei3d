@@ -326,6 +326,22 @@ export class Som {
     this.rajada(ctx, 'bandpass', 2200, 0.9, 0.08 + 0.1 * forca, 0.3, 1.6);
   }
 
+  /** Dois parceiros batendo as maos: o estalo da palma, sem bola nenhuma no meio. */
+  maos(): void {
+    const ctx = this.pronto('maos');
+    if (!ctx) return;
+    this.rajada(ctx, 'bandpass', 1350, 0.9, 0.5, 0.001, 0.06);
+    this.rajada(ctx, 'bandpass', 2700, 1.3, 0.28, 0.001, 0.03, ctx.currentTime + 0.005);
+  }
+
+  /** A bola chegando na mao de quem saca: abafado, quase so' o couro. */
+  pegou(): void {
+    const ctx = this.pronto('maos');
+    if (!ctx) return;
+    this.rajada(ctx, 'lowpass', 950, 0.5, 0.3, 0.002, 0.06);
+    this.tom(ctx, 'sine', 185, 92, 0.26, 0.09);
+  }
+
   /**
    * A arquibancada batendo palma junta. Cinco estalos espalhados em 45 ms: num so'
    * seria uma pessoa batendo palma muito alto. O grave e' o pe' na madeira.

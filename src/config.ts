@@ -1067,11 +1067,11 @@ export interface AiSkill {
 }
 
 export const AI_SKILL: Record<'facil' | 'normal' | 'dificil', AiSkill> = {
-  facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.4, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85,
+  facil: { reactionDelay: 0.34, positionError: 1.15, aimError: 2.0, spikeChance: 0.2, serveDelay: 1.1, attackForce: 0.15, forcaDoSaque: 0.15, chanceDeArmar: 0.35, defesa: 0, margemDeFora: 0.85,
     chanceDeLargada: 0.06, chanceDeBloquear: 0, chanceDeViagem: 0, chanceDeMergulhar: 0.1, visao: 0 },
-  normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 1.1, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4,
+  normal: { reactionDelay: 0.18, positionError: 0.55, aimError: 1.1, spikeChance: 0.45, serveDelay: 0.8, attackForce: 0.3, forcaDoSaque: 0.3, chanceDeArmar: 0.7, defesa: 0.2, margemDeFora: 0.4,
     chanceDeLargada: 0.1, chanceDeBloquear: 0.2, chanceDeViagem: 0.15, chanceDeMergulhar: 0.3, visao: 0.35 },
-  dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.8, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15,
+  dificil: { reactionDelay: 0.08, positionError: 0.22, aimError: 0.5, spikeChance: 0.7, serveDelay: 0.55, attackForce: 0.55, forcaDoSaque: 0.55, chanceDeArmar: 0.9, defesa: 0.4, margemDeFora: 0.15,
     chanceDeLargada: 0.12, chanceDeBloquear: 0.45, chanceDeViagem: 0.5, chanceDeMergulhar: 0.6, visao: 1 },
 };
 
@@ -1182,10 +1182,12 @@ export const MATCH = {
   /** Toques permitidos por lado antes da bola cruzar a rede. */
   maxTouches: 3,
   /**
-   * Pausa entre o ponto e o proximo saque. Cabem nela a espera da faixa, a faixa
-   * inteira (as duas abaixo) e um instante com o rastro do lance sozinho.
+   * Pausa entre o ponto e o proximo saque, no minimo. Cabem nela a espera da faixa, a
+   * faixa inteira (as duas abaixo) e um instante com o rastro do lance sozinho.
    */
   pointBreak: 2.1,
+  /** Quanto a mais ela estica por quem ainda vem vindo sacar. Passou disto, ele aparece la'. */
+  esperaPeloSacador: 1.8,
 
   /**
    * Segundos pra sacar depois que a bola vai pra mao.
@@ -1208,6 +1210,36 @@ export const MATCH = {
   announcement: 1.45,
   /** Pausa de uma quadra de bots entre uma partida e a proxima. */
   descansoEntrePartidas: 6,
+} as const;
+
+/**
+ * Entre um ponto e o proximo saque (`players/EntrePontos.ts`), em segundos desde o ponto.
+ */
+export const INTERVALO = {
+  /** Reagindo parados: e' o instante em que se ve' de quem foi o ponto. */
+  reacao: 0.5,
+  /**
+   * A volta pro lugar, em fracao da corrida de cada um: de um trote de 2,9 m/s a uma
+   * corrida de 5,9. O passo sai do caminho e do tempo que falta, menos esta `folga`.
+   */
+  passo: { calmo: 0.45, depressa: 0.9 },
+  folga: 0.25,
+  /**
+   * A dupla bate as maos se esta' a menos de `ateOnde` metros: mais que isso, o saque
+   * esperaria por eles. Quem levou o ponto faz isso uma vez em cada duas. O braco comeca
+   * a subir com os dois a `braco` metros do lugar; as maos se encontram `contato` segundos
+   * depois, que e' o tempo de chegar, e em `dura` cada um ja' vai pro seu lado.
+   */
+  maos: { ateOnde: 5, perdendo: 0.5, desiste: 1.6, passo: 4.8, braco: 0.5, contato: 0.24, dura: 0.44 },
+  /**
+   * A bola volta num arco: `base` mais o que a distancia pede. A mao de quem saca sobe
+   * `maoNoAlto` segundos antes, e a bola termina de assentar nela em `assenta`. Se a
+   * rede esta' no caminho, passa longe da fita, por baixo da malha ou por fora do poste.
+   */
+  arremesso: {
+    base: 0.5, porMetro: 0.05, minimo: 0.7, maximo: 1.4, maoNoAlto: 0.45, assenta: 0.12,
+    daRede: { fita: 0.4, malha: 0.25, lado: 0.4 },
+  },
 } as const;
 
 /**
@@ -1887,7 +1919,7 @@ export const SOM = {
    * malha e' mola, ver Physics), e cada passo avisaria. Sem o limite, uma
    * bola na rede vira metralhadora.
    */
-  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04, areia: 0.1, grito: 0.25 } as Record<string, number>,
+  intervaloMinimo: { toque: 0.05, quique: 0.12, rede: 0.35, ui: 0.04, areia: 0.1, grito: 0.25, maos: 0.05 } as Record<string, number>,
   /** De que forca de toque (0 a 1) em diante o golpe ganha o estalo e o grave por baixo. */
   pancada: 0.55,
   /**

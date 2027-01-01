@@ -383,11 +383,12 @@ test('duas CPUs jogam uma partida inteira com as jogadas todas, e ninguem trava'
     let pontos = 0;
     arena.match.eventos.pontoFeito = () => { pontos++; };
     arena.match.comecar();
-    for (let i = 0; i < 60 * 60 * 5; i++) {
+    // Dez minutos: em cinco, dois ralis compridos ja' faziam a mesma partida passar ou nao.
+    for (let i = 0; i < 60 * 60 * 10; i++) {
       arena.update(QUADRO);
       for (const quem of [arena.home, arena.away]) if (quem.hitter.ultimaAcao) vistas.add(quem.hitter.ultimaAcao);
     }
-    assert.ok(pontos >= 12, `${pontos} pontos em cinco minutos`);
+    assert.ok(pontos >= 24, `${pontos} pontos em dez minutos`);
     for (const acao of ['saque', 'manchete', 'cortada', 'largada', 'bloqueio', 'super']) assert.ok(vistas.has(acao), `nunca saiu ${acao}: ${[...vistas]}`);
   } finally {
     Math.random = sorteio;

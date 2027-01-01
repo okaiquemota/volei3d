@@ -74,6 +74,15 @@ const ESPERAS: ReadonlySet<string> = new Set(['Pronto', 'ProntoNaRede']);
 const CICLOS: ReadonlySet<string> = new Set(['Walk', 'Run', 'Run_Back', 'Run_Left', 'Run_Right']);
 
 /**
+ * Passos completos (os dois pes) por segundo, no minimo e no maximo.
+ *
+ * O ciclo toca na velocidade em que o pe' no chao fica parado NO CHAO. A corrida do pack
+ * anda 3 m/s e o atleta corre a 6,5: tocada sempre igual, ele patinava metade do caminho.
+ * O teto e' de perna de gente: a 6,5 m/s o pe' pediria 2,7, e a perna vira um borrao.
+ */
+const CADENCIA = { minima: 0.55, maxima: 2.2 } as const;
+
+/**
  * Em que ponto de cada ciclo o pe' esquerdo pisa, de 0 a 1. Por clipe, e
  * medido uma vez por familia (`medirPassos`).
  *
@@ -83,28 +92,40 @@ const CICLOS: ReadonlySet<string> = new Set(['Walk', 'Run', 'Run_Back', 'Run_Lef
  * no chao continua no chao.
  */
 const PISADA = new WeakMap<THREE.AnimationClip, number>();
+/** Quantos metros o corpo anda num ciclo inteiro, se o pe' nao escorregar. */
+const PASSADA = new WeakMap<THREE.AnimationClip, number>();
+/** O pe' a menos disto (m) do ponto mais baixo dele esta' apoiado. */
+const APOIADO = 0.03;
 
 /**
- * Mede a pisada de cada ciclo, no esqueleto em repouso, e devolve o repouso.
+ * Mede a pisada e a passada de cada ciclo, no esqueleto em repouso, e devolve o repouso.
  * Roda uma vez por familia, onde as clipes nascem (`Corpos.deArquivos`).
  */
 export function medirPassos(raiz: THREE.Object3D, clipes: readonly THREE.AnimationClip[]): void {
   const pe = raiz.getObjectByName('FootL');
   if (!pe) return;
   const mixer = new THREE.AnimationMixer(raiz);
-  const p = new THREE.Vector3();
   for (const clipe of clipes) {
     if (!CICLOS.has(clipe.name)) continue;
     const acao = mixer.clipAction(clipe).play();
-    let menor = Infinity;
-    let pisada = 0;
+    const ondes: THREE.Vector3[] = [];
     for (let i = 0; i < 60; i++) {
       mixer.setTime((clipe.duration * i) / 60);
       raiz.updateMatrixWorld(true);
-      const y = pe.getWorldPosition(p).y;
-      if (y < menor) { menor = y; pisada = i / 60; }
+      ondes.push(pe.getWorldPosition(new THREE.Vector3()));
     }
-    PISADA.set(clipe, pisada);
+    const baixo = Math.min(...ondes.map((o) => o.y));
+    PISADA.set(clipe, ondes.findIndex((o) => o.y === baixo) / 60);
+    // Apoiado, o que o pe' anda pra tras e' o que o corpo anda pra frente.
+    let andou = 0;
+    let quadros = 0;
+    ondes.forEach((o, i) => {
+      const depois = ondes[(i + 1) % 60]!;
+      if (Math.max(o.y, depois.y) > baixo + APOIADO) return;
+      andou += Math.hypot(depois.x - o.x, depois.z - o.z);
+      quadros++;
+    });
+    PASSADA.set(clipe, (andou / Math.max(1, quadros)) * 60);
     acao.stop();
   }
   mixer.stopAllAction();
@@ -188,11 +209,23 @@ export class Animador {
 
     this.trocar(clipeDoCorpo(estado, this.nomeAtual), reiniciar);
     this.trocarCamada(camadaDoCorpo(estado));
+    this.acertarOPasso(estado.velocidade);
     this.misturar(dt);
     this.misturarCamadas(dt);
     this.mixer.update(dt);
     // Depois do mixer, sempre: e' a mistura que separa o pe' da canela.
     this.pes.aplicar();
+  }
+
+  /** A cadencia da velocidade de agora, em todo ciclo que estiver na mistura: um passo so'. */
+  private acertarOPasso(velocidade: number): void {
+    const passada = this.atual && PASSADA.get(this.atual.getClip());
+    if (!passada) return;
+    const cadencia = Math.min(CADENCIA.maxima, Math.max(CADENCIA.minima, velocidade / passada));
+    for (const acao of this.pesos.keys()) {
+      const clipe = acao.getClip();
+      if (PASSADA.has(clipe)) acao.timeScale = cadencia * clipe.duration;
+    }
   }
 
   /**

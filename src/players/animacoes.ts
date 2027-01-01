@@ -106,14 +106,10 @@ export const A_TOA: Readonly<EstadoDoCorpo> = {
 const PARADO = 0.5;
 
 /**
- * Acima disto e' corrida; entre `PARADO` e isto, caminhada.
- *
- * O atleta so' tem uma velocidade de topo (6,5 m/s), entao a caminhada aparece
- * nas pontas: o primeiro passo depois de parado e a freada antes de parar. Sem
- * ela o boneco sai correndo a toda do repouso, e e' o que mais denuncia
- * animacao presa a estado em vez de a velocidade.
+ * Acima disto e' corrida; entre `PARADO` e isto, caminhada. E' onde gente de verdade
+ * troca uma pela outra: a caminhada do pack anda 1,4 m/s, e a 3 seria marcha atletica.
  */
-const CORRENDO = 3.2;
+const CORRENDO = 2.2;
 
 /** Meio caminho entre frente e lado: dali em diante o passo e' lateral. */
 const QUARTO = Math.PI / 4;
@@ -130,7 +126,7 @@ const TRES_QUARTOS = (Math.PI * 3) / 4;
  * verdade do setor dele.
  */
 const FOLGA_DO_LADO = 0.26;      // ~15 graus
-const FOLGA_DA_CORRIDA = 0.5;    // m/s abaixo de CORRENDO pra voltar a andar
+const FOLGA_DA_CORRIDA = 0.4;    // m/s abaixo de CORRENDO pra voltar a andar
 const FOLGA_DO_PARADO = 0.15;    // m/s abaixo de PARADO pra parar
 
 /** O angulo do meio de cada setor de corrida. */

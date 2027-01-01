@@ -600,3 +600,44 @@ test('trocando de preparacao a toda hora, a mao nao salta', async () => {
   const outra = corpo.getObjectByName('WristL')!.getWorldPosition(new THREE.Vector3());
   assert.ok(mao.getWorldPosition(agora).distanceTo(outra) < 0.26, `maos a ${agora.distanceTo(outra).toFixed(2)} m na plataforma`);
 });
+
+/**
+ * O pe' no chao fica no chao: o ciclo toca na cadencia da velocidade. Tocado sempre igual, ele
+ * serve a uma velocidade so' (3 m/s), e nas outras o atleta patina — que ninguem chama de
+ * erro, so' de "feio". Acima de 5,3 m/s a perna nao acompanha, e escorregar um pouco e' certo.
+ */
+test('andando e correndo, o pe apoiado nao escorrega na areia', async () => {
+  const pack = await corpos();
+  for (const familia of FAMILIAS) {
+    for (const velocidade of [1.4, 3, 5]) {
+      const raiz = new THREE.Group();
+      const corpo = pack.montar(visualDaFonte(familia, CATALOGO[familia].base));
+      raiz.add(corpo);
+      const animador = new Animador(corpo, pack.animacoes(familia));
+      const pes = ['FootL', 'FootR'].map((n) => corpo.getObjectByName(n)!);
+      const antes = pes.map(() => new THREE.Vector3());
+      const agora = new THREE.Vector3();
+      const escorregou: number[] = [];
+      const alturas: number[] = [];
+      const dt = 1 / 60;
+      for (let i = 0; i < 240; i++) {
+        raiz.position.z += velocidade * dt;
+        animador.update({ ...A_TOA, velocidade }, dt);
+        raiz.updateMatrixWorld(true);
+        pes.forEach((pe, k) => {
+          pe.getWorldPosition(agora);
+          // Depois da mistura de entrada, e so' com o pe' embaixo nos dois quadros.
+          if (i > 60) {
+            alturas.push(Math.max(agora.y, antes[k]!.y));
+            escorregou.push(Math.hypot(agora.x - antes[k]!.x, agora.z - antes[k]!.z) / dt);
+          }
+          antes[k]!.copy(agora);
+        });
+      }
+      const chao = Math.min(...alturas);
+      const apoiado = escorregou.filter((_, i) => alturas[i]! < chao + 0.02).sort((a, b) => a - b);
+      const meio = apoiado[apoiado.length >> 1]!;
+      assert.ok(apoiado.length > 10 && meio < velocidade * 0.2, `${familia} a ${velocidade} m/s: o pe' escorrega ${meio.toFixed(2)} m/s`);
+    }
+  }
+});

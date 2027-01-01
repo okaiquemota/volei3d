@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AI, BALL, CONTATO, COURT, DUPLA, FESTA, HIT, LARGADA, MAOS, MERGULHO, PLAYER, PREPARO, VIAGEM } from '../config';
+import { AI, BALL, CONTATO, COURT, DUPLA, FESTA, HIT, INTERVALO, LARGADA, MAOS, MERGULHO, PLAYER, PREPARO, VIAGEM } from '../config';
 import { aberturaDoAnel, anelDaHora, horaDoToque, tempoAteOAlcance, type Hora } from '../core/contato';
 import { clamp, clamp01 } from '../core/math';
 import type { NaQuadra } from '../match/dupla';
@@ -40,6 +40,25 @@ const suave = (t: number): number => {
 };
 /** O toque que falta menos que isto (s) e' agora: o quadro que vem ja' passaria dele. */
 const MEIO_QUADRO = 0.01;
+
+/** Pra onde o corpo vai sozinho entre um ponto e outro. Quem manda e' `EntrePontos`. */
+export interface Tarefa {
+  /** Onde ficar, e pra onde olhar chegando la', em mundo. */
+  readonly lugar: THREE.Vector3;
+  readonly olhar: THREE.Vector3;
+  /** Fracao da corrida dele. Zero: fica onde esta'. */
+  passo: number;
+  /** Nem quem esta' jogando muda isto: a partida espera por ele. */
+  semEscolha: boolean;
+}
+
+/** A esta distancia (m) do lugar o corpo ja' chegou; e nos ultimos `VIRA` ele freia e se vira. */
+const CHEGOU = 0.14;
+const VIRA = 0.7;
+/** Segundos que a arrancada e a freada somam a' corrida. */
+const FREIO = 0.35;
+/** Quem vai sacar a menos disto do lugar saca de onde esta'. */
+const PERTO_DO_SAQUE = 0.9;
 
 /** O que o atleta precisa saber sobre o rally, sem conhecer o Match inteiro. */
 export interface EstadoDoRally {
@@ -124,6 +143,15 @@ export abstract class Athlete implements Tocador {
   private readonly contato = new THREE.Vector3();
   private desdeOContato = Infinity;
 
+  /** O que fazer enquanto o ponto nao vale, ou null. */
+  tarefa: Tarefa | null = null;
+  private readonly minhaTarefa: Tarefa = { lugar: new THREE.Vector3(), olhar: new THREE.Vector3(), passo: 0, semEscolha: false };
+  /** A bola vem vindo pra minha mao: ela ja' sobe. */
+  vaiPegarABola = false;
+  /** Batendo a mao na do parceiro: onde, e ha' quantos segundos. */
+  private readonly maoDoParceiro = new THREE.Vector3();
+  private cumprimentandoHa = Infinity;
+
   /** O salto de agora e' pra bater? Null no chao. Ver `lerOSalto`. */
   private saltoDeAtaque: boolean | null = null;
 
@@ -197,13 +225,68 @@ export abstract class Athlete implements Tocador {
   prepararSaque(): void {
     this.reagir(null);
     this.sacando = true;
+    this.vaiPegarABola = false;
     this.dupla?.aoComecarOSaque(this);
     this.hitter.zerarEspera();
-    this.motor.colocarEm(
-      this.court.posicaoDeSaque(this.side, _ponto),
-      this.court.direcaoParaRede(this.side, _direcao),
-    );
+    const lugar = this.court.posicaoDeSaque(this.side, _ponto);
+    // Ele veio andando: aparecer no lugar agora seria um tranco de um palmo.
+    const jaEsta = this.tarefa !== null && this.motor.livre && this.motor.noChao
+      && Math.hypot(lugar.x - this.posicao.x, lugar.z - this.posicao.z) < PERTO_DO_SAQUE;
+    this.tarefa = null;
+    if (!jaEsta) this.motor.colocarEm(lugar, this.court.direcaoParaRede(this.side, _direcao));
     this.sincronizarVisual();
+  }
+
+  // ------------------------------------------------------ entre um ponto e outro
+
+  /** Vai pra la', no passo pedido, e vira pra `olhar`. */
+  mandarPara(lugar: THREE.Vector3, olhar: THREE.Vector3, passo: number, semEscolha = false): void {
+    const t = this.minhaTarefa;
+    t.lugar.copy(lugar);
+    t.olhar.copy(olhar);
+    t.passo = passo;
+    t.semEscolha = semEscolha;
+    this.tarefa = t;
+  }
+
+  /** Esta' no lugar da tarefa, parado? */
+  chegou(): boolean {
+    const t = this.tarefa;
+    if (!t) return true;
+    const { posicao: p, velocidadeHorizontal: v } = this.motor;
+    return Math.hypot(t.lugar.x - p.x, t.lugar.z - p.z) < CHEGOU * 1.5 && v.lengthSq() < 0.36;
+  }
+
+  /** Quantos segundos ate' chegar la', no passo de agora. */
+  quantoFalta(lugar: THREE.Vector3): number {
+    const passo = Math.max(0.3, this.tarefa?.passo ?? 1);
+    const metros = Math.hypot(lugar.x - this.posicao.x, lugar.z - this.posicao.z);
+    return metros < CHEGOU ? 0 : FREIO + metros / (this.motor.corrida * passo);
+  }
+
+  /** Quem joga esta' segurando um direcional? */
+  get querAndar(): boolean { return false; }
+
+  /** Anda ate' o lugar da tarefa, freando na chegada, e la' vira pra onde mandaram. */
+  andarSozinho({ lugar, olhar, passo }: Tarefa): void {
+    const caminho = _direcao.subVectors(lugar, this.motor.posicao).setY(0);
+    const falta = caminho.length();
+    this.motor.encarar(passo <= 0 || falta < VIRA ? olhar : caminho);
+    if (passo <= 0 || falta < CHEGOU) this.motor.moverPara(_direcao.set(0, 0, 0));
+    else this.motor.moverPara(caminho.multiplyScalar(Math.min(passo, falta * 0.8) / falta));
+  }
+
+  /** Onde este atleta espera o proximo saque: sacando, na rede com o parceiro sacando, ou recebendo. */
+  lugarDoProximoPonto(vouSacar: boolean, saqueNosso: boolean, out: THREE.Vector3): THREE.Vector3 {
+    if (vouSacar) return this.court.posicaoDeSaque(this.side, out);
+    if (this.dupla) return this.dupla.lugarNoSaque(this, saqueNosso, out);
+    return this.court.posicaoDeSpawn(this.side, out);
+  }
+
+  /** Bate a mao direita na do parceiro, neste ponto do mundo. */
+  tocarAMao(onde: THREE.Vector3): void {
+    this.maoDoParceiro.copy(onde);
+    this.cumprimentandoHa = 0;
   }
 
   /** Chamado quando o saque sai e o rally comeca. */
@@ -267,21 +350,23 @@ export abstract class Athlete implements Tocador {
     this.hitter.bloquear(this.ball, this.court, this, b);
   }
 
-  /** Chamado quando o ponto termina: hora de voltar pra base. Ver `AtletaDaPartida`. */
+  /**
+   * O proximo saque vai sair, e nao sou eu que saco. Ver `AtletaDaPartida`. Quem vem
+   * andando termina de chegar; quem nao vem (entrou agora na quadra) aparece no lugar.
+   */
   aoTerminarOPonto(parceiroSaca = false): void {
     this.reagir(null);
     this.sacando = false;
+    this.vaiPegarABola = false;
     this.hitter.zerarEspera();
     if (!parceiroSaca) this.dupla?.aoComecarOSaque(null);
-    this.voltarParaOSpawn(parceiroSaca);
+    if (!this.tarefa) this.voltarParaOSpawn(parceiroSaca);
   }
 
   /** Em dupla, quem nao saca espera na rede se o saque e' do parceiro, e no fundo se nao e'. */
   private voltarParaOSpawn(parceiroSaca = false): void {
     this.motor.colocarEm(
-      this.dupla
-        ? this.dupla.lugarNoSaque(this, parceiroSaca, _ponto)
-        : this.court.posicaoDeSpawn(this.side, _ponto),
+      this.lugarDoProximoPonto(false, parceiroSaca, _ponto),
       this.court.direcaoParaRede(this.side, _direcao),
     );
     this.sincronizarVisual();
@@ -364,7 +449,7 @@ export abstract class Athlete implements Tocador {
     if (dt > 0) {
       this.motor.aplicarRotacao(this.visual.root, dt);
       this.animar(dt);
-      if (this.sacando) this.levarABola();
+      if (this.sacando || this.vaiPegarABola) this.levarABola();
     }
   }
 
@@ -385,10 +470,13 @@ export abstract class Athlete implements Tocador {
       }
     }
 
+    this.cumprimentandoHa += dt;
+
     const estado = estadoDoMotor(this.motor, _estado);
     estado.gesto = this.gesto;
     estado.marcaDoGesto = this.toquesVistos;
-    estado.segurandoBola = this.sacando;
+    estado.segurandoBola = this.sacando || this.vaiPegarABola;
+    estado.cumprimentando = this.cumprimentandoHa < INTERVALO.maos.dura;
     estado.humor = this.humor;
     estado.vaiBater = this.lerOSalto();
     estado.postura = this.lerAPostura();
@@ -416,7 +504,12 @@ export abstract class Athlete implements Tocador {
     p.acao = this.hitter.ultimaAcao ?? 'manchete';
     p.maos = p.corpo = 1 - suave((this.desdeOContato - MAOS.segura) / MAOS.volta);
     if (p.maos > 0) p.bola.copy(this.contato);
-    else if (this.lerAsMaosNaRede(p)) {
+    else if (this.cumprimentandoHa < 0.6) {
+      const { contato, dura } = INTERVALO.maos;
+      p.acao = 'tocaAqui';
+      p.bola.copy(this.maoDoParceiro);
+      p.maos = p.corpo = suave(this.cumprimentandoHa / contato) * (1 - suave((this.cumprimentandoHa - contato - 0.08) / (dura - contato)));
+    } else if (this.lerAsMaosNaRede(p)) {
       p.acao = 'bloqueio';
     } else {
       const vem = this.vaiTocar ? this.toqueQueVem() : null;
@@ -525,9 +618,11 @@ export abstract class Athlete implements Tocador {
   private paraOndeOlha(): THREE.Vector3 | null {
     // Quem vai sacar olha pra frente, e nao pra bola na propria mao.
     if (this.sacando) return null;
+    if (this.cumprimentandoHa < INTERVALO.maos.dura) return this.maoDoParceiro;
     // Quem levou o ponto olha a areia na frente do pe'; quem fez, levanta o rosto.
     if (this.humor === 'lamenta') return _ponto.copy(this.motor.posicao).addScaledVector(this.motor.frente, 0.7);
-    return this.humor ? null : this.ball.posicao;
+    // Voltando pro lugar, ninguem encara a bola parada na areia.
+    return this.humor || (this.tarefa && this.ball.parada) ? null : this.ball.posicao;
   }
 
   /**
@@ -628,7 +723,7 @@ export abstract class Athlete implements Tocador {
   }
 
   /** Direcao horizontal, em mundo, que aponta deste atleta pra rede. */
-  protected direcaoParaRede(out: THREE.Vector3): THREE.Vector3 {
+  direcaoParaRede(out: THREE.Vector3): THREE.Vector3 {
     return this.court.direcaoParaRede(this.side, out);
   }
 

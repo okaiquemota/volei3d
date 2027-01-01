@@ -100,6 +100,11 @@ export class Match implements EstadoDoRally {
   private ladoDaBola: Side = 'home';
   private estado: EstadoDaPartida = 'parada';
   private tempoDeIntervalo = 0;
+  /**
+   * Quem saca ja' esta' no lugar, com a bola? O intervalo espera por isto, ate' um limite
+   * (`MATCH.esperaPeloSacador`). Quem liga e' a arena; sem ninguem, vale so' o relogio.
+   */
+  prontoPraSacar: (() => boolean) | null = null;
   /** Segundos que restam pro sacador bater. Vale so' em 'esperandoSaque'. */
   private tempoDeSaque = 0;
 
@@ -183,6 +188,11 @@ export class Match implements EstadoDoRally {
   }
   get estadoAtual(): EstadoDaPartida { return this.estado; }
 
+  /** No intervalo, quanto falta pro proximo saque valer. */
+  get segundosPraSacar(): number {
+    return this.estado === 'intervalo' ? Math.max(0, this.tempoDeIntervalo) : 0;
+  }
+
   /** Segundos restantes pro saque, ou null fora da espera. O HUD le' daqui. */
   get segundosParaSacar(): number | null {
     return this.estado === 'esperandoSaque' ? Math.max(0, this.tempoDeSaque) : null;
@@ -247,7 +257,9 @@ export class Match implements EstadoDoRally {
   update(dt: number): void {
     if (this.estado === 'intervalo') {
       this.tempoDeIntervalo -= dt;
-      if (this.tempoDeIntervalo <= 0) this.iniciarSaque();
+      if (this.tempoDeIntervalo > 0) return;
+      const pronto = this.prontoPraSacar?.() ?? true;
+      if (pronto || this.tempoDeIntervalo <= -MATCH.esperaPeloSacador) this.iniciarSaque();
       return;
     }
 

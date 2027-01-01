@@ -40,6 +40,8 @@ export class Human extends Athlete {
   /** Carga do ataque, de 0 a 1. Sobe enquanto o botao esta' segurado. */
   private carga = 0;
   private carregando = false;
+  /** O botao ja' estava apertado antes da bola ser minha: so' vale depois de solto. */
+  private soltaPrimeiro = false;
   /** Soltou o botao e ainda nao bateu: a intencao vale enquanto o buffer durar. */
   private ataquePendente = false;
   /** Pediu levantamento no botao direito e ainda nao bateu. */
@@ -88,11 +90,31 @@ export class Human extends Athlete {
     // Hitter — e nenhum dos dois devia conhecer o outro.
     this.hitter.estendido = this.motor.mergulhando;
     this.atualizarMira();
-    this.atualizarMovimento();
+    const tarefa = this.tarefa;
+    // O corpo de quem joga pela rede anda la', na maquina dele.
+    if (tarefa && !this.remoto && (tarefa.semEscolha || !this.querAndar)) this.andarSozinho(tarefa);
+    else {
+      // Saindo por conta propria com o saque ja' valendo, ninguem mais o leva pro lugar.
+      if (this.rally.emJogo) this.tarefa = null;
+      this.atualizarMovimento();
+    }
     this.atualizarAcoes(dt);
 
     this.motor.update(dt);
     this.sincronizarVisual(dt);
+  }
+
+  /** O dedo que ja' estava na barra quando a bola chegou na mao nao saca: tem que apertar de novo. */
+  override prepararSaque(): void {
+    super.prepararSaque();
+    this.esquecerAtaque();
+    this.carregando = false;
+    this.bufferDeToque = 0;
+    this.soltaPrimeiro = true;
+  }
+
+  override get querAndar(): boolean {
+    return this.input !== null && this.direcaoPedida(this.input).lengthSq() > 1e-4;
   }
 
   /** O dedo que estava na barra na ultima bola do set passado nao saca a primeira deste. */
@@ -168,7 +190,9 @@ export class Human extends Athlete {
      *
      * Agora a carga E' a intencao: quem so' encosta passa, quem segura ataca.
      */
-    const segurandoOToque = input.isMouseDown(0) || input.isDown('KeyE');
+    const apertado = input.isMouseDown(0) || input.isDown('KeyE');
+    if (!apertado) this.soltaPrimeiro = false;
+    const segurandoOToque = apertado && !this.soltaPrimeiro;
 
     if (segurandoOToque) {
       this.carregando = true;

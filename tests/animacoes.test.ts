@@ -29,8 +29,8 @@ test('parado e parado, e quase parado tambem', () => {
 
 test('a caminhada existe, e e a ponta entre parado e correndo', () => {
   assert.equal(clipeDoCorpo(corpo({ velocidade: 1.5 })), 'Walk');
-  assert.equal(clipeDoCorpo(corpo({ velocidade: 3.1 })), 'Walk');
-  assert.equal(clipeDoCorpo(corpo({ velocidade: 3.3 })), 'Run');
+  assert.equal(clipeDoCorpo(corpo({ velocidade: 2.1 })), 'Walk');
+  assert.equal(clipeDoCorpo(corpo({ velocidade: 2.3 })), 'Run');
 });
 
 test('o humor do ponto so aparece em quem esta parado, e o pulo de festa nao e o do ataque', () => {
@@ -109,11 +109,11 @@ test('com a bola em jogo ninguem espera a toa: pronto no fundo, maos no alto na 
   assert.equal(clipeDoCorpo(corpo({ postura: 'pronta' })), 'Pronto');
   assert.equal(clipeDoCorpo(corpo({ postura: 'rede' })), 'ProntoNaRede');
   // Andando, as pernas sao do pack; devagar, o tronco continua pronto.
-  assert.equal(clipeDoCorpo(corpo({ postura: 'pronta', velocidade: 2 })), 'Walk');
-  assert.equal(camadaDoCorpo(corpo({ postura: 'pronta', velocidade: 2 })), 'ProntoAndando');
+  assert.equal(clipeDoCorpo(corpo({ postura: 'pronta', velocidade: 1.5 })), 'Walk');
+  assert.equal(camadaDoCorpo(corpo({ postura: 'pronta', velocidade: 1.5 })), 'ProntoAndando');
   assert.equal(camadaDoCorpo(corpo({ postura: 'pronta', velocidade: 6 })), null, 'correndo, os bracos correm');
   assert.equal(camadaDoCorpo(corpo({ postura: 'pronta' })), null, 'parado, o clipe ja e inteiro');
-  assert.equal(camadaDoCorpo(corpo({ velocidade: 2 })), null, 'no intervalo se anda solto');
+  assert.equal(camadaDoCorpo(corpo({ velocidade: 1.5 })), null, 'no intervalo se anda solto');
 });
 
 test('os bracos armam antes do toque, com as pernas ainda correndo — e largam no gesto e no ar', () => {
@@ -130,7 +130,7 @@ test('os bracos armam antes do toque, com as pernas ainda correndo — e largam 
 
 test('o toca-aqui e de quem esta parado, e ganha do humor', () => {
   assert.equal(clipeDoCorpo(corpo({ cumprimentando: true, humor: 'vibra' })), 'TocaAqui');
-  assert.equal(clipeDoCorpo(corpo({ cumprimentando: true, velocidade: 3 })), 'Walk');
+  assert.equal(clipeDoCorpo(corpo({ cumprimentando: true, velocidade: 1.5 })), 'Walk');
 });
 
 test('a batida de pe e a cortada tem clipes proprios', () => {
@@ -258,9 +258,9 @@ test('quem ja corre de um jeito so troca com folga', () => {
 
   // A velocidade tambem: freando, a corrida vira caminhada so' bem abaixo.
   const andar = (v: number, anterior: string) => clipeDoCorpo(corpo({ velocidade: v }), anterior);
-  assert.equal(andar(3.0, 'Run'), 'Run');
-  assert.equal(andar(2.6, 'Run'), 'Walk');
-  assert.equal(andar(3.1, 'Walk'), 'Walk');
+  assert.equal(andar(2.0, 'Run'), 'Run');
+  assert.equal(andar(1.7, 'Run'), 'Walk');
+  assert.equal(andar(2.1, 'Walk'), 'Walk');
   assert.equal(andar(0.42, 'Walk'), 'Walk');
   assert.equal(andar(0.3, 'Walk'), 'Idle');
   assert.equal(andar(0.42, 'Idle'), 'Idle');

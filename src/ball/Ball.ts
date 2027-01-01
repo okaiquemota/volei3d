@@ -48,6 +48,9 @@ export class Ball {
   /** Quando presa, a bola e' cinematica e segue a ancora (a mao do sacador). */
   private ancora: THREE.Object3D | null = null;
 
+  /** Segundos que faltam pra ela assentar na mao que a pegou. Ver `prender`. */
+  private assentando = 0;
+
   private acumulador = 0;
   private dormindo = false;
   /** Bateram nela AGORA: este quadro ainda e' o do contato, com ela na mao. Ver `update`. */
@@ -149,8 +152,12 @@ export class Ball {
     this.naRede.afundamento = 0;
   }
 
-  /** Prende a bola na mao do sacador. */
-  prender(ancora: THREE.Object3D): void {
+  /**
+   * Prende a bola na mao do sacador. `assenta`: ela veio pelo ar, e os poucos centimetros
+   * que sobram ate' a mao somem nestes segundos em vez de num quadro.
+   */
+  prender(ancora: THREE.Object3D, assenta = 0): void {
+    if (this.ancora !== ancora) this.assentando = assenta;
     this.ancora = ancora;
     this.velocidade.set(0, 0, 0);
     this.dormindo = false;
@@ -160,6 +167,18 @@ export class Ball {
 
   soltar(): void {
     this.ancora = null;
+  }
+
+  estaCom(ancora: THREE.Object3D): boolean { return this.ancora === ancora; }
+
+  /** Joga a bola fora do jogo: nao e' toque de ninguem. */
+  lancar(velocidade: THREE.Vector3): void {
+    this.soltar();
+    this.dormindo = false;
+    // O resto do quadro em que ela dormiu: sem zerar, ela sairia com dois quadros num so'.
+    this.acumulador = 0;
+    this.velocidade.copy(velocidade);
+    this.sairDaRede();
   }
 
   esquecerToques(): void {
@@ -191,7 +210,10 @@ export class Ball {
     this.tempoDesdeOToque += dt;
 
     if (this.ancora) {
-      this.ancora.getWorldPosition(this.mesh.position);
+      this.ancora.getWorldPosition(_contato);
+      const falta = this.assentando;
+      this.assentando = Math.max(0, falta - dt);
+      this.mesh.position.lerp(_contato, falta > dt ? dt / falta : 1);
       return;
     }
 
