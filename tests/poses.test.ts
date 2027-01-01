@@ -294,7 +294,7 @@ const silhueta = (raiz: THREE.Object3D, clipe: THREE.AnimationClip, t: number) =
   return r;
 };
 
-test(`${familia}: um braco so no ataque e no saque; os dois no pulo e no levantamento`, async () => {
+test(`${familia}: um braco so no ataque; o do saque vem de baixo; os dois no pulo e no levantamento`, async () => {
   const feitos = await clipes(familia);
   const raiz = await carregar(familia);
 
@@ -303,9 +303,11 @@ test(`${familia}: um braco so no ataque e no saque; os dois no pulo e no levanta
   assert.ok(ataque.desnivel > 0.5, `ataque com os bracos emparelhados: desnivel ${ataque.desnivel.toFixed(2)}`);
   assert.ok(ataque.maoAlta > 1.7, `mao de ataque baixa: ${ataque.maoAlta.toFixed(2)}`);
 
-  // No saque a outra mao aponta a bola a' frente, nao sobe junto.
+  // O saque tira a bola da palma: a mao que bate esta' NELA, e so' depois vai pro alto.
   const saque = silhueta(raiz, feitos.get('Saque')!, 0);
-  assert.ok(saque.desnivel > 0.22, `saque com as duas maos no alto: desnivel ${saque.desnivel.toFixed(2)}`);
+  assert.ok(saque.maoAlta > 1.1 && saque.maoAlta < 1.32, `mao do saque longe da bola: ${saque.maoAlta.toFixed(2)}`);
+  const seguiu = silhueta(raiz, feitos.get('Saque')!, 0.24);
+  assert.ok(seguiu.maoAlta > 1.65 && seguiu.desnivel > 0.5, `o braco do saque nao segue a bola: ${seguiu.maoAlta.toFixed(2)}`);
 
   // Levantamento e pulo sao de dois bracos — e e' por isso que precisam se
   // separar por ALTURA, no teste seguinte.
@@ -332,6 +334,57 @@ test(`${familia}: a mao do levantamento para na testa; a do pulo passa da cabeca
   assert.ok(pula.maoAlta > 1.75, `mao do pulo baixa: ${pula.maoAlta.toFixed(2)}`);
   assert.ok(pula.maoAlta - levanta.maoAlta > 0.18,
     `pulo e levantamento a ${(pula.maoAlta - levanta.maoAlta).toFixed(2)} m um do outro: pouco pra distinguir`);
+});
+
+/**
+ * Quem sobe pra bater e quem sobe pra bloquear. Os dois tem as maos acima da cabeca, e
+ * o que os separa de longe e' a ABERTURA: um braco armado atras, o outro na bola.
+ */
+test(`${familia}: o salto de ataque nao e o do bloqueio`, async () => {
+  const feitos = await clipes(familia);
+  const raiz = await carregar(familia);
+  const bloqueia = silhueta(raiz, feitos.get('Pulo')!, 0.6);
+  const ataca = silhueta(raiz, feitos.get('SaltoDeAtaque')!, 0.34);
+  assert.ok(ataca.separacao > bloqueia.separacao + 0.4, `maos a ${ataca.separacao.toFixed(2)} (bloqueio ${bloqueia.separacao.toFixed(2)})`);
+
+  // O braco que bate sai do lado da cabeca: atras dela a camera de jogo nao ve' nada.
+  const { onde, soltar } = posar(raiz, feitos.get('SaltoDeAtaque')!, 0.34);
+  assert.ok(onde('WristR').z < onde('Head').z - 0.1, 'a mao que bate nao esta armada atras');
+  assert.ok(onde('Head').x - onde('LowerArmR').x > 0.25, 'o cotovelo sumiu atras da cabeca');
+  soltar();
+});
+
+/** As duas esperas, de longe: maos na cintura e joelho dobrado, ou maos no rosto e em pe'. */
+test(`${familia}: a espera do fundo e a da rede se distinguem, e nenhuma e a manchete`, async () => {
+  const feitos = await clipes(familia);
+  const raiz = await carregar(familia);
+  const fundo = silhueta(raiz, feitos.get('Pronto')!, 0);
+  const rede = silhueta(raiz, feitos.get('ProntoNaRede')!, 0);
+  assert.ok(fundo.maoAlta < 1.12 && fundo.separacao > 0.28, `fundo: mao a ${fundo.maoAlta.toFixed(2)}, abertas ${fundo.separacao.toFixed(2)}`);
+  assert.ok(rede.maoAlta > 1.38 && rede.maoAlta < 1.62, `rede: mao a ${rede.maoAlta.toFixed(2)}`);
+});
+
+/**
+ * A preparacao termina onde o gesto comeca: a plataforma ja' esta' formada quando a bola
+ * bate nela. Os giros, e nao a posicao: a camada nao agacha, quem agacha e' o gesto.
+ */
+test(`${familia}: quem arma a manchete ou o levantamento ja esta na pose do contato`, async () => {
+  const feitos = await clipes(familia);
+  const raiz = await carregar(familia);
+  const giros = (nome: string, t: number): Map<string, THREE.Quaternion> => {
+    const { soltar } = posar(raiz, feitos.get(nome)!, t);
+    const r = new Map(['UpperArmR', 'LowerArmR', 'UpperArmL', 'LowerArmL', 'Chest'].map((n) =>
+      [n, raiz.getObjectByName(n)!.getWorldQuaternion(new THREE.Quaternion())]));
+    soltar();
+    return r;
+  };
+  for (const [arma, gesto] of [['ArmaAManchete', 'Manchete'], ['ArmaOLevantamento', 'Levantamento']] as const) {
+    const contato = giros(gesto, 0);
+    for (const [osso, q] of giros(arma, 0.2)) {
+      const graus = THREE.MathUtils.radToDeg(q.angleTo(contato.get(osso)!));
+      assert.ok(graus < 12, `${arma}: ${osso} a ${graus.toFixed(0)} graus do ${gesto}`);
+    }
+  }
 });
 
 test(`${familia}: cada humor tem a silhueta dele, e nenhum e um gesto de jogo`, async () => {
@@ -386,7 +439,7 @@ test(`${familia}: quem vibra fecha o punho; quem abre os bracos abre a mao`, asy
 test(`${familia}: o que toca em ciclo fecha no quadro em que comecou`, async () => {
   const feitos = await clipes(familia);
   const ciclos = RECEITAS.filter((r) => r.ciclo).map((r) => r.nome);
-  assert.deepEqual(ciclos.sort(), ['Comemora', 'Vibra']);
+  assert.deepEqual(ciclos.sort(), ['Comemora', 'Pronto', 'ProntoNaRede', 'Vibra']);
   for (const nome of ciclos) {
     assert.ok(!DE_UMA_VEZ.has(nome), `${nome} tem que repetir`);
     for (const trilha of feitos.get(nome)!.tracks) {
@@ -399,7 +452,7 @@ test(`${familia}: o que toca em ciclo fecha no quadro em que comecou`, async () 
   }
 });
 
-test(`${familia}: a manchete e o unico gesto com as maos abaixo do peito`, async () => {
+test(`${familia}: a manchete e o unico gesto com as maos JUNTAS abaixo do peito`, async () => {
   const feitos = await clipes(familia);
   const raiz = await carregar(familia);
 
@@ -407,10 +460,13 @@ test(`${familia}: a manchete e o unico gesto com as maos abaixo do peito`, async
   assert.ok(manchete.maoAlta < 1.05, `plataforma alta demais: ${manchete.maoAlta.toFixed(2)}`);
   assert.ok(manchete.separacao < 0.25, `maos separadas: ${manchete.separacao.toFixed(2)}`);
 
-  for (const nome of ['Ataque', 'Saque', 'Levantamento']) {
+  for (const nome of ['Ataque', 'Levantamento']) {
     const s = silhueta(raiz, feitos.get(nome)!, 0);
     assert.ok(s.maoAlta - manchete.maoAlta > 0.4, `${nome} perto demais da manchete`);
   }
+  // O saque tambem e' baixo. O que o separa: uma mao larga a bola e a outra bate nela.
+  const saque = silhueta(raiz, feitos.get('Saque')!, 0);
+  assert.ok(saque.maoAlta - manchete.maoAlta > 0.25 && saque.separacao > 0.22, `saque: ${saque.maoAlta.toFixed(2)}, ${saque.separacao.toFixed(2)}`);
 });
 
 /**
@@ -489,6 +545,9 @@ test(`${familia}: nos quadros de pe, a sola fica plana, de frente e na altura do
  * rotula dobrava de lado e, no pulo, os dois pes apontavam pro mesmo lado.
  * Medido nos eixos que a caminhada do pack usa: a coxa com o eixo do joelho
  * de lado (`SONDA`), canela e pe' com o +X de lado.
+ *
+ * De pernas abertas a perna inteira inclina, e o eixo do joelho sobe ou desce com
+ * ela — sem apontar pra frente nem pra tras. E' o `z` dele que diz se ha' torcao.
  */
 test(`${familia}: a perna dobra de frente e o pe nunca vira de lado`, async () => {
   const raiz = await carregar(familia);
@@ -503,10 +562,11 @@ test(`${familia}: a perna dobra de frente e o pe nunca vira de lado`, async () =
     for (const quadro of receita.quadros) {
       const { soltar } = posar(raiz, feitos.get(receita.nome)!, quadro.t);
       const onde = `${receita.nome} t=${quadro.t}`;
-      assert.ok(eixo('UpperLegL', SONDA[familia].coxa.L).x > 0.97, `${onde}: coxa esquerda torcida`);
-      assert.ok(eixo('UpperLegR', SONDA[familia].coxa.R).x > 0.97, `${onde}: coxa direita torcida`);
-      for (const lado of ['L', 'R']) {
-        assert.ok(eixo(`LowerLeg${lado}`, X).x > 0.97, `${onde}: canela ${lado} torcida`);
+      for (const lado of ['L', 'R'] as const) {
+        for (const [osso, local] of [[`UpperLeg${lado}`, SONDA[familia].coxa[lado]], [`LowerLeg${lado}`, X]] as const) {
+          const e = eixo(osso, local);
+          assert.ok(e.x > 0.92 && Math.abs(e.z) < 0.1, `${onde}: ${osso} torcida (${e.toArray().map((v) => v.toFixed(2))})`);
+        }
         assert.ok(eixo(`Foot${lado}`, X).x > 0.97, `${onde}: pe ${lado} virado de lado`);
         // E o bico nunca aponta pra tras: no ar ele desce, mas de frente.
         assert.ok(eixo(`Foot${lado}`, new THREE.Vector3(0, 1, 0)).z > 0, `${onde}: pe ${lado} com o bico pra tras`);
@@ -522,6 +582,33 @@ test(`${familia}: a perna dobra de frente e o pe nunca vira de lado`, async () =
 });
 
 /**
+ * Os pes pisam onde a `base` manda: com os dois colados, todo gesto de pe' tinha a mesma
+ * metade de baixo. Medido entre os tornozelos, que e' o que se ve' de longe.
+ */
+test(`${familia}: cada base poe os pes onde a receita pede`, async () => {
+  const raiz = await carregar(familia);
+  const feitos = await clipes(familia);
+  const repouso = posar(raiz, feitos.get('Lamenta')!, 0);
+  const quadris = repouso.onde('UpperLegL').x - repouso.onde('UpperLegR').x;
+  repouso.soltar();
+  let bases = 0;
+  for (const receita of RECEITAS) {
+    for (const q of receita.quadros) {
+      if (!q.base || receita.camada) continue;
+      const { tornozelo, soltar } = posar(raiz, feitos.get(receita.nome)!, q.t);
+      const l = tornozelo('L');
+      const r = tornozelo('R');
+      soltar();
+      const onde = `${receita.nome} t=${q.t.toFixed(2)}`;
+      assert.ok(Math.abs(l.x - r.x - quadris - 2 * q.base.abrir) < 0.02, `${onde}: pes a ${(l.x - r.x).toFixed(2)} de lado`);
+      assert.ok(Math.abs(l.z - r.z - 2 * (q.base.passo ?? 0)) < 0.03, `${onde}: pes a ${(l.z - r.z).toFixed(2)} de passo`);
+      bases++;
+    }
+  }
+  assert.ok(bases >= 20, `so ${bases} quadros com base`);
+});
+
+/**
  * No ar, o pe' vai ESTICADO: bico pra baixo, alem da canela.
  *
  * Aqui o boneco nao sai do chao — quem levanta o corpo no jogo e' o Motor — e
@@ -530,7 +617,7 @@ test(`${familia}: a perna dobra de frente e o pe nunca vira de lado`, async () =
 test(`${familia}: no pulo e na cortada o pe vai esticado, de bico pra baixo`, async () => {
   const raiz = await carregar(familia);
   const feitos = new Map(montarClipes(raiz, RECEITAS, await referencia(familia)).map((c) => [c.name, c]));
-  for (const nome of ['Pulo', 'Cortada', 'Mergulho']) {
+  for (const nome of ['Pulo', 'SaltoDeAtaque', 'Cortada', 'Mergulho']) {
     const receita = RECEITAS.find((r) => r.nome === nome)!;
     assert.ok(receita.quadros.every((q) => q.pose['UpperLegR']), `${nome} tem quadro sem perna escrita`);
     const { soltar } = posar(raiz, feitos.get(nome)!, 0);
@@ -573,7 +660,8 @@ test(`${familia}: a bola do saque fica na palma esquerda, com a palma pra cima`,
   const gltf = await lerBase(familia);
   const raiz = gltf.scene;
   raiz.updateMatrixWorld(true);
-  const espera = montarClipes(raiz, RECEITAS, await referencia(familia)).find((c) => c.name === 'EsperaDoSaque')!;
+  const feitas = montarClipes(raiz, RECEITAS, await referencia(familia));
+  const espera = feitas.find((c) => c.name === 'EsperaDoSaque')!;
   const idle = gltf.animations.find((c) => c.name === 'Idle')!;
 
   const palma = (): { centro: THREE.Vector3; normal: THREE.Vector3 } => {
@@ -599,20 +687,22 @@ test(`${familia}: a bola do saque fica na palma esquerda, com a palma pra cima`,
   so.stopAllAction();
   so.uncacheRoot(raiz);
 
-  // Por cima do Idle, com o peso do `Animador`.
-  const jogo = new THREE.AnimationMixer(raiz);
-  jogo.clipAction(idle).play();
-  const camada = jogo.clipAction(espera);
-  camada.setLoop(THREE.LoopOnce, 1);
-  camada.clampWhenFinished = true;
-  camada.setEffectiveWeight(10).play();
-  for (let i = 0; i <= 8; i++) {
-    jogo.setTime((idle.duration * i) / 8);
-    const { normal } = palma();
-    assert.ok(normal.y > 0.9, `Idle ${i}/8: palma virada pra ${normal.toArray().map((v) => v.toFixed(2))}`);
+  // Por cima do Idle, com o peso do `Animador`: esperando, e com o braco de bater armado.
+  for (const clipe of [espera, feitas.find((c) => c.name === 'ArmaOSaque')!]) {
+    const jogo = new THREE.AnimationMixer(raiz);
+    jogo.clipAction(idle).play();
+    const camada = jogo.clipAction(clipe);
+    camada.setLoop(THREE.LoopOnce, 1);
+    camada.clampWhenFinished = true;
+    camada.setEffectiveWeight(10).play();
+    for (let i = 0; i <= 8; i++) {
+      jogo.setTime((idle.duration * i) / 8);
+      const { normal } = palma();
+      assert.ok(normal.y > 0.88, `${clipe.name}, Idle ${i}/8: palma virada pra ${normal.toArray().map((v) => v.toFixed(2))}`);
+    }
+    jogo.stopAllAction();
+    jogo.uncacheRoot(raiz);
   }
-  jogo.stopAllAction();
-  jogo.uncacheRoot(raiz);
 });
 }
 

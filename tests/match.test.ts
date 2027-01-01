@@ -241,3 +241,75 @@ test('a faixa do ponto cabe inteira na pausa, e ainda sobra quadra pra ver', () 
   // Entrando junto com a queda, ela tampava justo onde a bola caiu.
   assert.ok(MATCH.esperaDoAviso >= 0.3);
 });
+
+// ---------------------------------------------------------------- em dupla
+
+function montarDupla() {
+  const m = montar();
+  const casa = [m.home, new AtletaFalso('home', 'B')] as const;
+  const fora = [m.away, new AtletaFalso('away', 'D')] as const;
+  m.match.escalar('home', casa);
+  m.match.escalar('away', fora);
+  m.match.comecar();
+  /** O ponto inteiro: saca quem esta' na vez, e `lado` faz. */
+  const ponto = (lado: Side): void => {
+    m.match.registrarToque(m.match.quemSaca, 'saque');
+    m.bola.aoTocarOChao!('chao', new THREE.Vector3(0, 0, lado === 'home' ? 4 : -4));
+    m.match.update(MATCH.pointBreak + 0.1);
+  };
+  return { ...m, casa, fora, ponto };
+}
+
+test('em dupla quem pontua sacando continua no saque, e quem toma o saque passa a vez', () => {
+  const { match, casa, fora, ponto } = montarDupla();
+  assert.equal(match.atletaDoSaque, casa[0]);
+  ponto('home');
+  assert.equal(match.atletaDoSaque, casa[0], 'fez o ponto sacando: continua');
+  ponto('away');
+  assert.equal(match.atletaDoSaque, fora[0], 'o primeiro saque deles e do primeiro');
+  ponto('home');
+  assert.equal(match.atletaDoSaque, casa[1], 'tomou o saque: agora e o outro');
+  ponto('away');
+  assert.equal(match.atletaDoSaque, fora[1]);
+  ponto('home');
+  assert.equal(match.atletaDoSaque, casa[0]);
+  match.comecar();
+  assert.equal(match.atletaDoSaque, casa[0], 'partida nova, vez nova');
+});
+
+test('so quem saca prepara o saque; os outros tres vao pro lugar deles', () => {
+  const { match, casa, fora } = montarDupla();
+  assert.deepEqual([...casa, ...fora].map((a) => a.preparou), [1, 0, 0, 0]);
+  assert.deepEqual([...casa, ...fora].map((a) => a.terminou), [0, 1, 1, 1]);
+  assert.equal(match.quemSaca, 'home');
+});
+
+test('ninguem toca duas vezes seguidas, menos depois de bloquear', () => {
+  const { match, bola, casa, fora } = montarDupla();
+  const [a, b] = casa;
+  const toca = (quem: AtletaFalso, acao: Parameters<typeof match.registrarToque>[1]): void => {
+    bola.ultimoTocador = quem;
+    match.registrarToque(quem.side, acao);
+  };
+  toca(a, 'saque');
+  assert.ok(!match.podeTocar(a) && !match.podeTocar(b), 'saque que voltou da rede nao se joga');
+  assert.ok(match.podeTocar(fora[0]) && match.podeTocar(fora[1]));
+
+  toca(fora[0], 'manchete');
+  assert.ok(!match.podeTocar(fora[0]), 'acabou de tocar');
+  assert.ok(match.podeTocar(fora[1]));
+  toca(fora[1], 'levantamento');
+  assert.ok(match.podeTocar(fora[0]) && !match.podeTocar(fora[1]));
+  toca(fora[0], 'cortada');
+
+  toca(b, 'bloqueio');
+  assert.ok(match.podeTocar(b) && match.podeTocar(a), 'o bloqueio nao conta');
+});
+
+test('sozinho quem passou tambem ataca', () => {
+  const m = montar();
+  iniciarRally(m);
+  m.bola.ultimoTocador = m.away;
+  m.match.registrarToque('away', 'manchete');
+  assert.ok(m.match.podeTocar(m.away));
+});

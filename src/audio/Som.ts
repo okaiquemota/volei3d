@@ -326,6 +326,22 @@ export class Som {
     this.rajada(ctx, 'bandpass', 2200, 0.9, 0.08 + 0.1 * forca, 0.3, 1.6);
   }
 
+  /** Dois parceiros batendo as maos: o estalo da palma, sem bola nenhuma no meio. */
+  maos(): void {
+    const ctx = this.pronto('maos');
+    if (!ctx) return;
+    this.rajada(ctx, 'bandpass', 1350, 0.9, 0.5, 0.001, 0.06);
+    this.rajada(ctx, 'bandpass', 2700, 1.3, 0.28, 0.001, 0.03, ctx.currentTime + 0.005);
+  }
+
+  /** A bola chegando na mao de quem saca: abafado, quase so' o couro. */
+  pegou(): void {
+    const ctx = this.pronto('maos');
+    if (!ctx) return;
+    this.rajada(ctx, 'lowpass', 950, 0.5, 0.3, 0.002, 0.06);
+    this.tom(ctx, 'sine', 185, 92, 0.26, 0.09);
+  }
+
   /**
    * A arquibancada batendo palma junta. Cinco estalos espalhados em 45 ms: num so'
    * seria uma pessoa batendo palma muito alto. O grave e' o pe' na madeira.
@@ -338,6 +354,33 @@ export class Som {
       this.rajada(ctx, 'bandpass', 950 + i * 330, 1.1, 0.16 * forca, 0.002, 0.075, t);
     }
     this.tom(ctx, 'sine', 125, 62, 0.16 * forca, 0.11);
+  }
+
+  /**
+   * O parceiro gritou: "SUA!" sobe, "MINHA!" desce. Duas silabas curtas de voz — um
+   * dente de serra passado por duas bandas, que e' o que faz uma vogal.
+   */
+  grito(sua: boolean): void {
+    const ctx = this.pronto('grito');
+    if (!ctx) return;
+    const silaba = (de: number, para: number, t: number, dur: number): void => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(de, t);
+      o.frequency.linearRampToValueAtTime(para, t + dur);
+      for (const [freq, pico] of [[720, 0.34], [1250, 0.2]] as const) {
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = freq;
+        f.Q.value = 5;
+        o.connect(f).connect(this.envelope(ctx, pico, 0.018, dur, t));
+      }
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    };
+    const t = ctx.currentTime;
+    silaba(sua ? 210 : 255, sua ? 235 : 240, t, 0.1);
+    silaba(sua ? 285 : 225, sua ? 300 : 185, t + 0.1, 0.17);
   }
 
   /** O bip do relogio de saque. O ultimo segundo e' mais agudo. */

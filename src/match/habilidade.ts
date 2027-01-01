@@ -45,7 +45,8 @@ export const CORPO_PADRAO: Readonly<Corpo> = {
  *   cortada (`spikeChance`).
  * - REFLEXO e' reagir e nao enrolar: o tempo parado antes do saque vai junto.
  * - LEITURA e' ler a bola (onde cai, se cai fora) e ler a jogada: armar em dois
- *   toques em vez de devolver de primeira, e ir pra rede bloquear.
+ *   toques em vez de devolver de primeira, ir pra rede bloquear, e achar o buraco
+ *   entre os dois do outro lado.
  * - SAQUE e' a forca dele e a coragem do saque viagem; DEFESA e' segurar a
  *   pancada e se jogar na bola; PRECISAO e' a mira e a largada, que e' so' mira.
  */
@@ -62,6 +63,7 @@ export const FONTE: Readonly<Record<keyof AiSkill, Atributo>> = {
   chanceDeArmar: 'leitura',
   chanceDeLargada: 'precisao',
   chanceDeBloquear: 'leitura',
+  visao: 'leitura',
   chanceDeViagem: 'saque',
   chanceDeMergulhar: 'defesa',
 };

@@ -120,7 +120,10 @@ function sanear(bruto: unknown): Progresso {
     confrontos: confrontosValidos(salva.confrontos),
   };
 
-  const torneio = torneioValido(bruto.torneio) ? (bruto.torneio as Torneio) : null;
+  const salvo = torneioValido(bruto.torneio) ? (bruto.torneio as Torneio) : null;
+  // Torneio de antes das duplas, ou com um parceiro que o elenco perdeu: vai a de sempre.
+  const conhecido = typeof salvo?.parceiro === 'string' && personagemPorId(salvo.parceiro) !== null;
+  const torneio = salvo && { ...salvo, parceiro: conhecido ? salvo.parceiro : null };
   return { versao: 1, carreira, torneio };
 }
 

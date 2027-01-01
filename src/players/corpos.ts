@@ -362,8 +362,31 @@ export function uniformeDeVisitante(visitante: Visual | null, casa: Visual | nul
     ? v.camisa === c.camisa && v.tronco === c.tronco && v.familia === c.familia
     : parecidas(v.camisa, c.camisa);
   if (!iguais) return { ...v };
-  const reserva = c.camisa !== null && parecidas(COLORS.away, c.camisa) ? corDeRoupa('AMARELO') : COLORS.away;
+  // Uma so' nao basta: o laranja se confunde com o vermelho do visitante E com o amarelo.
+  const reserva = RESERVAS.find((r) => c.camisa === null || !parecidas(r, c.camisa)) ?? COLORS.away;
   return { ...v, camisa: reserva };
+}
+const RESERVAS: readonly number[] = [COLORS.away, corDeRoupa('AMARELO'), corDeRoupa('VERDE')];
+
+/**
+ * O mesmo corpo com outra camisa. A bermuda troca junto se for da mesma cor:
+ * camisa e calca iguais, de longe, sao um macacao.
+ */
+export function comACamisa(v: Visual, camisa: number): Visual {
+  const calca = v.calca !== camisa ? v.calca : corDeRoupa(camisa === corDeRoupa('BRANCO') ? 'AMARELO' : 'BRANCO');
+  return { ...v, camisa, calca };
+}
+
+/**
+ * Um time, uma camisa: a do primeiro de cada lado. O visitante troca a dele se as
+ * duas se confundem de longe — com quatro em quadra, e' ela que diz quem e' quem.
+ *
+ * `null` e' "fica com a que veio": a do personagem do pack, sem cor escolhida. O
+ * parceiro nao tem como copiar essa, e vai de `COLORS`.
+ */
+export function camisasDosTimes(casa: Visual, fora: Visual): { casa: number | null; fora: number | null } {
+  const reserva = uniformeDeVisitante(fora, casa);
+  return { casa: casa.camisa, fora: reserva.camisa };
 }
 
 // ------------------------------------------------------------- o seu, salvo

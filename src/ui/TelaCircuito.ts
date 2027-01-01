@@ -2,6 +2,7 @@ import {
   DEFINICAO, ETAPAS, NOMES_DAS_RODADAS, VOCE_ID, adversarioAtual, podeJogar,
   type Carreira, type Confronto, type Etapa, type Torneio,
 } from '../match/Circuito';
+import { ajudanteDe, parceiroPorId } from '../match/parceiros';
 import { personagemPorId } from '../match/personagens';
 import { chip, el, icone } from './dom';
 import { desenharFicha } from './TelaElenco';
@@ -139,6 +140,14 @@ function vaga(c: Confronto | null): HTMLElement {
   return v;
 }
 
+function ladoDoVersus(quem: ReadonlyArray<Visual | undefined>, nome: string, meu = false): HTMLElement {
+  const lado = el('div', 'versus-lado');
+  const fotos = el('div', 'versus-fotos');
+  for (const v of quem) if (v) fotos.append(desenharRetrato(v));
+  lado.append(fotos, el('span', meu ? 'versus-nome voce' : 'versus-nome', nome));
+  return lado;
+}
+
 /**
  * A chave e o proximo adversario.
  *
@@ -152,6 +161,7 @@ export function desenharChave(
   subtitulo: HTMLElement,
   torneio: Torneio,
   meuVisual: Visual,
+  emDupla: boolean,
   carreira?: Carreira,
 ): void {
   const def = DEFINICAO[torneio.etapa];
@@ -200,13 +210,13 @@ export function desenharChave(
    * id que o elenco perdeu), fica o nome, que ainda diz contra quem se joga.
    */
   const p = personagemPorId(ele.id);
+  const comigo = emDupla ? parceiroPorId(torneio.parceiro) : null;
   const versus = el('div', 'versus');
-  const voce = el('div', 'versus-lado');
-  voce.append(desenharRetrato(meuVisual), el('span', 'versus-nome voce', 'VOCE'));
-  const outro = el('div', 'versus-lado');
-  if (p) outro.append(desenharRetrato(p.visual));
-  outro.append(el('span', 'versus-nome', ele.nome));
-  versus.append(voce, el('span', 'versus-vs', 'VS'), outro);
+  versus.append(
+    ladoDoVersus([meuVisual, comigo?.visual], comigo ? `VOCE E ${comigo.nome}` : 'VOCE', true),
+    el('span', 'versus-vs', 'VS'),
+    ladoDoVersus(p ? [p.visual, emDupla ? ajudanteDe(p).visual : undefined] : [], ele.nome),
+  );
 
   proximo.replaceChildren(
     el('span', 'proximo-rotulo', 'PROXIMO ADVERSARIO'),

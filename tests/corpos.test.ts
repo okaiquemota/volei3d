@@ -1,21 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import {
   CAMISAS_DE_PRAIA, CATALOGO, FAMILIAS, GUARDA_ROUPA_DE_PRAIA, PECAS, VISUAL_PADRAO, acessoriosDe, ajustar,
-  carregarMeuVisual, chaveDoVisual, encaixa, guardarMeuVisual, lerVisual, opcoesDe, parecidas, parteDe, trocarFamilia,
+  camisasDosTimes, carregarMeuVisual, chaveDoVisual, comACamisa, encaixa, guardarMeuVisual, lerVisual, opcoesDe, parecidas, parteDe, trocarFamilia,
   uniformeDeVisitante, visualDaFonte, visualDePraia, visualSorteado,
-  type Familia, type Peca, type Visual,
+  type Peca, type Visual,
 } from '../src/players/corpos';
 import { COLORS } from '../src/config';
-import { Corpos, ESFERA_DO_CORPO, MALHA_DO_CORPO, malhasDoVisual, type ArquivoDeCorpo } from '../src/players/montarCorpo';
+import { Corpos, ESFERA_DO_CORPO, MALHA_DO_CORPO, malhasDoVisual } from '../src/players/montarCorpo';
 import { Animador, estadoDoMotor } from '../src/players/Animador';
-import type { EstadoDoCorpo } from '../src/players/animacoes';
+import { A_TOA, type Preparo } from '../src/players/animacoes';
 import { Motor } from '../src/players/Motor';
+import { corposDoPack as corpos, lidos } from './apoio/corpos-do-pack';
 
 /**
  * O que estes testes protegem:
@@ -174,28 +172,6 @@ test('o save do corpo recusa o que nao da pra montar', () => {
 });
 
 // ------------------------------------------------------------- a montagem
-
-const lerArquivo = async (arquivo: string): Promise<ArquivoDeCorpo> => {
-  const buf = fs.readFileSync(new URL(`../src/assets/corpos/${arquivo}.glb`, import.meta.url));
-  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  return new Promise((ok, err) => loader.parse(ab, '', (g) => ok({ scene: g.scene, animations: g.animations }), err));
-};
-
-let pronto: Promise<Corpos> | null = null;
-/** Os arquivos como o loader entrega: a montagem antiga sai deles (ver `montarPorPeca`). */
-const lidos = {} as Record<Familia, Record<string, ArquivoDeCorpo>>;
-const corpos = (): Promise<Corpos> => {
-  pronto ??= (async () => {
-    for (const familia of FAMILIAS) {
-      lidos[familia] = {};
-      for (const [id, fonte] of Object.entries(CATALOGO[familia].fontes)) lidos[familia][id] = await lerArquivo(fonte.arquivo);
-    }
-    return Corpos.deArquivos(lidos);
-  })();
-  return pronto;
-};
 
 /** A unica malha de um corpo montado. */
 function malhaDo(corpo: THREE.Object3D): THREE.SkinnedMesh {
@@ -519,7 +495,7 @@ test('apertando varias teclas, o sapato nao estica e nenhum clipe salta de peso'
     const repouso = { L: vao('L'), R: vao('R') };
 
     const motor = new Motor((p, out) => out.copy(p));
-    const estado = { gesto: null, marcaDoGesto: 0, segurandoBola: false } as unknown as EstadoDoCorpo;
+    const estado = { ...A_TOA };
     const sorte = semente(11);
     const teclas = [[0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1]];
     const dir = new THREE.Vector3(0, 0, 1);
@@ -562,5 +538,106 @@ test('apertando varias teclas, o sapato nao estica e nenhum clipe salta de peso'
     assert.ok(trocas > 40, `${familia}: so ${trocas} trocas`);
     anim.dispose();
     Corpos.descartar(corpo);
+  }
+});
+
+test('a camisa do time troca a camisa, e a calca so quando as duas ficariam iguais', () => {
+  const v = visualDaFonte('masculino', 'beach');
+  const azul = comACamisa({ ...v, calca: 0xffffff }, COLORS.home);
+  assert.equal(azul.camisa, COLORS.home);
+  assert.equal(azul.calca, 0xffffff);
+  assert.equal(azul.tronco, v.tronco);
+  const tudoAzul = comACamisa({ ...v, calca: COLORS.home }, COLORS.home);
+  assert.notEqual(tudoAzul.calca, COLORS.home, 'camisa e calca da mesma cor viram um macacao');
+});
+
+test('os dois times nunca ficam com a mesma camisa, e quem e de casa fica com a dele', () => {
+  const com = (camisa: number | null): Visual => ({ ...visualDaFonte('feminino', 'casual'), camisa });
+  for (const cor of CAMISAS_DE_PRAIA) {
+    const iguais = camisasDosTimes(com(cor), com(cor));
+    assert.equal(iguais.casa, cor);
+    assert.ok(iguais.fora !== null && !parecidas(iguais.fora, cor), `${cor.toString(16)}: dois times iguais`);
+  }
+  const outros = camisasDosTimes(com(0xd8402f), com(0x2f7fe0));
+  assert.deepEqual(outros, { casa: 0xd8402f, fora: 0x2f7fe0 });
+});
+
+/**
+ * A CPU arma a manchete, desiste, arma o ataque: a preparacao troca em menos de um
+ * decimo de segundo. Com o `fadeIn` do three o peso da camada recomecava do zero a cada
+ * troca, e a mao pulava 55 cm num quadro. Trocando de ideia o tempo todo ela tem que
+ * andar como um braco anda: rapido, e sem pular.
+ */
+test('trocando de preparacao a toda hora, a mao nao salta', async () => {
+  const c = await corpos();
+  const corpo = c.montar(visualDaFonte('masculino', 'worker'));
+  const anim = new Animador(corpo, c.animacoes('masculino'));
+  const mao = corpo.getObjectByName('WristR')!;
+  const preparos: ReadonlyArray<Preparo | null> = ['manchete', 'levantamento', 'ataque', 'passada', null];
+  const estado = { ...A_TOA, postura: 'pronta' as const, preparo: null as Preparo | null };
+  const sorte = semente(5);
+  const antes = new THREE.Vector3();
+  const agora = new THREE.Vector3();
+  let ate = 0;
+  let maior = 0;
+  for (let i = 0; i < 60 * 12; i++) {
+    if (i / 60 >= ate) {
+      estado.preparo = preparos[Math.floor(sorte() * preparos.length)]!;
+      ate = i / 60 + 0.03 + sorte() * 0.25;
+    }
+    anim.update(estado, 1 / 60);
+    corpo.updateMatrixWorld(true);
+    mao.getWorldPosition(agora);
+    if (i > 0) maior = Math.max(maior, agora.distanceTo(antes));
+    antes.copy(agora);
+  }
+  assert.ok(maior < 0.28, `a mao andou ${(maior * 100).toFixed(0)} cm num quadro`);
+
+  // E assentada, a camada manda nos bracos: a plataforma esta' formada.
+  estado.preparo = 'manchete';
+  for (let i = 0; i < 30; i++) anim.update(estado, 1 / 60);
+  corpo.updateMatrixWorld(true);
+  const outra = corpo.getObjectByName('WristL')!.getWorldPosition(new THREE.Vector3());
+  assert.ok(mao.getWorldPosition(agora).distanceTo(outra) < 0.26, `maos a ${agora.distanceTo(outra).toFixed(2)} m na plataforma`);
+});
+
+/**
+ * O pe' no chao fica no chao: o ciclo toca na cadencia da velocidade. Tocado sempre igual, ele
+ * serve a uma velocidade so' (3 m/s), e nas outras o atleta patina — que ninguem chama de
+ * erro, so' de "feio". Acima de 5,3 m/s a perna nao acompanha, e escorregar um pouco e' certo.
+ */
+test('andando e correndo, o pe apoiado nao escorrega na areia', async () => {
+  const pack = await corpos();
+  for (const familia of FAMILIAS) {
+    for (const velocidade of [1.4, 3, 5]) {
+      const raiz = new THREE.Group();
+      const corpo = pack.montar(visualDaFonte(familia, CATALOGO[familia].base));
+      raiz.add(corpo);
+      const animador = new Animador(corpo, pack.animacoes(familia));
+      const pes = ['FootL', 'FootR'].map((n) => corpo.getObjectByName(n)!);
+      const antes = pes.map(() => new THREE.Vector3());
+      const agora = new THREE.Vector3();
+      const escorregou: number[] = [];
+      const alturas: number[] = [];
+      const dt = 1 / 60;
+      for (let i = 0; i < 240; i++) {
+        raiz.position.z += velocidade * dt;
+        animador.update({ ...A_TOA, velocidade }, dt);
+        raiz.updateMatrixWorld(true);
+        pes.forEach((pe, k) => {
+          pe.getWorldPosition(agora);
+          // Depois da mistura de entrada, e so' com o pe' embaixo nos dois quadros.
+          if (i > 60) {
+            alturas.push(Math.max(agora.y, antes[k]!.y));
+            escorregou.push(Math.hypot(agora.x - antes[k]!.x, agora.z - antes[k]!.z) / dt);
+          }
+          antes[k]!.copy(agora);
+        });
+      }
+      const chao = Math.min(...alturas);
+      const apoiado = escorregou.filter((_, i) => alturas[i]! < chao + 0.02).sort((a, b) => a - b);
+      const meio = apoiado[apoiado.length >> 1]!;
+      assert.ok(apoiado.length > 10 && meio < velocidade * 0.2, `${familia} a ${velocidade} m/s: o pe' escorrega ${meio.toFixed(2)} m/s`);
+    }
   }
 });

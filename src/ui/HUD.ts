@@ -15,25 +15,54 @@ const CHAVE_DO_MANUAL = `${STORAGE_KEY}.manual-escondido`;
 export interface LadoDoPlacar {
   nome: string;
   visual: Visual;
+  /** Quem joga com ele, em dupla. Null: sozinho. */
+  parceiro: Visual | null;
   /** A cor do time (0xRRGGBB): a placa, o fundo do retrato e a faixa do ponto. */
   cor: number;
 }
 
-/** Uma linha do placar: retrato, placa e os dois cartoes. */
+/** Um rosto do placar, com o medidor da SUPER dele em volta. */
+class RostoDoPlacar {
+  private visto = '';
+  private energiaVista = -1;
+
+  constructor(private readonly foto: HTMLElement) {}
+
+  vestir(visual: Visual | null): void {
+    this.foto.classList.toggle('hidden', visual === null);
+    if (!visual) return;
+    // O retrato e' uma foto 3D: so' se troca quando o corpo e' outro.
+    const chave = chaveDoVisual(visual);
+    if (chave === this.visto) return;
+    this.visto = chave;
+    this.foto.replaceChildren(desenharRetrato(visual, 'rosto'));
+  }
+
+  /** So' fecha a volta quando ela esta' pronta de verdade. */
+  energia(quanto: number): void {
+    const cem = quanto >= 1 ? 100 : Math.min(99, Math.floor(clamp01(quanto) * 100));
+    if (cem === this.energiaVista) return;
+    this.energiaVista = cem;
+    this.foto.style.setProperty('--energia', String(cem / 100));
+    this.foto.classList.toggle('super', cem === 100);
+  }
+}
+
+/** Uma linha do placar: os rostos, a placa e os dois cartoes. */
 class LinhaDoPlacar {
   private readonly raiz: HTMLElement;
-  private readonly foto: HTMLElement;
+  private readonly primeiro: RostoDoPlacar;
+  private readonly segundo: RostoDoPlacar;
   private readonly nome: HTMLElement;
   private readonly tracos: HTMLElement[];
   private readonly pontuacao: Pontuacao;
-  private retratoVisto = '';
   private toquesVistos = -2;
-  private energiaVista = -1;
   pontos = 0;
 
   constructor(lado: Side) {
     this.raiz = elemento(`time-${lado}`);
-    this.foto = elemento(`foto-${lado}`);
+    this.primeiro = new RostoDoPlacar(elemento(`foto-${lado}`));
+    this.segundo = new RostoDoPlacar(elemento(`foto2-${lado}`));
     this.nome = elemento(`${lado}-name`);
     this.tracos = [...this.raiz.querySelectorAll<HTMLElement>('.time-toques i')];
     this.pontuacao = new Pontuacao(elemento(`${lado}-score`));
@@ -43,11 +72,8 @@ class LinhaDoPlacar {
     this.nome.textContent = quem.nome;
     this.raiz.style.setProperty('--cor', corCss(quem.cor));
     this.raiz.style.setProperty('--sobre', corCss(tintaSobre(quem.cor)));
-    // O retrato e' uma foto 3D: so' se troca quando o corpo e' outro.
-    const chave = chaveDoVisual(quem.visual);
-    if (chave === this.retratoVisto) return;
-    this.retratoVisto = chave;
-    this.foto.replaceChildren(desenharRetrato(quem.visual, 'rosto'));
+    this.primeiro.vestir(quem.visual);
+    this.segundo.vestir(quem.parceiro);
   }
 
   numero(pontos: number, virando: boolean): void {
@@ -55,13 +81,9 @@ class LinhaDoPlacar {
     this.pontuacao.mostrar(pontos, virando);
   }
 
-  /** O anel em volta do retrato: o medidor da SUPER. So' fecha quando ela esta' pronta de verdade. */
-  energia(quanto: number): void {
-    const cem = quanto >= 1 ? 100 : Math.min(99, Math.floor(clamp01(quanto) * 100));
-    if (cem === this.energiaVista) return;
-    this.energiaVista = cem;
-    this.foto.style.setProperty('--energia', String(cem / 100));
-    this.foto.classList.toggle('super', cem === 100);
+  energia(primeiro: number, segundo: number): void {
+    this.primeiro.energia(primeiro);
+    this.segundo.energia(segundo);
   }
 
   saca(sim: boolean): void { this.raiz.classList.toggle('saca', sim); }
@@ -75,6 +97,11 @@ class LinhaDoPlacar {
     this.tracos.forEach((t, i) => t.classList.toggle('dado', i < quantos));
   }
 }
+
+/** Quanto o balao do parceiro fica na tela: o tempo da bola que ele chamou, e nao mais. */
+const SEGUNDOS_DO_GRITO = 1;
+/** Depois do ponto ninguem esta' com pressa, e a fala e' uma frase. */
+const SEGUNDOS_DA_FALA = 1.7;
 
 /** Tamanho do medidor na tela, em pixels: a altura do corpo vezes isto, entre os limites. */
 const MEDIDOR = { porAltura: 1.55, minimo: 120, maximo: 330 };
@@ -114,6 +141,10 @@ export class HUD {
   private detalheDoGolpe = this.oGolpe.querySelector('small')!;
   /** O aviso deste quadro, esperando o `ancorar` dizer onde o atleta esta'. */
   private porNascer: Aviso | null = null;
+
+  private oGrito = elemento('grito');
+  private textoDoGrito = this.oGrito.querySelector('b')!;
+  private gritando = 0;
 
   private bolaDeFora = elemento('bola-fora');
   private alturaDaBola = elemento('bola-altura');
@@ -192,6 +223,7 @@ export class HUD {
     this.linhas.home.vestir(home);
     this.linhas.away.vestir(away);
     this.cores = { home: home.cor, away: away.cor };
+    this.raiz.classList.toggle('em-dupla', home.parceiro !== null);
   }
 
   /**
@@ -221,10 +253,10 @@ export class HUD {
     this.linhas.away.toques(lado === 'away' ? quantos : -1);
   }
 
-  /** O medidor da SUPER de cada um, de 0 a 1. */
-  energia(home: number, away: number): void {
-    this.linhas.home.energia(home);
-    this.linhas.away.energia(away);
+  /** O medidor da SUPER de cada um, de 0 a 1: os dois da casa, os dois de fora. */
+  energia(home: number, home2: number, away: number, away2: number): void {
+    this.linhas.home.energia(home, home2);
+    this.linhas.away.energia(away, away2);
   }
 
   // -------------------------------------------------------------- o saque
@@ -355,6 +387,46 @@ export class HUD {
     this.porNascer = avisoDoToque(t);
   }
 
+  /**
+   * O que o parceiro gritou. O novo apaga o velho: so' o ultimo ainda vale.
+   *
+   * `chamando` e' com voce: uma ordem, no azul do seu lado. `lado` poe uma seta pra
+   * esquerda (-1) ou pra direita (1).
+   */
+  grito(texto: string, chamando: boolean, lado = 0): void {
+    this.dizer(texto, SEGUNDOS_DO_GRITO);
+    this.oGrito.classList.toggle('chamando', chamando);
+    this.oGrito.dataset.lado = lado < 0 ? 'esquerda' : lado > 0 ? 'direita' : '';
+  }
+
+  /** O comentario dele depois do ponto. */
+  fala(texto: string): void {
+    this.dizer(texto, SEGUNDOS_DA_FALA);
+    this.oGrito.classList.remove('chamando');
+    this.oGrito.dataset.lado = 'fala';
+  }
+
+  private dizer(texto: string, segundos: number): void {
+    this.textoDoGrito.textContent = texto;
+    this.gritando = segundos;
+    reanimar(this.oGrito, 'vivo');
+  }
+
+  /** O alto da cabeca do parceiro na tela, em pixels. Null: nao ha' parceiro, ou nao se joga. */
+  ancorarOGrito(x: number | null, y = 0): void {
+    if (this.gritando <= 0) return;
+    if (x === null) {
+      this.gritando = 0;
+      this.oGrito.classList.remove('vivo');
+      return;
+    }
+    // Parceiro fora do quadro ainda grita: o balao fica na borda, do lado dele.
+    const metade = this.textoDoGrito.offsetWidth / 2 + 10;
+    const px = clamp(x, metade, window.innerWidth - metade);
+    const py = clamp(y, 64, window.innerHeight - 40);
+    this.oGrito.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+  }
+
   /** Um aviso avulso no mesmo lugar. Dois no mesmo quadro: vale o ultimo. */
   golpe(texto: string, tom: Tom, detalhe = ''): void {
     this.porNascer = { texto, tom, detalhe };
@@ -434,6 +506,11 @@ export class HUD {
 
   /** Os relogios dos avisos que somem sozinhos. */
   update(dt: number): void {
+    if (this.gritando > 0) {
+      this.gritando -= dt;
+      if (this.gritando <= 0) this.oGrito.classList.remove('vivo');
+    }
+
     if (this.tempoDaDica > 0) {
       this.tempoDaDica -= dt;
       if (this.tempoDaDica <= 0) this.dicaDeAprendiz.classList.remove('visivel');

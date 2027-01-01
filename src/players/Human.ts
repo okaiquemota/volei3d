@@ -40,10 +40,14 @@ export class Human extends Athlete {
   /** Carga do ataque, de 0 a 1. Sobe enquanto o botao esta' segurado. */
   private carga = 0;
   private carregando = false;
+  /** O botao ja' estava apertado antes da bola ser minha: so' vale depois de solto. */
+  private soltaPrimeiro = false;
   /** Soltou o botao e ainda nao bateu: a intencao vale enquanto o buffer durar. */
   private ataquePendente = false;
   /** Pediu levantamento no botao direito e ainda nao bateu. */
   private levantarPendente = false;
+
+  override get ehHumano(): boolean { return true; }
 
   camera: THREE.PerspectiveCamera | null = null;
   /**
@@ -86,11 +90,31 @@ export class Human extends Athlete {
     // Hitter — e nenhum dos dois devia conhecer o outro.
     this.hitter.estendido = this.motor.mergulhando;
     this.atualizarMira();
-    this.atualizarMovimento();
+    const tarefa = this.tarefa;
+    // O corpo de quem joga pela rede anda la', na maquina dele.
+    if (tarefa && !this.remoto && (tarefa.semEscolha || !this.querAndar)) this.andarSozinho(tarefa);
+    else {
+      // Saindo por conta propria com o saque ja' valendo, ninguem mais o leva pro lugar.
+      if (this.rally.emJogo) this.tarefa = null;
+      this.atualizarMovimento();
+    }
     this.atualizarAcoes(dt);
 
     this.motor.update(dt);
     this.sincronizarVisual(dt);
+  }
+
+  /** O dedo que ja' estava na barra quando a bola chegou na mao nao saca: tem que apertar de novo. */
+  override prepararSaque(): void {
+    super.prepararSaque();
+    this.esquecerAtaque();
+    this.carregando = false;
+    this.bufferDeToque = 0;
+    this.soltaPrimeiro = true;
+  }
+
+  override get querAndar(): boolean {
+    return this.input !== null && this.direcaoPedida(this.input).lengthSq() > 1e-4;
   }
 
   /** O dedo que estava na barra na ultima bola do set passado nao saca a primeira deste. */
@@ -166,7 +190,9 @@ export class Human extends Athlete {
      *
      * Agora a carga E' a intencao: quem so' encosta passa, quem segura ataca.
      */
-    const segurandoOToque = input.isMouseDown(0) || input.isDown('KeyE');
+    const apertado = input.isMouseDown(0) || input.isDown('KeyE');
+    if (!apertado) this.soltaPrimeiro = false;
+    const segurandoOToque = apertado && !this.soltaPrimeiro;
 
     if (segurandoOToque) {
       this.carregando = true;
@@ -247,22 +273,23 @@ export class Human extends Athlete {
       return;
     }
 
-    if (!this.rally.rallyVivo) return;
+    // A bola que acabei de tocar e' do parceiro: o clique espera, nao vira nada.
+    if (!this.rally.rallyVivo || !this.rally.podeTocar(this)) return;
     if (!this.hitter.alcanca(this.ball, this.motor.posicao)) return;
 
     /**
-     * O clique fica armado e o toque sai quando a bola chega no corpo.
+     * O clique fica armado e o toque sai quando a bola chega na mao.
      *
      * E' o que o buffer sempre prometeu: nao perder um clique adiantado. Sem
      * isto ele disparava no primeiro quadro em que a bola entra no alcance, que
      * e' o quadro em que ela esta' MAIS LONGE — o buffer perdoava o clique e
-     * entregava o pior contato possivel.
-     *
-     * A janela inteira dura 0,18 s. Exigir o quadro certo dentro dela seria um
-     * teste de reflexo de tres quadros, e nao a leitura de jogo que o resto do
-     * toque cobra.
+     * entregava o pior contato possivel. Com a bola ja' no alcance ele nao vence:
+     * a espera e' do jogo, e nao de quem clicou.
      */
-    if (this.esperarPelaBola()) return;
+    if (this.esperarPelaBola()) {
+      this.bufferDeToque += dt;
+      return;
+    }
 
     const acao = this.escolherAcao();
     this.escolherAlvo(acao, _alvoDoToque);
@@ -285,6 +312,19 @@ export class Human extends Athlete {
       this.bufferDeToque = 0;
       this.esquecerAtaque();
     }
+  }
+
+  protected override get vaiTocar(): boolean { return this.bufferDeToque > 0; }
+  protected override get armandoOSaque(): boolean { return this.carregando; }
+  protected override get armandoOAtaque(): boolean {
+    return this.carregando && this.carga >= ATAQUE.cargaMinimaParaAtacar;
+  }
+
+  /** Segurando a barra no ponto de atacar, ou ja' soltou ela: a bola se pega no alto. */
+  protected override get querAtacar(): boolean {
+    if (this.precisaCruzarARede()) return true;
+    if (this.levantarPendente) return false;
+    return this.ataquePendente || this.armandoOAtaque;
   }
 
   /** Pra onde o jogador quer correr, em mundo: do teclado daqui, ou do navegador de la'. */

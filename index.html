@@ -58,6 +58,7 @@
     <div id="placar">
       <div class="time" id="time-home">
         <span class="time-foto" id="foto-home"></span>
+        <span class="time-foto segundo hidden" id="foto2-home"></span>
         <span class="time-placa">
           <b class="time-nome" id="home-name">VOCE</b>
           <svg class="time-saque" aria-hidden="true"><use href="#i-bola"/></svg>
@@ -67,6 +68,7 @@
       </div>
       <div class="time" id="time-away">
         <span class="time-foto" id="foto-away"></span>
+        <span class="time-foto segundo hidden" id="foto2-away"></span>
         <span class="time-placa">
           <b class="time-nome" id="away-name">CPU</b>
           <svg class="time-saque" aria-hidden="true"><use href="#i-bola"/></svg>
@@ -113,6 +115,9 @@
 
     <!-- Como saiu o toque, escrito do lado de quem tocou. -->
     <div id="golpe"><span><b></b><small></small></span></div>
+
+    <!-- O parceiro chamando a bola: MINHA! ou SUA!, em cima da cabeca dele. -->
+    <div id="grito"><b></b></div>
 
     <!-- A bola passou do alto da tela: onde ela esta', e a que altura. -->
     <div id="bola-fora" class="hidden">
@@ -329,9 +334,9 @@
         </button>
         <button id="btn-adversarios" class="tile tile-roxo" type="button" style="--i:2">
           <svg class="tile-arte"><use href="#i-gente" /></svg>
-          <span class="tile-topo">ELENCO</span>
-          <span class="tile-titulo">ADVERSARIOS</span>
-          <span class="tile-desc">29 personagens, oito notas cada. Desafie qualquer um.</span>
+          <span class="tile-topo">29 PERSONAGENS</span>
+          <span class="tile-titulo">ELENCO</span>
+          <span class="tile-desc">Desafie qualquer um, ou chame pra jogar com voce.</span>
         </button>
         <!-- O seu retrato mora no bloco: ele muda junto com o que se monta. -->
         <button id="btn-jogador" class="tile tile-verde tile-jogador" type="button" style="--i:3">
@@ -450,7 +455,7 @@
           <button id="btn-online-cancelar" class="botao" type="button">CANCELAR</button>
         </div>
         <p class="opcoes-ajuda">Quem cria a sala comanda a partida: e' no computador dele que a bola
-          voa, e o amigo joga pelo outro lado da rede. Os dois precisam de internet. Valem o cenario
+          voa, e o amigo joga pelo outro lado da rede, um contra um. Os dois precisam de internet. Valem o cenario
           e o tamanho da partida dos AJUSTES de quem criou.</p>
       </div>
       <footer class="rodape">
@@ -474,14 +479,14 @@
           <article class="jogada">
             <svg viewBox="0 0 48 48" aria-hidden="true"><path class="fraco" d="M35 45V20"/><path d="M4 38Q10 10 16 36Q22 6 28 34Q37 2 45 39"/><g class="cheio"><circle cx="4" cy="38" r="3"/><circle cx="16" cy="36" r="3"/><circle class="ouro" cx="28" cy="34" r="3.4"/></g></svg>
             <h4>OS TRES TOQUES</h4>
-            <p>Dois armam em casa, o terceiro cruza. Bola baixa sai de manchete, alta de
-              levantamento, e no ar vira cortada.</p>
+            <p>Voce passa, quem joga com voce levanta, e voce corta: ninguem toca duas vezes
+              seguidas. Bola baixa sai de manchete, alta de levantamento, e no ar vira cortada.</p>
           </article>
           <article class="jogada">
             <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="fraco" cx="24" cy="24" r="21.5"/><circle class="ouro grosso" cx="24" cy="24" r="14"/><circle class="cheio" cx="24" cy="24" r="8"/></svg>
             <h4>O ANEL NA BOLA</h4>
-            <p>Fecha enquanto ela chega em voce. Fechado e <b class="ouro">dourado</b> e' a hora.
-              Antes disso a mira espalha, e a bola pode <b>queimar</b>.</p>
+            <p>So' aparece na bola que e' sua, e fecha enquanto ela chega. Fechado e
+              <b class="ouro">dourado</b> e' a hora: antes disso a mira espalha, e ela pode <b>queimar</b>.</p>
           </article>
           <article class="jogada">
             <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="cheio" cx="15" cy="13" r="4.4"/><path d="M15 21v11M15 32l-4 11M15 32l4 11M8 25h14"/><path class="fraco grosso" d="M29 44A25 25 0 0 0 29 6"/><path class="grosso" d="M29 44A25 25 0 0 0 29 6" pathLength="100" stroke-dasharray="54 200"/><path class="ouro grosso" d="M29 44A25 25 0 0 0 29 6" pathLength="100" stroke-dasharray="24 200" stroke-dashoffset="-56"/></svg>
@@ -582,11 +587,11 @@
       </footer>
     </section>
 
-    <!-- ---------------------------------------------------- adversarios -->
+    <!-- --------------------------------------------------------- elenco -->
     <section id="elenco" class="tela tela-cheia hidden">
       <header class="cabecalho">
         <span class="migalha">MENU</span>
-        <h2 class="cabecalho-titulo">ADVERSARIOS</h2>
+        <h2 class="cabecalho-titulo">ELENCO</h2>
         <p class="cabecalho-sub">Oito notas de 1 a 10. O 5 joga como a CPU no normal; o 10, como no dificil.</p>
       </header>
       <div id="elenco-abas" class="abas" role="tablist" aria-label="Etapa"></div>

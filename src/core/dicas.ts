@@ -18,14 +18,17 @@
 
 export type IdDaDica =
   | 'bolaVindo' | 'barraToque' | 'barraForca' | 'queimou' | 'terceiroToque' | 'mergulho' | 'lento'
-  | 'viagem' | 'super' | 'bloqueio' | 'largada';
+  | 'viagem' | 'super' | 'bloqueio' | 'largada'
+  // So' em dupla.
+  | 'dupla' | 'levante' | 'corra';
 
 /** O que o jogo conta, a cada quadro, sobre o lance do jogador. */
 export interface EstadoDoLance {
   /** Em quadra, num rally valendo (nao no saque, nao no intervalo). */
   rallyVivo: boolean;
   sacando: boolean;
-  bolaNoMeuLado: boolean;
+  /** A bola vem cair deste lado, e e' minha: em dupla, pode ser do parceiro. */
+  bolaMinha: boolean;
   /** Toques do meu lado neste rally. */
   meusToques: number;
   /** O anel da bola esta' na tela. */
@@ -42,6 +45,9 @@ export interface EstadoDoLance {
   superPronta: boolean;
   /** Ja' bloquearam um ataque meu. */
   fuiBloqueado: boolean;
+  emDupla: boolean;
+  /** Passei, e a bola esta' indo pro parceiro levantar. */
+  parceiroLevanta: boolean;
 }
 
 /** Intervalo minimo entre duas dicas, em segundos. */
@@ -69,8 +75,10 @@ export function escolherDica(
   if (e.rallyVivo && !e.sacando) {
     if (e.carregando && nova('barraForca')) return 'barraForca';
     if (e.anelNaBola && nova('barraToque')) return 'barraToque';
-    if (e.bolaNoMeuLado && e.meusToques === 2 && nova('terceiroToque')) return 'terceiroToque';
-    if (e.bolaNoMeuLado && e.meusToques === 0 && nova('bolaVindo')) return 'bolaVindo';
+    if (e.bolaMinha && e.meusToques === 2 && nova('terceiroToque')) return 'terceiroToque';
+    if (e.bolaMinha && e.meusToques === 1 && e.emDupla && nova('levante')) return 'levante';
+    if (e.bolaMinha && e.meusToques === 0 && nova('bolaVindo')) return 'bolaVindo';
+    if (e.parceiroLevanta && nova('corra')) return 'corra';
   }
 
   // O primeiro saque e' pra aprender a sacar. Do segundo em diante cabe o outro.
@@ -80,6 +88,7 @@ export function escolherDica(
   // primeiro ponto perdido, a camera lenta no segundo. A SUPER passa na frente:
   // ela esta' pronta agora, e a proxima cortada pode gastar o momento.
   if (!e.rallyVivo && !e.sacando) {
+    if (e.emDupla && nova('dupla')) return 'dupla';
     if (e.superPronta && nova('super')) return 'super';
     if (e.fuiBloqueado && nova('largada')) return 'largada';
     if (e.pontosPerdidos >= 1 && nova('mergulho')) return 'mergulho';
@@ -106,12 +115,15 @@ export function textoDaDica(id: IdDaDica, d: Dispositivo, tecla: (acao: string) 
     case 'barraToque': return 'O ANEL FECHOU NA BOLA E FICOU DOURADO: E\' A HORA DE BATER';
     case 'barraForca': return 'SOLTE QUANDO O ARCO FICAR DOURADO: A BATIDA SAI MAIS FORTE';
     case 'queimou': return 'QUEIMOU: ESPERE A BOLA CHEGAR MAIS PERTO DO CORPO';
-    case 'terceiroToque': return 'TERCEIRO TOQUE: ESTE TEM QUE PASSAR A REDE';
+    case 'terceiroToque': return `O TERCEIRO TOQUE TEM QUE PASSAR: SEGURE, PULE (${tecla('pular')}) E SOLTE NO ALTO`;
     case 'mergulho': return `BOLA LONGE? ${tecla('mergulho')} JOGA O CORPO NA DIRECAO QUE VOCE ANDA`;
     case 'lento': return `SEGURE ${tecla('lento')} PRA CAMERA LENTA NUM LANCE DIFICIL`;
     case 'viagem': return `SAQUE VIAGEM: PULE (${tecla('pular')}) E SOLTE O SAQUE NO ALTO`;
     case 'super': return 'SUPER PRONTA: CORTE PULANDO E SOLTE NA ZONA ROSA DO ARCO';
     case 'bloqueio': return `PULE (${tecla('pular')}) COLADO NA REDE QUANDO ELE CORTAR: AS MAOS BLOQUEIAM`;
     case 'largada': return `LARGADA: NO AR, ${levantar} SOLTA A BOLA ATRAS DO BLOQUEIO`;
+    case 'dupla': return 'VOCE PASSA, SUA DUPLA LEVANTA, VOCE CORTA: NINGUEM TOCA DUAS VEZES SEGUIDAS';
+    case 'levante': return `SUA VEZ DE LEVANTAR: ${tocar}, SEM SEGURAR. SUA DUPLA CORTA`;
+    case 'corra': return 'PASSOU? CORRA PRA PERTO DA REDE: A BOLA VOLTA PRA VOCE CORTAR';
   }
 }

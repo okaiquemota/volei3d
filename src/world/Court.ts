@@ -82,6 +82,15 @@ export class Court {
     return this.floorY + COURT.netHeight;
   }
 
+  /** O ponto visto do campo de `lado`: `rede` e' a distancia ate' ela, negativa do lado de la'. */
+  vistoDe<T extends { x: number; rede: number }>(lado: Side, mundo: THREE.Vector3, out: T): T {
+    this.paraLocal(mundo, _local);
+    out.x = _local.x;
+    // Negativa, e nao espelhada: espelhada, a bola do outro pareceria estar aqui.
+    out.rede = _local.z * sinalDe(lado);
+    return out;
+  }
+
   /** Em que lado da quadra esta' este ponto do mundo? */
   ladoDe(mundo: THREE.Vector3): Side {
     return this.paraLocal(mundo, _local).z < 0 ? 'home' : 'away';

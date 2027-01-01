@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MATCH } from '../config';
-import type { Ball } from '../ball/Ball';
+import type { Ball, Tocador } from '../ball/Ball';
 import type { EstadoDoRally } from '../players/Athlete';
 import type { Acao } from '../players/Hitter';
 import { oposto, type Court, type Side } from '../world/Court';
@@ -42,14 +42,15 @@ export function pontoDeJogo(home: number, away: number, alvo: number): Side | 'a
   return doHome ? 'home' : doAway ? 'away' : null;
 }
 
-/** O minimo que a partida precisa saber sobre um atleta. */
+/** O minimo que a partida precisa saber sobre um atleta. Um ou dois de cada lado. */
 export interface AtletaDaPartida {
   readonly side: Side;
   readonly nome: string;
   readonly ancoraDeSaque: THREE.Object3D;
   prepararSaque(): void;
   aoComecarORally(): void;
-  aoTerminarOPonto(): void;
+  /** Hora de voltar pra base. `parceiroSaca`: o saque que vem e' do parceiro deste atleta. */
+  aoTerminarOPonto(parceiroSaca: boolean): void;
   /** Placar zerado: o que o atleta guardou da partida anterior nao vale mais. */
   aoComecarAPartida?(): void;
 }
@@ -88,9 +89,22 @@ export class Match implements EstadoDoRally {
   private toquesAway = 0;
 
   private sacador: Side = 'home';
+  /** Quem esta' em quadra, por lado: um, ou a dupla. O primeiro e' quem abre o saque. */
+  private readonly times: Record<Side, AtletaDaPartida[]>;
+  /**
+   * A vez de sacar de cada lado. Quem faz o ponto sacando continua sacando; quem
+   * TOMA o saque passa a vez pro parceiro. E' a regra da praia, e e' o que faz os
+   * dois sacarem.
+   */
+  private readonly vez: Record<Side, number> = { home: 0, away: 0 };
   private ladoDaBola: Side = 'home';
   private estado: EstadoDaPartida = 'parada';
   private tempoDeIntervalo = 0;
+  /**
+   * Quem saca ja' esta' no lugar, com a bola? O intervalo espera por isto, ate' um limite
+   * (`MATCH.esperaPeloSacador`). Quem liga e' a arena; sem ninguem, vale so' o relogio.
+   */
+  prontoPraSacar: (() => boolean) | null = null;
   /** Segundos que restam pro sacador bater. Vale so' em 'esperandoSaque'. */
   private tempoDeSaque = 0;
 
@@ -129,20 +143,37 @@ export class Match implements EstadoDoRally {
   constructor(
     private court: Court,
     private ball: Ball,
-    private home: AtletaDaPartida,
-    private away: AtletaDaPartida,
+    home: AtletaDaPartida,
+    away: AtletaDaPartida,
     readonly eventos: EventosDaPartida = {},
   ) {
+    this.times = { home: [home], away: [away] };
     this.ball.aoTocarOChao = (tipo, ponto) => this.aoTocarOChao(tipo, ponto);
   }
 
   // ---- EstadoDoRally ---------------------------------------------------
   get maxToques(): number { return MATCH.maxTouches; }
   get rallyVivo(): boolean { return this.estado === 'rally'; }
+  get emJogo(): boolean { return this.estado === 'rally' || this.estado === 'esperandoSaque'; }
   get valeOSet(): boolean { return pontoDeJogo(this.homeScore, this.awayScore, this.pontosParaVencer) !== null; }
 
   toquesDoLado(lado: Side): number {
     return lado === 'home' ? this.toquesHome : this.toquesAway;
+  }
+
+  /**
+   * Este atleta pode encostar na bola agora?
+   *
+   * Em dupla ninguem toca duas vezes seguidas (menos depois de bloquear), e o
+   * saque que bateu na rede e voltou nao se joga. Nenhuma das duas e' falta aqui:
+   * o toque simplesmente nao sai, e a bola segue. Perder o ponto por um clique a
+   * mais no meio do rally ensinaria a nao clicar.
+   */
+  podeTocar(quem: Tocador): boolean {
+    const acao = this.ultimaAcao[quem.side];
+    if ((acao === 'saque' || acao === 'viagem') && this.respostas[quem.side] === 0) return false;
+    if (this.times[quem.side].length < 2) return true;
+    return this.ball.ultimoTocador !== quem || acao === 'bloqueio';
   }
 
   // ---- leitura ---------------------------------------------------------
@@ -150,7 +181,17 @@ export class Match implements EstadoDoRally {
     return { home: this.homeScore, away: this.awayScore };
   }
   get quemSaca(): Side { return this.sacador; }
+  /** O atleta com a bola na mao, ou o que vai sacar se o ponto comecasse agora. */
+  get atletaDoSaque(): AtletaDaPartida {
+    const time = this.times[this.sacador];
+    return time[this.vez[this.sacador] % time.length]!;
+  }
   get estadoAtual(): EstadoDaPartida { return this.estado; }
+
+  /** No intervalo, quanto falta pro proximo saque valer. */
+  get segundosPraSacar(): number {
+    return this.estado === 'intervalo' ? Math.max(0, this.tempoDeIntervalo) : 0;
+  }
 
   /** Segundos restantes pro saque, ou null fora da espera. O HUD le' daqui. */
   get segundosParaSacar(): number | null {
@@ -164,9 +205,18 @@ export class Match implements EstadoDoRally {
    * placar, o saque e a contagem de toques continuam de pe'. O atleta novo
    * assume no proximo saque, e ate' la' fica onde nasceu.
    */
-  trocarAtleta(lado: Side, quem: AtletaDaPartida): void {
-    if (lado === 'home') this.home = quem;
-    else this.away = quem;
+  trocarAtleta(lado: Side, quem: AtletaDaPartida, posto = 0): void {
+    this.times[lado][posto] = quem;
+  }
+
+  /** Um ou dois deste lado. Quem ja' estava em quadra continua onde esta'. */
+  escalar(lado: Side, atletas: readonly AtletaDaPartida[]): void {
+    this.times[lado].splice(0, this.times[lado].length, ...atletas);
+  }
+
+  private cada(f: (a: AtletaDaPartida) => void): void {
+    this.times.home.forEach(f);
+    this.times.away.forEach(f);
   }
 
   /** Zera tudo e comeca a partida. */
@@ -177,8 +227,11 @@ export class Match implements EstadoDoRally {
     this.numeros.zerar();
     this.ultimoPonto = null;
     this.sacador = 'home';
-    this.home.aoComecarAPartida?.();
-    this.away.aoComecarAPartida?.();
+    // O primeiro saque de cada lado e' do primeiro da lista: o de casa ja' esta'
+    // na vez, e o de fora chega nela tomando o saque.
+    this.vez.home = 0;
+    this.vez.away = this.times.away.length - 1;
+    this.cada((a) => a.aoComecarAPartida?.());
 
     // Sair de "acabou" ANTES de sacar: iniciarSaque recusa nesse estado, e o
     // botao de jogar novamente ficaria sem efeito.
@@ -196,8 +249,7 @@ export class Match implements EstadoDoRally {
    */
   encerrar(vencedor: Side): void {
     this.vencedor = vencedor;
-    this.home.aoComecarORally();
-    this.away.aoComecarORally();
+    this.cada((a) => a.aoComecarORally());
     this.ball.soltar();
     this.mudarEstado('acabou');
   }
@@ -205,7 +257,9 @@ export class Match implements EstadoDoRally {
   update(dt: number): void {
     if (this.estado === 'intervalo') {
       this.tempoDeIntervalo -= dt;
-      if (this.tempoDeIntervalo <= 0) this.iniciarSaque();
+      if (this.tempoDeIntervalo > 0) return;
+      const pronto = this.prontoPraSacar?.() ?? true;
+      if (pronto || this.tempoDeIntervalo <= -MATCH.esperaPeloSacador) this.iniciarSaque();
       return;
     }
 
@@ -257,11 +311,9 @@ export class Match implements EstadoDoRally {
     this.respostas.away = 0;
     this.travessias = 0;
 
-    const sacador = this.sacador === 'home' ? this.home : this.away;
-    const recebedor = this.sacador === 'home' ? this.away : this.home;
-
-    recebedor.aoTerminarOPonto();
+    const sacador = this.atletaDoSaque;
     sacador.prepararSaque();
+    this.cada((a) => { if (a !== sacador) a.aoTerminarOPonto(a.side === sacador.side); });
 
     this.ball.esquecerToques();
     this.ball.prender(sacador.ancoraDeSaque);
@@ -294,8 +346,7 @@ export class Match implements EstadoDoRally {
       this.toquesAway = 0;
       this.mudarEstado('rally');
 
-      this.home.aoComecarORally();
-      this.away.aoComecarORally();
+      this.cada((a) => a.aoComecarORally());
       return;
     }
 
@@ -351,6 +402,7 @@ export class Match implements EstadoDoRally {
     this.eventos.pontoFeito?.(this.ultimoPonto);
 
     // Rally point: quem faz o ponto passa a sacar.
+    if (this.sacador !== lado) this.vez[lado] = (this.vez[lado] + 1) % this.times[lado].length;
     this.sacador = lado;
 
     if (this.venceu(lado)) {
@@ -393,12 +445,17 @@ export class Match implements EstadoDoRally {
  */
 export class LigacaoDoRally implements EstadoDoRally {
   match: Match | null = null;
+  /** No navegador de quem entrou numa sala a partida daqui nao roda: quem diz se ha' jogo e' a foto. */
+  emJogoLa: boolean | null = null;
 
   toquesDoLado(lado: Side): number {
     return this.match?.toquesDoLado(lado) ?? 0;
   }
 
+  podeTocar(quem: Tocador): boolean { return this.match?.podeTocar(quem) ?? true; }
+
   get maxToques(): number { return MATCH.maxTouches; }
   get rallyVivo(): boolean { return this.match?.rallyVivo ?? false; }
+  get emJogo(): boolean { return this.emJogoLa ?? this.match?.emJogo ?? false; }
   get valeOSet(): boolean { return this.match?.valeOSet ?? false; }
 }

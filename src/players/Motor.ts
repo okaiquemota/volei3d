@@ -158,6 +158,13 @@ export class Motor {
     this.corpo = { ...corpo };
   }
 
+  /** Quanto este corpo corre, em m/s. */
+  get corrida(): number { return this.corpo.velocidade; }
+
+  /** Quanto este corpo pula, em metros, e quantos segundos ele leva ate' o alto. */
+  get pulo(): number { return this.corpo.pulo; }
+  get tempoAteOAlto(): number { return Math.sqrt((2 * this.corpo.pulo) / ATHLETE.gravity); }
+
   /** Direcao desejada em espaco de MUNDO (ja' relativa a' camera). */
   moverPara(direcao: THREE.Vector3): void {
     this.direcaoDesejada.set(direcao.x, 0, direcao.z);
@@ -248,8 +255,7 @@ export class Motor {
    */
   get fracaoDoSalto(): number {
     if (this.noChao || this.voando) return 0;
-    const saida = Math.sqrt(2 * ATHLETE.gravity * this.corpo.pulo);
-    return Math.max(0, 1 - Math.abs(this.velocidadeVertical) / saida);
+    return Math.max(0, 1 - Math.abs(this.velocidadeVertical) / (this.tempoAteOAlto * ATHLETE.gravity));
   }
 
   /** Reposiciona com seguranca, zerando o movimento. */

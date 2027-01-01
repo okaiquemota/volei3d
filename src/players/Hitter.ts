@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ATAQUE, BALL, HIT, LARGADA, MERGULHO, SUPER, TOQUE, VIAGEM } from '../config';
 import { folgaSobreARede, arcoPorApice, arcoPorTempo, corrigirArrasto } from '../core/ballistics';
+import { dureza, estica } from '../core/contato';
 import { clamp, randomInCircle } from '../core/math';
 import type { Ball, Tocador } from '../ball/Ball';
 import { voltaDoBloqueio, type Bloqueio } from '../match/jogadas';
@@ -63,6 +64,14 @@ export class Hitter {
   /** Erro aleatorio aplicado ao alvo, em metros. Zero no humano. */
   ruidoDeMira = 0;
 
+  /**
+   * Quanto desse erro vale quando a bola fica em casa, e ate' onde ela sobe la'.
+   * Sozinho, quem arma arma pra si mesmo e precisa do tempo; em dupla o parceiro
+   * ja' esta' embaixo (`DUPLA`).
+   */
+  erroAoArmar = 1;
+  apices: { passe: number; levantamento: number } = { passe: HIT.bumpApex, levantamento: HIT.setApex };
+
   /** Ultima acao executada — o HUD e a depuracao leem daqui. */
   ultimaAcao: Acao | null = null;
 
@@ -100,6 +109,9 @@ export class Hitter {
    * melhor, e nao quem tem um numero maior.
    */
   defesa = 0;
+
+  /** Onde a bola estava no ultimo toque, em mundo: e' pra la' que as maos vao. */
+  readonly contato = new THREE.Vector3();
 
   get pronto(): boolean { return this.espera <= 0; }
 
@@ -171,20 +183,9 @@ export class Hitter {
      * certo de tocar em tudo. O que o mergulho estica e' so' o DENOMINADOR: o
      * metro a mais existe, e ele e' todo na faixa cara.
      */
-    const zonaLimpa = HIT.reachRadius * TOQUE.zonaLimpa;
-    const estica = clamp(
-      (distancia - zonaLimpa) / Math.max(0.01, this.alcance - zonaLimpa),
-      0,
-      1,
-    );
+    const custoDeEsticar = estica(distancia, this.alcance);
 
     const velocidade = ball.velocidade.length();
-    const dureza = clamp(
-      (velocidade - TOQUE.velocidadeFacil) / (TOQUE.velocidadeDificil - TOQUE.velocidadeFacil),
-      0,
-      1,
-    );
-
     /**
      * Deitado, o corpo inteiro amortece.
      *
@@ -193,11 +194,11 @@ export class Hitter {
      * somado ao estica de uma bola na ponta do alcance TODO mergulho queimaria.
      */
     const defesa = clamp(this.defesa + (this.estendido ? MERGULHO.defesaExtra : 0), 0, 1);
-    const custoDaVelocidade = dureza * TOQUE.pesoDaVelocidade * (1 - defesa);
+    const custoDaVelocidade = dureza(velocidade) * TOQUE.pesoDaVelocidade * (1 - defesa);
     // Acima do que qualquer cortada da': so' a SUPER chega aqui, e ela queima a
     // mao de quem defende bem e de quem defende mal.
     const quente = clamp((velocidade - SUPER.quente) / (SUPER.velocidade - SUPER.quente), 0, 1);
-    return clamp(1 - estica - custoDaVelocidade - quente * SUPER.custo, 0, 1);
+    return clamp(1 - custoDeEsticar - custoDaVelocidade - quente * SUPER.custo, 0, 1);
   }
 
   /**
@@ -248,7 +249,8 @@ export class Hitter {
     // proprio campo, e tremer ali so' estragaria a jogada.
     const ehAtaque = ehPancada(acao);
     const base = ehAtaque ? ATAQUE.espalhamentoDaBatida : 0;
-    this.aplicarRuido(alvoNoChao, _alvo, qualidade, erroDaCarga + base);
+    const emCasa = !ehAtaque && acao !== 'largada' && !this.cruzaARede(court, de, alvoNoChao);
+    this.aplicarRuido(alvoNoChao, _alvo, qualidade, erroDaCarga + base, emCasa ? this.erroAoArmar : 1);
     // A largada mira a um palmo da rede: o erro nao pode trazer o alvo pro lado
     // de quem largou, senao a bola cairia no pe' dele "de proposito".
     if (acao === 'largada') this.manterDoOutroLado(court, por.side, _alvo);
@@ -401,11 +403,12 @@ export class Hitter {
     this.ultimaLeitura = leitura;
     this.ultimaVelocidade = _velocidade.length();
     this.toques++;
+    this.contato.copy(ball.posicao);
     ball.bater(_velocidade, por);
   }
 
   private apicePara(acao: Acao, alturaDeContato: number): number {
-    const base = acao === 'manchete' ? HIT.bumpApex : HIT.setApex;
+    const base = acao === 'manchete' ? this.apices.passe : this.apices.levantamento;
 
     // O apice tem que estar acima do ponto de contato, senao nao ha' parabola.
     return Math.max(base, alturaDeContato + 0.6);
@@ -556,10 +559,11 @@ export class Hitter {
     out: THREE.Vector3,
     qualidade = 1,
     erroDaCarga = 0,
+    fatorDaMira = 1,
   ): void {
     out.copy(alvo);
 
-    const espalhamento = this.ruidoDeMira
+    const espalhamento = this.ruidoDeMira * fatorDaMira
       + (1 - clamp(qualidade, 0, 1)) * TOQUE.erroMaximo
       + Math.max(0, erroDaCarga);
     if (espalhamento <= 0.001) return;
